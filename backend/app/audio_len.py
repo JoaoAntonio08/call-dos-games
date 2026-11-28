@@ -182,7 +182,14 @@ DECODE_FORMATS = {"matroska,webm", "mov,mp4,m4a,3gp,3g2,mj2", "ogg"}
 DECODE_CODECS = {"opus", "aac", "vorbis"}
 
 
-def decoded_seconds(data: bytes, stop_after: float = 60.0) -> float | None:
+# som de figurinha vem do PC: além do que o navegador grava, aceita MP3 e WAV
+STICKER_FORMATS = DECODE_FORMATS | {"mp3", "wav"}
+STICKER_CODECS = DECODE_CODECS | {"mp3", "mp3float", "pcm_s16le", "pcm_s24le", "pcm_f32le"}
+
+
+def decoded_seconds(
+    data: bytes, stop_after: float = 60.0, *, formats: set[str] = DECODE_FORMATS, codecs: set[str] = DECODE_CODECS
+) -> float | None:
     """Duração das amostras que o FFmpeg conseguiu decodificar, ou None se o áudio não decodifica.
 
     Recusa: formato/codec fora do que o app grava, mais de uma faixa de áudio, vídeo junto, erro de
@@ -193,13 +200,13 @@ def decoded_seconds(data: bytes, stop_after: float = 60.0) -> float | None:
 
     try:
         with av.open(io.BytesIO(data), mode="r") as box:
-            if box.format.name not in DECODE_FORMATS:
+            if box.format.name not in formats:
                 return None
             audio = [s for s in box.streams if s.type == "audio"]
             if len(audio) != 1 or len(box.streams) != 1:
                 return None
             stream = audio[0]
-            if stream.codec_context.name not in DECODE_CODECS:
+            if stream.codec_context.name not in codecs:
                 return None
             samples = 0
             rate = 0

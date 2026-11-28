@@ -105,3 +105,10 @@ async def test_message_with_only_a_card_still_arrives(bridge):
     assert posted and posted[0]["content"] == "" and posted[0]["embeds"][0]["title"] == "Evento hoje"
     await dc._to_app(LINK, msg(embeds=[{"url": "https://nada.com"}]))
     assert len(posted) == 1, "nada para mostrar: não manda mensagem vazia"
+
+
+def test_personal_emoji_reaches_discord_as_plain_name():
+    from app.routes.discord import plain_personal_emojis
+
+    assert plain_personal_emojis("oi <e:gato_feliz:123456789012345678> tudo") == "oi :gato_feliz: tudo"
+    assert plain_personal_emojis("<:discord:123456789012345678>") == "<:discord:123456789012345678>", "emoji do Discord fica"

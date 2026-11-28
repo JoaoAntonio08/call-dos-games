@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from "react";
 import Link from "next/link";
+import { API_URL } from "@/lib/api";
 import type { CustomEmoji } from "@/lib/types";
 
 /*
@@ -80,6 +81,20 @@ const INLINE: { re: RegExp; render: (m: RegExpExecArray, ctx: Ctx, key: string) 
         </button>
       );
     },
+  },
+  {
+    // emoji da coleção de alguém (vale em qualquer conversa): a imagem é o arquivo dele
+    re: /<e:([a-z0-9_]{2,32}):(\d{1,25})>/,
+    render: (m, _c, k) => (
+      <img
+        key={k}
+        src={`${API_URL}/files/${m[2]}`}
+        alt={`:${m[1]}:`}
+        title={`:${m[1]}:`}
+        loading="lazy"
+        className="mx-px inline-block size-[1.4em] -translate-y-[0.1em] object-contain align-middle"
+      />
+    ),
   },
   {
     // emoji próprio de um servidor do Discord (chega pela ponte): a imagem vem do CDN do Discord
