@@ -1,6 +1,6 @@
 "use client";
 
-import { nameStyle } from "@/lib/badges";
+import { nameplateClass, nameStyle } from "@/lib/badges";
 import { Crown, Gamepad2, Shield } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { openProfile, openUserMenu } from "@/lib/ui";
@@ -36,10 +36,10 @@ export function MemberList({ server }: { server: Server }) {
                   type="button"
                   onClick={(e) => openProfile(u.id, e.currentTarget, server.id)}
                   onContextMenu={(e) => openUserMenu(e, u.id, server.id)}
-                  className={`group flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left hover:bg-cocoa-3 ${st === "offline" ? "opacity-45 hover:opacity-100" : ""}`}
+                  className={`group relative flex w-full items-center gap-2.5 overflow-hidden rounded-[10px] px-2 py-1.5 text-left hover:bg-cocoa-3 ${nameplateClass(u)} ${st === "offline" ? "opacity-45 hover:opacity-100" : ""}`}
                 >
-                  <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={34} status={st} />
-                  <span className="min-w-0 flex-1">
+                  <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={34} status={st} deco={u.flair?.deco} />
+                  <span className="relative min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className={`truncate text-[14.5px] font-medium ${nameStyle(u, 60).className}`} style={nameStyle(u, 60).style}>
                         {m.nickname || u.display_name}

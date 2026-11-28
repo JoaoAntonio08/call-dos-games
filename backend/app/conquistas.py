@@ -9,6 +9,11 @@ Cada etapa libera um enfeite. A pessoa escolhe o que mostra em Perfil (users.fla
   ring   aro em volta da foto
   banner brilho que passa no banner
   plate  placa na vitrine do perfil
+  deco   moldura em volta da foto (aparece no chat, na lista e no perfil)
+  effect efeito animado por cima do cartão de perfil
+  nameplate  fundo do nome na lista de membros
+
+Cada enfeite tem uma raridade (comum, raro, épico, lendário), que muda como ele aparece no app.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ import asyncio
 import json
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter
@@ -32,43 +38,77 @@ MAX_STEP = 2 * TICK  # servidor travou ou dormiu: não soma o buraco inteiro
 
 # trilha -> etapas (quanto precisa, enfeite que libera). "h" é em horas.
 TRACKS: list[dict[str, Any]] = [
-    {"id": "call", "name": "Tempo em call", "unit": "h", "steps": [(5, "ring:pulse"), (10, "name:gradient"), (25, "banner:shine"), (50, "name:rgb")]},
-    {"id": "share", "name": "Transmitindo tela", "unit": "h", "steps": [(1, "plate:live"), (10, "ring:live"), (25, "plate:streamer")]},
-    {"id": "watch", "name": "Assistindo a tela dos outros", "unit": "h", "steps": [(3, "plate:crowd"), (25, "plate:crowd_holo")]},
-    {"id": "servers", "name": "Servidores criados", "unit": "", "steps": [(1, "plate:founder"), (3, "plate:founder_gold")]},
+    {
+        "id": "call",
+        "name": "Tempo em call",
+        "unit": "h",
+        "steps": [(5, "ring:pulse"), (10, "name:gradient"), (25, "banner:shine"), (50, "name:rgb"), (100, "effect:aurora")],
+    },
+    {"id": "share", "name": "Transmitindo tela", "unit": "h", "steps": [(1, "plate:live"), (10, "ring:live"), (25, "plate:streamer"), (50, "deco:live")]},
+    {"id": "watch", "name": "Assistindo a tela dos outros", "unit": "h", "steps": [(3, "plate:crowd"), (10, "nameplate:cinema"), (25, "plate:crowd_holo")]},
+    {"id": "servers", "name": "Servidores criados", "unit": "", "steps": [(1, "plate:founder"), (3, "plate:founder_gold"), (3, "deco:coroa")]},
 ]
-REWARDS = {
-    "ring:pulse": "Aro que pulsa",
-    "name:gradient": "Nome em degradê",
-    "banner:shine": "Banner com brilho",
-    "name:rgb": "Nome RGB",
-    "plate:live": "Placa Na tela",
-    "ring:live": "Aro Ao vivo",
-    "plate:streamer": "Placa holográfica Streamer",
-    "plate:crowd": "Placa Plateia",
-    "plate:crowd_holo": "Placa holográfica Plateia fiel",
-    "plate:founder": "Placa Fundador",
-    "plate:founder_gold": "Placa Fundador dourada",
-    "plate:coruja": "Placa Coruja",
-    "plate:maratona": "Placa Maratonista",
-    "plate:impostor": "Placa Mestre do disfarce",
-    "plate:ouvido": "Placa Ouvido absoluto",
-    "plate:globo": "Placa Globo na mão",
+# enfeite -> (nome, raridade)
+REWARD_INFO: dict[str, tuple[str, str]] = {
+    "ring:pulse": ("Aro que pulsa", "comum"),
+    "name:gradient": ("Nome em degradê", "comum"),
+    "banner:shine": ("Banner com brilho", "raro"),
+    "name:rgb": ("Nome RGB", "epico"),
+    "effect:aurora": ("Efeito Aurora", "lendario"),
+    "plate:live": ("Placa Na tela", "comum"),
+    "ring:live": ("Aro Ao vivo", "raro"),
+    "plate:streamer": ("Placa holográfica Streamer", "epico"),
+    "deco:live": ("Moldura No ar", "lendario"),
+    "plate:crowd": ("Placa Plateia", "comum"),
+    "nameplate:cinema": ("Fundo Sessão de cinema", "raro"),
+    "plate:crowd_holo": ("Placa holográfica Plateia fiel", "epico"),
+    "plate:founder": ("Placa Fundador", "raro"),
+    "plate:founder_gold": ("Placa Fundador dourada", "epico"),
+    "deco:coroa": ("Moldura Coroa", "epico"),
+    # secretas
+    "plate:coruja": ("Placa Coruja", "lendario"),
+    "deco:lua": ("Moldura Lua cheia", "lendario"),
+    "effect:vagalumes": ("Efeito Vaga-lumes", "lendario"),
+    "plate:maratona": ("Placa Maratonista", "lendario"),
+    "nameplate:brasa": ("Fundo Brasa", "lendario"),
+    "plate:impostor": ("Placa Mestre do disfarce", "lendario"),
+    "name:glitch": ("Nome com falha", "lendario"),
+    "plate:ouvido": ("Placa Ouvido absoluto", "lendario"),
+    "deco:notas": ("Moldura Notas musicais", "lendario"),
+    "name:neon": ("Nome neon", "lendario"),
+    "plate:globo": ("Placa Globo na mão", "lendario"),
+    "deco:orbita": ("Moldura Órbita", "lendario"),
+    # especiais
+    "plate:pioneiro": ("Placa Pioneiro da turma", "epico"),
+    "nameplate:pioneiro": ("Fundo Pioneiro", "epico"),
 }
+REWARDS = {r: name for r, (name, _) in REWARD_INFO.items()}
+RARITY_ORDER = ("comum", "raro", "epico", "lendario")
+
+
+def rarity_of(reward: str) -> str:
+    return REWARD_INFO.get(reward, ("", "comum"))[1]
+
 
 # conquistas secretas: não aparecem até alguém liberar. Tudo é medido aqui no servidor.
-# código -> (enfeite, nome, como liberou)
-SECRETS: dict[str, tuple[str, str, str]] = {
-    "coruja": ("plate:coruja", "Coruja da madrugada", "Esteve numa call com a turma entre 3h e 5h da manhã."),
-    "maratona": ("plate:maratona", "Maratonista", "Ficou 6 horas seguidas na mesma call."),
-    "impostor": ("plate:impostor", "Mestre do disfarce", "Venceu 3 vezes como impostor."),
-    "ouvido": ("plate:ouvido", "Ouvido absoluto", "Acertou 15 músicas no Adivinhe a música."),
-    "globo": ("plate:globo", "Globo na mão", "Cravou o lugar da foto no Onde foi isso?"),
+# código -> (enfeites, nome, como liberou)
+SECRETS: dict[str, tuple[tuple[str, ...], str, str]] = {
+    "coruja": (("plate:coruja", "deco:lua", "effect:vagalumes"), "Coruja da madrugada", "Esteve numa call com a turma entre 3h e 5h da manhã."),
+    "maratona": (("plate:maratona", "nameplate:brasa"), "Maratonista", "Ficou 6 horas seguidas na mesma call."),
+    "impostor": (("plate:impostor", "name:glitch"), "Mestre do disfarce", "Venceu 3 vezes como impostor."),
+    "ouvido": (("plate:ouvido", "deco:notas", "name:neon"), "Ouvido absoluto", "Acertou 15 músicas no Adivinhe a música."),
+    "globo": (("plate:globo", "deco:orbita"), "Globo na mão", "Cravou o lugar da foto no Onde foi isso?"),
 }
 # contador -> (quanto precisa, conquista secreta)
 COUNTERS: dict[str, tuple[int, str]] = {"impostor": (3, "impostor"), "ouvido": (15, "ouvido"), "globo": (1, "globo")}
+
+# especiais: vêm da conta, não de contagem. A pessoa escolhe se mostra (antes o Pioneiro aparecia à força).
+PIONEER_UNTIL = datetime(2027, 1, 1, tzinfo=timezone.utc)
+SPECIALS: dict[str, tuple[tuple[str, ...], str, str]] = {
+    "pioneiro": (("plate:pioneiro", "nameplate:pioneiro"), "Pioneiro da turma", "Criou a conta no primeiro ano do Call dos Games."),
+}
 BRT_OFFSET = -3 * 3600  # Brasília (sem horário de verão desde 2019)
-SLOTS = ("name", "ring", "banner", "plate")
+SLOTS = ("name", "ring", "banner", "plate", "deco", "effect", "nameplate")
 
 
 def unlocked_from(values: dict[str, float]) -> list[str]:
@@ -113,7 +153,8 @@ def parse_flair(raw: Any) -> dict[str, str]:
 async def my_achievements(me: Auth = CurrentUser) -> dict:
     values = await values_of(me.id)
     got = await secrets_of(me.id)
-    unlocked = unlocked_from(values) + [SECRETS[c][0] for c in got]
+    special = await specials_of(me.id)
+    unlocked = unlocked_from(values) + secret_rewards(got) + special_rewards(special)
     flair = parse_flair(await pool().fetchval("SELECT flair FROM users WHERE id = $1", me.id))
     tracks = [
         {
@@ -122,16 +163,50 @@ async def my_achievements(me: Auth = CurrentUser) -> dict:
             "unit": t["unit"],
             "value": round(values[t["id"]], 1) if t["unit"] else values[t["id"]],
             "max": t["steps"][-1][0],
-            "steps": [{"at": at, "reward": r, "label": REWARDS[r], "unlocked": values[t["id"]] >= at} for at, r in t["steps"]],
+            "steps": [
+                {"at": at, "reward": r, "label": REWARDS[r], "rarity": rarity_of(r), "unlocked": values[t["id"]] >= at} for at, r in t["steps"]
+            ],
         }
         for t in TRACKS
     ]
-    hidden = [
-        {"code": c, "name": name, "how": how, "reward": reward, "label": REWARDS[reward], "unlocked": True}
-        for c, (reward, name, how) in SECRETS.items()
-        if c in got
-    ]
-    return {"tracks": tracks, "unlocked": unlocked, "flair": flair, "secrets": hidden, "secrets_total": len(SECRETS)}
+    hidden = [_card(c, SECRETS[c]) for c in SECRETS if c in got]
+    specials = [_card(c, SPECIALS[c]) for c in SPECIALS if c in special]
+    return {"tracks": tracks, "unlocked": unlocked, "flair": flair, "secrets": hidden, "secrets_total": len(SECRETS), "specials": specials}
+
+
+def _card(code: str, entry: tuple[tuple[str, ...], str, str]) -> dict:
+    rewards, name, how = entry
+    return {
+        "code": code,
+        "name": name,
+        "how": how,
+        "reward": rewards[0],
+        "label": REWARDS[rewards[0]],
+        "rewards": [{"reward": r, "label": REWARDS[r], "rarity": rarity_of(r)} for r in rewards],
+        "rarity": max((rarity_of(r) for r in rewards), key=RARITY_ORDER.index),
+        "unlocked": True,
+    }
+
+
+def secret_rewards(codes: list[str]) -> list[str]:
+    return [r for c in codes if c in SECRETS for r in SECRETS[c][0]]
+
+
+def special_rewards(codes: list[str]) -> list[str]:
+    return [r for c in codes if c in SPECIALS for r in SPECIALS[c][0]]
+
+
+def specials_from(created_at: Any) -> list[str]:
+    """Especiais que a conta tem pela data de criação."""
+    if isinstance(created_at, datetime):
+        when = created_at if created_at.tzinfo else created_at.replace(tzinfo=timezone.utc)
+        if when < PIONEER_UNTIL:
+            return ["pioneiro"]
+    return []
+
+
+async def specials_of(user_id: int) -> list[str]:
+    return specials_from(await pool().fetchval("SELECT created_at FROM users WHERE id = $1", user_id))
 
 
 async def secrets_of(user_id: int) -> list[str]:
@@ -141,7 +216,7 @@ async def secrets_of(user_id: int) -> list[str]:
 
 async def unlocked_for(user_id: int) -> list[str]:
     """Tudo que a pessoa pode usar: trilhas + secretas."""
-    return unlocked_from(await values_of(user_id)) + [SECRETS[c][0] for c in await secrets_of(user_id)]
+    return unlocked_from(await values_of(user_id)) + secret_rewards(await secrets_of(user_id)) + special_rewards(await specials_of(user_id))
 
 
 _known_secrets: set[tuple[int, str]] = set()
@@ -155,8 +230,8 @@ async def unlock_secret(user_id: int, code: str) -> bool:
     )
     _known_secrets.add((user_id, code))
     if new:
-        reward, name, _ = SECRETS[code]
-        await hub.send([user_id], "conquista", {"reward": reward, "label": f"conquista secreta “{name}” ({REWARDS[reward]})"})
+        rewards, name, how = SECRETS[code]
+        await hub.send([user_id], "conquista", unlock_event(rewards, name=name, how=how, secret=True))
     return bool(new)
 
 
@@ -228,9 +303,18 @@ async def add_time(per_user: dict[int, list[float]]) -> list[tuple[int, list[str
     return news
 
 
+def unlock_event(rewards: tuple[str, ...] | list[str], *, name: str = "", how: str = "", secret: bool = False) -> dict:
+    """O que o app recebe ao liberar: dá para mostrar a carta da conquista, com raridade e o que veio junto."""
+    items = [{"reward": r, "label": REWARDS.get(r, r), "rarity": rarity_of(r)} for r in rewards]
+    top = max((i["rarity"] for i in items), key=RARITY_ORDER.index) if items else "comum"
+    title = name or (items[0]["label"] if items else "")
+    return {"reward": items[0]["reward"] if items else "", "label": title, "name": title, "how": how, "secret": secret, "rarity": top, "rewards": items}
+
+
 async def announce(user_id: int, rewards: list[str]) -> None:
-    for r in rewards:
-        await hub.send([user_id], "conquista", {"reward": r, "label": REWARDS.get(r, r)})
+    """Uma carta só, mesmo que a etapa libere mais de um enfeite (ex.: 3 servidores = placa + moldura)."""
+    if rewards:
+        await hub.send([user_id], "conquista", unlock_event(rewards))
 
 
 async def server_created(user_id: int) -> None:

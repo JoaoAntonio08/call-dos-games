@@ -732,6 +732,426 @@ html[data-look="glass"] .toast-glass {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Conquistas no estilo Nitro: raridade, molduras, efeitos, fundos      */
+/* (lib/badges.ts, components/app/deco.tsx e flair.tsx)                 */
+/* ------------------------------------------------------------------ */
+
+@property --spin {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes spin-var {
+  to {
+    --spin: 360deg;
+  }
+}
+
+/* placas novas */
+.plate-icon {
+  background: rgb(0 0 0 / 0.12);
+}
+.plate-lenda {
+  background: linear-gradient(135deg, #2a1f3a, #141019 60%, #1f1726);
+  color: #fbe9c6;
+  box-shadow: 0 0 22px -6px #ffb648aa;
+}
+.plate-lenda::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--spin), #ffb648, #ff5fa2, #8c7bff, #4fd1ff, #7cffb2, #ffb648);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: spin-var 5s linear infinite;
+  pointer-events: none;
+}
+.plate-lenda .plate-icon {
+  background: linear-gradient(135deg, #ffb648, #ff5fa2);
+  color: #1b1320;
+  box-shadow: 0 0 12px #ffb64880;
+}
+.plate-lenda .plate-shine {
+  mix-blend-mode: screen;
+  opacity: 0.35;
+}
+.plate-tag {
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, #ffb648, #ff5fa2);
+  color: #1b1320;
+}
+.plate-cosmos {
+  background: radial-gradient(120% 140% at 0% 0%, #3b3fa8 0%, #1a1c4a 45%, #0b0c22 100%);
+  color: #eef0ff;
+  box-shadow: inset 0 0 0 1px rgb(160 170 255 / 0.35), 0 0 18px -6px #6f7bff;
+}
+.plate-cosmos .plate-icon {
+  background: linear-gradient(135deg, #ff9a5a, #ff5f7a);
+  color: #fff;
+}
+.plate-stars {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(1px 1px at 12% 30%, #fff, transparent), radial-gradient(1px 1px at 34% 72%, #cfd5ff, transparent),
+    radial-gradient(1.5px 1.5px at 58% 22%, #fff, transparent), radial-gradient(1px 1px at 76% 64%, #fff, transparent),
+    radial-gradient(1px 1px at 90% 28%, #cfd5ff, transparent), radial-gradient(1.5px 1.5px at 66% 86%, #fff, transparent);
+  animation: twinkle 3.2s ease-in-out infinite alternate;
+}
+@keyframes twinkle {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* molduras (SVG) */
+.deco {
+  z-index: 1;
+  overflow: visible;
+}
+.deco-spin {
+  transform-origin: 70px 70px;
+  animation: deco-rot 9s linear infinite;
+}
+.deco-spin.slow {
+  animation-duration: 16s;
+}
+@keyframes deco-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.deco-blink {
+  animation: deco-blink 1.2s steps(2) infinite;
+}
+@keyframes deco-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+.deco-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: deco-tw 2.4s ease-in-out infinite;
+}
+.deco-twinkle.d2 {
+  animation-delay: 0.8s;
+}
+.deco-twinkle.d3 {
+  animation-delay: 1.6s;
+}
+@keyframes deco-tw {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+/* estilos de nome */
+.fx-name-neon {
+  text-shadow: 0 0 3px var(--neon), 0 0 10px var(--neon), 0 0 22px color-mix(in srgb, var(--neon) 60%, transparent);
+  animation: neon-flicker 5s linear infinite;
+}
+@keyframes neon-flicker {
+  0%,
+  91%,
+  95%,
+  100% {
+    opacity: 1;
+  }
+  92%,
+  94% {
+    opacity: 0.55;
+  }
+}
+.fx-name-glitch {
+  text-shadow: 1.5px 0 #ff2bd6, -1.5px 0 #22f0ff;
+  animation: glitch 2.6s steps(1) infinite;
+}
+@keyframes glitch {
+  0%,
+  86%,
+  100% {
+    text-shadow: 1.5px 0 #ff2bd6, -1.5px 0 #22f0ff;
+    transform: none;
+  }
+  88% {
+    text-shadow: -2.5px 0 #ff2bd6, 2.5px 0 #22f0ff;
+    transform: translateX(1px) skewX(-6deg);
+  }
+  91% {
+    text-shadow: 3px 1px #ff2bd6, -3px -1px #22f0ff;
+    transform: translateX(-1px);
+  }
+  94% {
+    text-shadow: 0 0 #ff2bd6, 0 0 #22f0ff;
+    transform: skewX(4deg);
+  }
+}
+
+/* fundo do nome na lista de membros (some da esquerda para a direita, como no Discord) */
+.np::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 55%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 55%);
+}
+.np-cinema::before {
+  background: repeating-linear-gradient(90deg, #6b0f1a 0 10px, #8e1a28 10px 16px, #5a0c15 16px 22px),
+    linear-gradient(180deg, #000 0 4px, transparent 4px calc(100% - 4px), #000 calc(100% - 4px));
+  background-blend-mode: multiply;
+  opacity: 0.85;
+}
+.np-cinema::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  top: 3px;
+  bottom: 3px;
+  width: 46px;
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 50%, #ffe7a8 0 1.5px, transparent 2px) 0 0 / 8px 6px;
+  opacity: 0.5;
+  pointer-events: none;
+}
+.np-brasa::before {
+  background: radial-gradient(120% 160% at 100% 100%, #ff7a1a 0%, #c2300f 38%, #3a0d06 75%), #2a0a05;
+  animation: brasa 2.8s ease-in-out infinite alternate;
+}
+@keyframes brasa {
+  from {
+    filter: brightness(0.85) saturate(1);
+  }
+  to {
+    filter: brightness(1.15) saturate(1.25);
+  }
+}
+.np-pioneiro::before {
+  background: radial-gradient(1px 1px at 62% 30%, #fff, transparent), radial-gradient(1px 1px at 80% 70%, #cfd5ff, transparent),
+    radial-gradient(1.5px 1.5px at 92% 25%, #fff, transparent), radial-gradient(1px 1px at 72% 82%, #fff, transparent),
+    linear-gradient(160deg, transparent 40%, #ff9a5a55 62%, transparent 66%), linear-gradient(90deg, #1a1c4a, #0b0c22);
+}
+
+/* efeitos do cartão de perfil */
+.pfx {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.pfx-aurora-a,
+.pfx-aurora-b,
+.pfx-aurora-c {
+  position: absolute;
+  top: -30%;
+  width: 90%;
+  height: 70%;
+  border-radius: 50%;
+  filter: blur(26px);
+  mix-blend-mode: screen;
+  opacity: 0.55;
+}
+.pfx-aurora-a {
+  left: -20%;
+  background: #3dffb0;
+  animation: aurora 9s ease-in-out infinite alternate;
+}
+.pfx-aurora-b {
+  left: 25%;
+  background: #4fa3ff;
+  animation: aurora 11s ease-in-out -3s infinite alternate-reverse;
+}
+.pfx-aurora-c {
+  left: 50%;
+  background: #b46cff;
+  opacity: 0.45;
+  animation: aurora 13s ease-in-out -6s infinite alternate;
+}
+@keyframes aurora {
+  from {
+    transform: translateX(-12%) skewX(-12deg) scaleY(0.8);
+  }
+  to {
+    transform: translateX(14%) skewX(10deg) scaleY(1.15);
+  }
+}
+.pfx-fly {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff6a8;
+  box-shadow: 0 0 6px 2px #ffe36b, 0 0 14px 4px #ffd23a66;
+  animation: fly 5.5s ease-in-out infinite;
+}
+@keyframes fly {
+  0%,
+  100% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  20% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.9;
+    transform: translate(10px, -22px);
+  }
+  80% {
+    opacity: 0.2;
+    transform: translate(-6px, -40px);
+  }
+}
+
+/* raridade */
+.rarity-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rar);
+  background: color-mix(in srgb, var(--rar) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rar) 40%, transparent);
+  white-space: nowrap;
+}
+.rarity-lendario {
+  color: #1b1320;
+  background: linear-gradient(90deg, #ffb648, #ff8a5f, #ff5fa2);
+  box-shadow: 0 0 10px -2px #ffb648aa;
+}
+.ach-tile {
+  background: var(--color-cocoa-2);
+  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--rar) 45%, transparent);
+}
+.ach-tile.is-on {
+  background: color-mix(in srgb, var(--rar) 10%, var(--color-cocoa-2));
+  box-shadow: inset 3px 0 0 var(--rar), 0 0 0 1px color-mix(in srgb, var(--rar) 30%, transparent);
+}
+.ach-tile.rar-lendario.is-on,
+.ach-tile.rar-epico.is-on {
+  box-shadow: inset 3px 0 0 var(--rar), 0 0 0 1px color-mix(in srgb, var(--rar) 40%, transparent), 0 0 16px -6px var(--rar);
+}
+.ach-card {
+  background: color-mix(in srgb, var(--rar) 55%, transparent);
+}
+.ach-card.rar-lendario,
+.unlock-card.rar-lendario {
+  background: conic-gradient(from var(--spin), #ffb648, #ff5fa2, #8c7bff, #4fd1ff, #7cffb2, #ffb648);
+  animation: spin-var 6s linear infinite;
+  box-shadow: 0 0 28px -8px #ffb648;
+}
+.ach-card.rar-epico {
+  background: linear-gradient(135deg, #b46cff, #ff6fd8 60%, #7b6cff);
+}
+.ach-glow {
+  position: absolute;
+  inset: -40% -20% auto auto;
+  width: 70%;
+  height: 90%;
+  border-radius: 50%;
+  background: var(--rar);
+  opacity: 0.16;
+  filter: blur(30px);
+  pointer-events: none;
+}
+.ach-mystery {
+  background: repeating-linear-gradient(135deg, var(--color-cocoa-2) 0 12px, var(--color-cocoa-3) 12px 24px);
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.06);
+}
+.chip-lenda {
+  box-shadow: inset 0 0 0 1px #ffb64888, 0 0 10px -4px #ffb648;
+}
+
+/* carta de conquista liberada */
+.unlock-back {
+  animation: unlock-fade 0.25s ease-out;
+}
+@keyframes unlock-fade {
+  from {
+    opacity: 0;
+  }
+}
+.unlock-card {
+  background: var(--rar);
+  animation: unlock-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.unlock-card.rar-epico {
+  background: linear-gradient(135deg, #b46cff, #ff6fd8 60%, #7b6cff);
+}
+@keyframes unlock-pop {
+  from {
+    transform: scale(0.7) translateY(20px);
+    opacity: 0;
+  }
+}
+.unlock-rays {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 520px;
+  height: 520px;
+  margin: -260px 0 0 -260px;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--rar) 26%, transparent) 0 8deg, transparent 8deg 22deg);
+  -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 62%);
+  mask-image: radial-gradient(circle, #000 0%, transparent 62%);
+  animation: deco-rot 24s linear infinite;
+  pointer-events: none;
+}
+.unlock-equip {
+  background: linear-gradient(90deg, var(--rar), color-mix(in srgb, var(--rar) 60%, #fff));
+}
+.rar-lendario .unlock-equip {
+  background: linear-gradient(90deg, #ffb648, #ff5fa2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plate-lenda::before,
+  .plate-stars,
+  .deco-spin,
+  .deco-blink,
+  .deco-twinkle,
+  .fx-name-neon,
+  .fx-name-glitch,
+  .np-brasa::before,
+  .pfx-aurora-a,
+  .pfx-aurora-b,
+  .pfx-aurora-c,
+  .pfx-fly,
+  .ach-card.rar-lendario,
+  .unlock-card,
+  .unlock-card.rar-lendario,
+  .unlock-rays {
+    animation: none;
+  }
+  .pfx-fly {
+    opacity: 0.8;
+  }
+}
+
 /* ---------------------------------------------------------------- */
 /* Novidades: banner animado e as animaçõezinhas de cada item        */
 /* ---------------------------------------------------------------- */

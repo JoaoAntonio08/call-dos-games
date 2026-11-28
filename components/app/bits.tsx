@@ -1,5 +1,6 @@
 "use client";
 
+import { AvatarDeco } from "./deco";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -42,6 +43,7 @@ export function Avatar({
   status,
   ring,
   play,
+  deco,
   className = "",
 }: {
   name: string;
@@ -51,6 +53,8 @@ export function Avatar({
   status?: Presence;
   ring?: string;
   play?: boolean;
+  /** moldura de conquista (flair.deco) */
+  deco?: string;
   className?: string;
 }) {
   const dot = Math.max(10, Math.round(size * 0.3));
@@ -76,6 +80,7 @@ export function Avatar({
           </span>
         )}
       </span>
+      <AvatarDeco id={deco} size={size} />
       {status && (
         <StatusDot
           status={status}

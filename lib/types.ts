@@ -313,12 +313,27 @@ export interface Flair {
   ring?: string;
   banner?: string;
   plate?: string;
+  /** moldura em volta da foto */
+  deco?: string;
+  /** efeito animado no cartão de perfil */
+  effect?: string;
+  /** fundo do nome na lista de membros */
+  nameplate?: string;
+}
+
+export type Rarity = "comum" | "raro" | "epico" | "lendario";
+
+export interface RewardInfo {
+  reward: string;
+  label: string;
+  rarity: Rarity;
 }
 
 export interface AchievementStep {
   at: number;
   reward: string;
   label: string;
+  rarity?: Rarity;
   unlocked: boolean;
 }
 export interface AchievementTrack {
@@ -335,7 +350,20 @@ export interface SecretAchievement {
   how: string;
   reward: string;
   label: string;
+  rewards?: RewardInfo[];
+  rarity?: Rarity;
   unlocked: boolean;
+}
+
+/** O que chega do servidor quando algo é liberado (evento "conquista"). */
+export interface UnlockEvent {
+  reward: string;
+  label: string;
+  name?: string;
+  how?: string;
+  secret?: boolean;
+  rarity?: Rarity;
+  rewards?: RewardInfo[];
 }
 
 export interface Achievements {
@@ -345,4 +373,6 @@ export interface Achievements {
   /** só as secretas que você já achou (as outras o servidor nem manda) */
   secrets?: SecretAchievement[];
   secrets_total?: number;
+  /** vêm da conta (ex.: Pioneiro da turma); a pessoa escolhe se mostra */
+  specials?: SecretAchievement[];
 }

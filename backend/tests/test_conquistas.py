@@ -60,3 +60,45 @@ def test_hours_are_not_rounded_up_before_unlocking(monkeypatch):
     values = asyncio.run(cq.values_of(1))
     assert values["call"] < 5
     assert "ring:pulse" not in cq.unlocked_from(values), "4h58 ainda não é 5 h"
+
+
+# ------------------------------------------------------------------ raridade, molduras e especiais
+def test_every_reward_has_a_rarity_and_a_valid_slot():
+    for t in cq.TRACKS:
+        for _, r in t["steps"]:
+            assert r in cq.REWARD_INFO
+    for rewards, _, _ in [*cq.SECRETS.values(), *cq.SPECIALS.values()]:
+        for r in rewards:
+            assert r in cq.REWARD_INFO
+    for r, (_, rarity) in cq.REWARD_INFO.items():
+        assert rarity in cq.RARITY_ORDER
+        assert r.split(":")[0] in cq.SLOTS
+    assert all(cq.rarity_of(r) == "lendario" for rewards, _, _ in cq.SECRETS.values() for r in rewards), "secreta é sempre lendária"
+
+
+def test_new_slots_only_take_what_was_unlocked():
+    unlocked = ["deco:lua", "effect:vagalumes", "nameplate:brasa"]
+    assert cq.clean_flair({"deco": "lua", "effect": "vagalumes", "nameplate": "brasa"}, unlocked) == {"deco": "lua", "effect": "vagalumes", "nameplate": "brasa"}
+    assert cq.clean_flair({"deco": "coroa"}, unlocked) == {}
+    assert cq.clean_flair({"effect": "lua"}, unlocked) == {}, "moldura não vai no lugar do efeito"
+
+
+def test_pioneer_is_a_choice_not_forced():
+    from datetime import datetime, timezone
+
+    assert cq.specials_from(datetime(2026, 5, 1, tzinfo=timezone.utc)) == ["pioneiro"]
+    assert cq.specials_from(datetime(2026, 5, 1)) == ["pioneiro"], "sem fuso conta como UTC"
+    assert cq.specials_from(datetime(2027, 1, 1, tzinfo=timezone.utc)) == []
+    assert cq.specials_from(None) == []
+    assert cq.special_rewards(["pioneiro"]) == ["plate:pioneiro", "nameplate:pioneiro"]
+    assert cq.clean_flair({}, cq.special_rewards(["pioneiro"])) == {}, "ninguém começa mostrando o pioneiro"
+
+
+def test_unlock_event_carries_rarity_and_all_rewards():
+    ev = cq.unlock_event(cq.SECRETS["ouvido"][0], name="Ouvido absoluto", how="x", secret=True)
+    assert ev["rarity"] == "lendario" and ev["secret"] is True and ev["name"] == "Ouvido absoluto"
+    assert [i["reward"] for i in ev["rewards"]] == ["plate:ouvido", "deco:notas", "name:neon"]
+    one = cq.unlock_event(["ring:pulse"])
+    assert one["rarity"] == "comum" and one["label"] == "Aro que pulsa"
+    both = cq.unlock_event(["plate:founder_gold", "deco:coroa"])
+    assert both["rarity"] == "epico" and len(both["rewards"]) == 2
