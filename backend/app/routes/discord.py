@@ -704,6 +704,14 @@ def _safe_name(name: str) -> str:
     return (name or "Alguém")[:80]
 
 
+PERSONAL_EMOJI = re.compile(r"<e:([a-z0-9_]{2,32}):\d{1,25}>")
+
+
+def plain_personal_emojis(text: str) -> str:
+    """Emoji pessoal do app (<e:nome:id>) não existe no Discord: lá chega como :nome:."""
+    return PERSONAL_EMOJI.sub(lambda m: f":{m.group(1)}:", text)
+
+
 async def _to_discord(link: dict, msg: dict) -> None:
     lock = ponte.locks.setdefault(link["channel_id"], asyncio.Lock())
     async with lock:  # uma de cada vez, para chegar na ordem
@@ -715,7 +723,7 @@ async def _send_to_discord(link: dict, msg: dict) -> None:
     from .messages import post_webhook_message
 
     author = msg.get("author") or {}
-    content = msg.get("content") or ""
+    content = plain_personal_emojis(msg.get("content") or "")
     files: list[tuple[str, bytes, str]] = []
     ids = [int(a["id"]) for a in msg.get("attachments") or [] if a.get("id")]
     by_id = {}

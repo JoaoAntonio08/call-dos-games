@@ -240,6 +240,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS stickers_user_file ON stickers (user_id, file_
 -- organizar a coleção: favoritas e pastas
 ALTER TABLE stickers ADD COLUMN IF NOT EXISTS favorite BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE stickers ADD COLUMN IF NOT EXISTS folder TEXT NOT NULL DEFAULT '';
+-- figurinha com som (como as do WhatsApp): um áudio curto que toca ao clicar
+ALTER TABLE stickers ADD COLUMN IF NOT EXISTS sound_file_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+
+-- emojis próprios: a coleção de cada pessoa, que vale em qualquer servidor e na DM
+CREATE TABLE IF NOT EXISTS user_emojis (
+    id          BIGINT PRIMARY KEY,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    file_id     BIGINT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS user_emojis_name_key ON user_emojis (user_id, lower(name));
 
 -- Steam: o que a pessoa está jogando
 ALTER TABLE users ADD COLUMN IF NOT EXISTS steam_id TEXT NOT NULL DEFAULT '';

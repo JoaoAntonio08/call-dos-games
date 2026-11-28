@@ -236,7 +236,8 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
                 )
     if body.sticker_id:
         r = await pool().fetchrow(
-            """SELECT f.id, f.name, f.mime, f.size, f.width, f.height, f.animated FROM stickers s JOIN files f ON f.id = s.file_id
+            """SELECT f.id, f.name, f.mime, f.size, f.width, f.height, f.animated, s.sound_file_id
+               FROM stickers s JOIN files f ON f.id = s.file_id
                WHERE s.id = $1 AND s.user_id = $2""",
             parse_id(body.sticker_id), me.id,
         )
@@ -246,6 +247,8 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
             {"id": sid(r["id"]), "url": file_url(r["id"]), "name": r["name"], "mime": r["mime"], "size": r["size"],
              "width": r["width"], "height": r["height"], "animated": r["animated"], "sticker": True}
         ]
+        if r["sound_file_id"]:
+            attachments[0]["sound"] = {"id": sid(r["sound_file_id"]), "url": file_url(r["sound_file_id"])}
     elif body.gif:
         from .extras2 import GIF_URL  # aqui para não dar ciclo
 

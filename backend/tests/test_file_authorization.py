@@ -85,3 +85,15 @@ async def test_file_cookie_is_validated_against_live_session(monkeypatch):
 
 async def async_value(value):
     return value
+
+
+def test_personal_emoji_needs_an_account_but_not_a_shared_server():
+    import asyncio
+
+    from app.core import Auth
+    from app.files import PUBLIC_KINDS, file_access_allowed
+
+    row = {"id": 1, "kind": "uemoji", "owner_id": 99}
+    assert "uemoji" not in PUBLIC_KINDS, "sem conta não vê"
+    assert asyncio.run(file_access_allowed(row, None)) is False
+    assert asyncio.run(file_access_allowed(row, Auth(5, "s"))) is True

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bookmark, Loader2, Pencil, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { Bookmark, Loader2, Pencil, Plus, Search, Star, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
@@ -33,12 +33,26 @@ function useStickers() {
   return list;
 }
 
-export async function saveSticker(fileId: string) {
+export async function saveSticker(fileId: string, soundId?: string) {
   try {
-    setCache(await api<Sticker[]>("/me/stickers/save", { json: { file_id: fileId } }));
+    setCache(await api<Sticker[]>("/me/stickers/save", { json: { file_id: fileId, sound_id: soundId ?? null } }));
     toast("Figurinha salva na sua coleção.");
   } catch (e) {
     toast(errorText(e));
+  }
+}
+
+/** Toca o som de uma figurinha (um de cada vez: clicar de novo reinicia). */
+let playing: HTMLAudioElement | null = null;
+export function playStickerSound(url: string) {
+  try {
+    playing?.pause();
+    const a = new Audio(url);
+    a.volume = 0.8;
+    playing = a;
+    void a.play().catch(() => {});
+  } catch {
+    /* sem áudio */
   }
 }
 
@@ -183,6 +197,7 @@ function MyStickers({ onPick }: { onPick: (s: Sticker) => void }) {
                 <img src={s.url} alt={s.name} loading="lazy" className="size-full object-contain" />
               </button>
               {s.favorite && <Star aria-hidden className="pointer-events-none absolute left-0.5 top-0.5 size-3.5 fill-honey text-honey" />}
+              {s.sound && <Volume2 aria-label="Com som" className="pointer-events-none absolute bottom-0.5 left-0.5 size-3.5 rounded-full bg-cocoa-0/80 p-px text-moss" />}
               <button
                 type="button"
                 onClick={() => setEditing(editing === s.id ? null : s.id)}
@@ -209,6 +224,24 @@ function StickerEditor({ s, folders, onClose }: { s: Sticker; folders: string[];
   const [name, setName] = useState(s.name);
   const [folder, setFolder] = useState(s.folder ?? "");
   const [newFolder, setNewFolder] = useState(false);
+  const soundInput = useRef<HTMLInputElement>(null);
+  const [soundBusy, setSoundBusy] = useState(false);
+
+  async function setSound(f: File | null) {
+    setSoundBusy(true);
+    try {
+      setCache(
+        f
+          ? await upload<Sticker[]>(`/me/stickers/${s.id}/sound`, f)
+          : await api<Sticker[]>(`/me/stickers/${s.id}/sound`, { method: "DELETE" }),
+      );
+      if (f) toast("Pronto: a figurinha agora tem som.");
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setSoundBusy(false);
+    }
+  }
 
   async function patch(body: { name?: string; favorite?: boolean; folder?: string }) {
     try {
@@ -257,6 +290,40 @@ function StickerEditor({ s, folders, onClose }: { s: Sticker; folders: string[];
         >
           <Trash2 className="size-4" />
         </button>
+      </div>
+      {/* figurinha com áudio, como as do WhatsApp: toca quando alguém clica nela */}
+      <div className="flex items-center gap-2 rounded-[9px] bg-cocoa-0/60 px-2 py-1.5 text-[12.5px]">
+        {s.sound ? (
+          <>
+            <button type="button" onClick={() => playStickerSound(s.sound!)} className="flex items-center gap-1.5 font-semibold text-moss hover:underline">
+              <Volume2 className="size-4" /> Ouvir o som
+            </button>
+            <span className="flex-1" />
+            <button type="button" disabled={soundBusy} onClick={() => soundInput.current?.click()} className="text-oat/60 hover:text-oat">
+              Trocar
+            </button>
+            <button type="button" disabled={soundBusy} onClick={() => void setSound(null)} aria-label="Tirar o som" title="Tirar o som" className="text-rust">
+              <VolumeX className="size-4" />
+            </button>
+          </>
+        ) : (
+          <button type="button" disabled={soundBusy} onClick={() => soundInput.current?.click()} className="flex items-center gap-1.5 text-oat/70 hover:text-oat">
+            {soundBusy ? <Loader2 className="size-4 animate-spin" /> : <Volume2 className="size-4" />}
+            Pôr um som (até 10 s, MP3, OGG, WAV ou M4A)
+          </button>
+        )}
+        <input
+          ref={soundInput}
+          type="file"
+          accept="audio/*,.mp3,.ogg,.wav,.m4a,.webm,.opus"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f && f.size > 1024 * 1024) toast("O som pode ter até 1 MB.");
+            else if (f) void setSound(f);
+          }}
+        />
       </div>
       <div className="flex items-center gap-2">
         {newFolder ? (
@@ -352,13 +419,23 @@ function GifSearch({ onPick }: { onPick: (g: Gif) => void }) {
 export function StickerView({ a, mine }: { a: Attachment; mine: boolean }) {
   const list = useStickers();
   const have = !!list?.some((s) => s.file_id === a.id);
+  const sound = a.sound?.url;
   return (
-    <div className="group relative">
-      <img src={a.url} alt={`Figurinha ${a.name}`} loading="lazy" className="size-[160px] object-contain" />
+    <div className="group relative w-fit">
+      {sound ? (
+        <button type="button" onClick={() => playStickerSound(sound)} className="press block" aria-label={`Tocar a figurinha ${a.name}`} title="Clique para ouvir">
+          <img src={a.url} alt={`Figurinha ${a.name}`} loading="lazy" className="size-[160px] object-contain" />
+          <span className="sticker-sound absolute bottom-1 left-1 grid size-7 place-items-center rounded-full bg-cocoa-0/85 text-moss" aria-hidden>
+            <Volume2 className="size-4" />
+          </span>
+        </button>
+      ) : (
+        <img src={a.url} alt={`Figurinha ${a.name}`} loading="lazy" className="size-[160px] object-contain" />
+      )}
       {!mine && !have && a.id && (
         <button
           type="button"
-          onClick={() => void saveSticker(a.id!)}
+          onClick={() => void saveSticker(a.id!, a.sound?.id)}
           className="absolute right-1 top-1 hidden items-center gap-1 rounded-full bg-cocoa-0/85 px-2 py-1 text-[11.5px] font-semibold text-oat group-hover:flex"
         >
           <Bookmark className="size-3.5" /> Salvar

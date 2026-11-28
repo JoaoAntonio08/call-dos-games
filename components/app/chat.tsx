@@ -12,7 +12,7 @@ import { dayOf, isSameDay, sizeOf, stampOf, timeOf } from "@/lib/format";
 import type { Attachment, Channel, CustomEmoji, Dm, Embed, Member, Message, Server, User } from "@/lib/types";
 import { useTicker } from "@/components/room/media";
 import { Avatar, Popover, useAnchor } from "./bits";
-import { EmojiPicker, QUICK_REACTIONS } from "./emoji-picker";
+import { EmojiPicker, QUICK_REACTIONS, withPersonalEmojis } from "./emoji-picker";
 import { HypeLine } from "./hype";
 import { GifView, StickerPicker, StickerView } from "./stickers";
 import { RichText, isJumbo } from "./rich-text";
@@ -400,7 +400,7 @@ const MessageItem = memo(function MessageItem({
           ) : (
             author && (
               <button type="button" onClick={(e) => !author.bot && openProfile(author.id, e.currentTarget, serverId)} className="press mt-0.5 block rounded-full" aria-label={`Perfil de ${name}`}>
-                <Avatar name={author.display_name} avatar={author.avatar} accent={author.accent} size={40} />
+                <Avatar name={author.display_name} avatar={author.avatar} accent={author.accent} size={40} deco={author.flair?.deco} />
               </button>
             )
           )}
@@ -507,7 +507,9 @@ const MessageItem = memo(function MessageItem({
         </div>
       )}
       <Popover anchor={picker.rect} onClose={picker.close} side="left">
+        {/* reação guarda só ":nome:": aqui valem os do servidor */}
         <EmojiPicker
+          personal={false}
           emojis={emojis}
           onPick={(e) => {
             picker.close();
@@ -544,7 +546,7 @@ function EditBox({ msg, onDone }: { msg: Message; onDone: () => void }) {
   const save = async () => {
     if (text.trim() && text.trim() !== msg.content) {
       try {
-        await api(`/messages/${msg.id}`, { method: "PATCH", json: { content: text } });
+        await api(`/messages/${msg.id}`, { method: "PATCH", json: { content: withPersonalEmojis(text) } });
       } catch (e) {
         toast(errorText(e));
       }
@@ -786,7 +788,7 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
   }
 
   async function send() {
-    const content = text.trim();
+    const content = withPersonalEmojis(text.trim(), server?.emojis);
     if ((!content && !files.length) || (busy && files.length)) return;
     const toSend = files;
     if (toSend.length) setBusy(true);

@@ -2,6 +2,7 @@
 
 import { bannerClass, nameStyle, ringClass, themeBgOf } from "@/lib/badges";
 import { BadgeRow, Plate } from "./badges";
+import { ProfileEffect } from "./flair";
 import { SteamCard } from "./integracoes";
 import { useEffect, useState } from "react";
 import { MessageCircle, Pencil, UserCheck, UserPlus } from "lucide-react";
@@ -59,7 +60,8 @@ export function ProfilePopover() {
 
   return (
     <Popover anchor={profile.rect} onClose={closeProfile} side="right" className="w-[320px]">
-      <div className="overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: themeBg ? (u.theme[0] ?? "var(--color-cocoa-0)") : "var(--color-cocoa-0)", background: themeBg }}>
+      <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: themeBg ? (u.theme[0] ?? "var(--color-cocoa-0)") : "var(--color-cocoa-0)", background: themeBg }}>
+        <ProfileEffect id={u.flair?.effect} />
         {/* banner: imagem ou faixa na cor do perfil */}
         <div className={`relative h-[112px] ${bannerClass(u)}`} style={{ background: themeBg ? "transparent" : `color-mix(in srgb, ${accent} 65%, #18191c)` }}>
           {u.banner && <AnimImg media={u.banner} alt="" className="size-full object-cover" play />}
@@ -67,7 +69,7 @@ export function ProfilePopover() {
         <div className="relative px-4 pb-4">
           <div className="-mt-11 flex items-end justify-between">
             <span className={`rounded-full p-1.5 ${ringClass(u)}`} style={{ background: themeBg ? u.theme[0] : "var(--color-cocoa-0)" }}>
-              <Avatar name={u.display_name} avatar={u.avatar} accent={accent} size={80} status={status} play />
+              <Avatar name={u.display_name} avatar={u.avatar} accent={accent} size={80} status={status} play deco={u.flair?.deco} />
             </span>
             {member && member.role !== "member" && (
               <span className="mb-2 rounded-full bg-cocoa-3 px-2.5 py-1 text-[11.5px] font-semibold text-oat/70">{member.role === "owner" ? "Dono do servidor" : "Admin"}</span>
