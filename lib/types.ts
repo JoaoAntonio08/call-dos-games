@@ -98,6 +98,11 @@ export interface CustomEmoji {
   animated: boolean;
 }
 
+/** Emoji da sua coleção: vale em qualquer servidor e na DM (vai na mensagem como <e:nome:arquivo>). */
+export interface UserEmoji extends CustomEmoji {
+  file_id: string;
+}
+
 export interface Server {
   id: string;
   name: string;
@@ -133,6 +138,8 @@ export interface Attachment {
   /** GIF da busca não tem id: vem direto do GIPHY */
   id?: string;
   sticker?: boolean;
+  /** som da figurinha com áudio */
+  sound?: { id: string; url: string };
   gif?: boolean;
   url: string;
   name: string;
@@ -231,6 +238,8 @@ export interface Sticker {
   favorite?: boolean;
   /** pasta da coleção ("" = sem pasta) */
   folder?: string;
+  /** som que toca ao clicar (figurinha com áudio) */
+  sound?: string | null;
 }
 
 export interface Gif {

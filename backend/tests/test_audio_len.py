@@ -142,3 +142,34 @@ def test_formats_the_app_never_records_are_refused():
     assert decoded_seconds(encode("mp3", "mp3", 2.0, rate=44_100)) is None
     assert decoded_seconds(encode("wav", "pcm_s16le", 2.0)) is None
 
+
+
+# ------------------------------------------------------------------ som de figurinha (vem do PC)
+def test_sticker_sound_accepts_wav_only_with_the_sticker_list():
+    from app.audio_len import STICKER_CODECS, STICKER_FORMATS
+
+    wav = encode("wav", "pcm_s16le", 2.0)
+    assert decoded_seconds(wav) is None, "recado continua só com o que o navegador grava"
+    got = decoded_seconds(wav, formats=STICKER_FORMATS, codecs=STICKER_CODECS)
+    assert got is not None and abs(got - 2.0) < 0.05
+
+
+def test_sticker_sound_mp3_if_the_encoder_exists():
+    import pytest
+
+    from app.audio_len import STICKER_CODECS, STICKER_FORMATS
+
+    try:
+        mp3 = encode("mp3", "libmp3lame", 3.0, rate=44_100)
+    except Exception:  # noqa: BLE001
+        pytest.skip("FFmpeg sem codificador MP3 aqui")
+    got = decoded_seconds(mp3, formats=STICKER_FORMATS, codecs=STICKER_CODECS)
+    assert got is not None and 2.9 < got < 3.2
+
+
+def test_long_sticker_sound_reports_its_real_length():
+    from app.audio_len import STICKER_CODECS, STICKER_FORMATS
+
+    ogg = encode("ogg", "libopus", 12.0)
+    got = decoded_seconds(ogg, 15, formats=STICKER_FORMATS, codecs=STICKER_CODECS)
+    assert got is not None and got > 10.5, "a rota recusa acima de 10 s pela duração decodificada"

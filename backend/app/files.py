@@ -27,10 +27,12 @@ LIMITS = {
     "emoji": 1 * MB,
     "sticker": 3 * MB,
     "sound": 2 * MB,
+    "sticker_sound": 1 * MB,  # som da figurinha (até 10 s)
+    "uemoji": 1 * MB,  # emoji da coleção de cada pessoa
     "recado": 1 * MB,
     "attachment": 25 * MB,
 }
-IMAGE_KINDS = {"avatar", "banner", "icon", "emoji", "sticker"}
+IMAGE_KINDS = {"avatar", "banner", "icon", "emoji", "sticker", "uemoji"}
 IMAGE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": "image/webp"}
 AUDIO_TYPES = {
     ".mp3": "audio/mpeg",
@@ -96,6 +98,14 @@ async def file_access_allowed(row: Any, me: Auth | None) -> bool:
         return True
 
     file_id = row["id"]
+    # emoji pessoal vai em mensagem de qualquer lugar: quem tem conta vê (como o CDN de emojis do Discord)
+    if row["kind"] == "uemoji":
+        return True
+    # som da figurinha: quem guardou a figurinha com ele na coleção
+    if row["kind"] == "sticker_sound" and await pool().fetchval(
+        "SELECT 1 FROM stickers WHERE sound_file_id = $1 AND user_id = $2", file_id, me.id
+    ):
+        return True
     if row["kind"] == "sticker" and await pool().fetchval(
         "SELECT 1 FROM stickers WHERE file_id = $1 AND user_id = $2", file_id, me.id
     ):
@@ -137,10 +147,11 @@ async def file_access_allowed(row: Any, me: Auth | None) -> bool:
     # (inclui a imagem dos cartões que vieram do Discord pela ponte)
     candidates = await pool().fetch(
         """SELECT channel_id, visible_to FROM messages
-           WHERE attachments @> $1::jsonb OR embeds @> $2::jsonb OR embeds @> $3::jsonb""",
+           WHERE attachments @> $1::jsonb OR embeds @> $2::jsonb OR embeds @> $3::jsonb OR attachments @> $4::jsonb""",
         json.dumps([{"id": sid(file_id)}]),
         json.dumps([{"image": {"file_id": sid(file_id)}}]),
         json.dumps([{"thumbnail": {"file_id": sid(file_id)}}]),
+        json.dumps([{"sound": {"id": sid(file_id)}}]),
     )
     for message in candidates:
         if message["visible_to"] is not None and message["visible_to"] != me.id:
@@ -215,7 +226,7 @@ async def _save_upload_unlocked(upload: UploadFile, kind: str, owner_id: int, *,
         if animated:
             still_rel = f"{kind}/{file_id}.still.png"
             still_data = _still_frame(im)
-    elif kind in ("sound", "recado"):
+    elif kind in ("sound", "recado", "sticker_sound"):
         ext = Path(original).suffix.lower()
         if ext not in AUDIO_TYPES:
             raise err(400, "Som precisa ser MP3, OGG, WAV, WEBM ou M4A.")

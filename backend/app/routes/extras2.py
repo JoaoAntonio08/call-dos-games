@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 import httpx
-from fastapi import APIRouter, Header, Request, UploadFile
+from fastapi import APIRouter, Form, Header, Request, UploadFile
 from pydantic import BaseModel
 
 from ..core import Auth, CurrentUser, err, file_url, new_id, parse_id, pool, settings, sid
@@ -41,13 +41,13 @@ MAX_STICKERS = 150
 
 async def stickers_of(user_id: int) -> list[dict]:
     rows = await pool().fetch(
-        """SELECT s.id, s.name, s.file_id, s.favorite, s.folder, f.width, f.height, f.animated FROM stickers s JOIN files f ON f.id = s.file_id
+        """SELECT s.id, s.name, s.file_id, s.favorite, s.folder, s.sound_file_id, f.width, f.height, f.animated FROM stickers s JOIN files f ON f.id = s.file_id
            WHERE s.user_id = $1 ORDER BY s.created_at DESC""",
         user_id,
     )
     return [
         {"id": sid(r["id"]), "name": r["name"], "file_id": sid(r["file_id"]), "url": file_url(r["file_id"]),
-         "width": r["width"], "height": r["height"], "animated": r["animated"], "favorite": r["favorite"], "folder": r["folder"]}
+         "width": r["width"], "height": r["height"], "animated": r["animated"], "favorite": r["favorite"], "folder": r["folder"], "sound": file_url(r["sound_file_id"]) if r["sound_file_id"] else None}
         for r in rows
     ]
 
@@ -73,6 +73,8 @@ async def add_sticker(file: UploadFile, me: Auth = CurrentUser) -> list[dict]:
 
 class SaveStickerIn(BaseModel):
     file_id: str
+    # som que veio junto na mensagem (só vale se você consegue ouvir esse som)
+    sound_id: str | None = None
 
 
 @router.post("/me/stickers/save")
@@ -86,9 +88,14 @@ async def save_sticker(body: SaveStickerIn, me: Auth = CurrentUser) -> list[dict
         raise err(404, "Figurinha não encontrada.")
     await _room_for_sticker(me.id)
     name = re.sub(r"\.[a-z0-9]+$", "", row["name"], flags=re.I)[:40]
+    sound: int | None = None
+    if body.sound_id:
+        srow = await pool().fetchrow("SELECT id, owner_id, kind FROM files WHERE id = $1 AND kind = 'sticker_sound'", parse_id(body.sound_id))
+        if srow and await file_access_allowed(srow, me):
+            sound = srow["id"]
     await pool().execute(
-        "INSERT INTO stickers (id, user_id, name, file_id) VALUES ($1,$2,$3,$4) ON CONFLICT (user_id, file_id) DO NOTHING",
-        new_id(), me.id, name, fid,
+        "INSERT INTO stickers (id, user_id, name, file_id, sound_file_id) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (user_id, file_id) DO NOTHING",
+        new_id(), me.id, name, fid, sound,
     )
     return await stickers_of(me.id)
 
@@ -125,6 +132,85 @@ async def edit_sticker(sticker_id: str, body: StickerEditIn, me: Auth = CurrentU
 async def delete_sticker(sticker_id: str, me: Auth = CurrentUser) -> list[dict]:
     await pool().execute("DELETE FROM stickers WHERE id = $1 AND user_id = $2", parse_id(sticker_id), me.id)
     return await stickers_of(me.id)
+
+
+# ------------------------------------------------------------------ som da figurinha
+STICKER_SOUND_SECONDS = 10
+STICKER_SOUND_TYPES = {".mp3", ".ogg", ".oga", ".opus", ".wav", ".webm", ".m4a", ".aac"}
+_DECODE = asyncio.Semaphore(2)
+
+
+@router.post("/me/stickers/{sticker_id}/sound")
+async def set_sticker_sound(sticker_id: str, file: UploadFile, me: Auth = CurrentUser) -> list[dict]:
+    """Põe um som curto (até 10 s) numa figurinha sua. Ele toca quando alguém clica nela no chat."""
+    from ..audio_len import STICKER_CODECS, STICKER_FORMATS, decoded_seconds  # noqa: PLC0415
+    from ..files import LIMITS  # noqa: PLC0415
+
+    st = parse_id(sticker_id)
+    if not await pool().fetchval("SELECT 1 FROM stickers WHERE id = $1 AND user_id = $2", st, me.id):
+        raise err(404, "Figurinha não encontrada.")
+    if os.path.splitext(file.filename or "")[1].lower() not in STICKER_SOUND_TYPES:
+        raise err(400, "O som precisa ser MP3, OGG, WAV, WEBM ou M4A.")
+    data = await file.read(LIMITS["sticker_sound"] + 1)
+    if len(data) > LIMITS["sticker_sound"]:
+        raise err(413, "O som pode ter até 1 MB.")
+    await file.seek(0)
+    # a duração vem do áudio decodificado, não do nome nem do cabeçalho
+    async with _DECODE:
+        real = await asyncio.to_thread(decoded_seconds, data, STICKER_SOUND_SECONDS + 5, formats=STICKER_FORMATS, codecs=STICKER_CODECS)
+    if real is None:
+        raise err(400, "Não deu para ler esse áudio. Tente MP3, OGG ou WAV.")
+    if real > STICKER_SOUND_SECONDS + 0.5:
+        raise err(400, f"O som da figurinha pode ter até {STICKER_SOUND_SECONDS} segundos.")
+    saved = await save_upload(file, "sticker_sound", me.id)
+    await pool().execute("UPDATE stickers SET sound_file_id = $1 WHERE id = $2 AND user_id = $3", int(saved["id"]), st, me.id)
+    return await stickers_of(me.id)
+
+
+@router.delete("/me/stickers/{sticker_id}/sound")
+async def drop_sticker_sound(sticker_id: str, me: Auth = CurrentUser) -> list[dict]:
+    await pool().execute("UPDATE stickers SET sound_file_id = NULL WHERE id = $1 AND user_id = $2", parse_id(sticker_id), me.id)
+    return await stickers_of(me.id)
+
+
+# ------------------------------------------------------------------ emojis próprios
+MAX_USER_EMOJIS = 60
+USER_EMOJI_NAME = re.compile(r"^[a-z0-9_]{2,32}$")
+
+
+async def user_emojis_of(user_id: int) -> list[dict]:
+    rows = await pool().fetch(
+        """SELECT e.id, e.name, e.file_id, f.animated FROM user_emojis e JOIN files f ON f.id = e.file_id
+           WHERE e.user_id = $1 ORDER BY e.name""",
+        user_id,
+    )
+    return [{"id": sid(r["id"]), "name": r["name"], "file_id": sid(r["file_id"]), "url": file_url(r["file_id"]), "animated": r["animated"]} for r in rows]
+
+
+@router.get("/me/emojis")
+async def my_emojis(me: Auth = CurrentUser) -> list[dict]:
+    return await user_emojis_of(me.id)
+
+
+@router.post("/me/emojis")
+async def add_my_emoji(file: UploadFile, name: str = Form(...), me: Auth = CurrentUser) -> list[dict]:
+    clean = name.strip().lower().strip(":")
+    if not USER_EMOJI_NAME.match(clean):
+        raise err(400, "Nome do emoji: 2 a 32 letras minúsculas, números ou _.")
+    if await pool().fetchval("SELECT count(*) FROM user_emojis WHERE user_id = $1", me.id) >= MAX_USER_EMOJIS:
+        raise err(400, f"Sua coleção já tem {MAX_USER_EMOJIS} emojis. Apague algum antes.")
+    if await pool().fetchval("SELECT 1 FROM user_emojis WHERE user_id = $1 AND lower(name) = $2", me.id, clean):
+        raise err(409, "Você já tem um emoji com esse nome.")
+    saved = await save_upload(file, "uemoji", me.id)
+    await pool().execute("INSERT INTO user_emojis (id, user_id, name, file_id) VALUES ($1,$2,$3,$4)", new_id(), me.id, clean, int(saved["id"]))
+    return await user_emojis_of(me.id)
+
+
+@router.delete("/me/emojis/{emoji_id}")
+async def drop_my_emoji(emoji_id: str, me: Auth = CurrentUser) -> list[dict]:
+    # o arquivo fica: mensagens antigas continuam mostrando o emoji
+    await pool().execute("DELETE FROM user_emojis WHERE id = $1 AND user_id = $2", parse_id(emoji_id), me.id)
+    return await user_emojis_of(me.id)
 
 
 # ------------------------------------------------------------------ GIFs (GIPHY)
