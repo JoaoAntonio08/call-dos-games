@@ -9,6 +9,7 @@ import { useVoice } from "@/lib/voice";
 import type { Server } from "@/lib/types";
 import { Avatar } from "./bits";
 import { useOpenDm } from "./friends";
+import { inviteToPlay } from "./hype";
 
 const RANK = { member: 0, admin: 1, owner: 2 } as const;
 
@@ -241,6 +242,18 @@ function MenuBody({ id, x, y, serverId }: { id: string; x: number; y: number; se
           }}
         >
           Mandar mensagem
+        </Item>
+      )}
+      {!isMe && !user.bot && game && (
+        <Item
+          icon={<Gamepad2 />}
+          hotkey="j"
+          onClick={() => {
+            closeUserMenu();
+            void inviteToPlay(id, user.display_name, game.name);
+          }}
+        >
+          Chamar pra jogar
         </Item>
       )}
 

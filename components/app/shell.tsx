@@ -21,7 +21,7 @@ import { MemberList } from "./members";
 import { ProfilePopover } from "./profile";
 import { UserMenu } from "./user-menu";
 import { UpdateBanner } from "./update-banner";
-import { HypeAlert } from "./hype";
+import { GameInviteAlert, HypeAlert } from "./hype";
 import { NoiteAlert, NoitesView } from "./noites";
 import { RetroView } from "./retro";
 import { GameReporter } from "./jogo-app";
@@ -176,6 +176,7 @@ export function Shell() {
         <ProfilePopover />
         <UserMenu />
         <HypeAlert />
+        <GameInviteAlert />
         <NoiteAlert />
       </ScreenGuard>
       <ScreenGuard compact>

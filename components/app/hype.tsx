@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Megaphone, Volume2, X } from "lucide-react";
+import { Gamepad2, Megaphone, Volume2, X } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
 import { chime, useVoice } from "@/lib/voice";
 import type { User } from "@/lib/types";
 import { Avatar } from "./bits";
+import { useOpenDm } from "./friends";
 
 interface Hype {
   server_id: string;
@@ -182,6 +183,136 @@ export function HypeLine({ channelId, name, stamp, serverId }: { channelId: stri
         )}
         <span className="ml-2 text-[11.5px] text-oat/30">{stamp}</span>
       </span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* convite de jogo: "chama pra jogar"                                  */
+/* ------------------------------------------------------------------ */
+
+type GameInvite = { id: string; by: User; game: string; channel_id?: string; channel_name?: string; server_id?: string };
+
+export async function inviteToPlay(userId: string, name: string, game: string) {
+  try {
+    await api(`/users/${userId}/game-invite`, { method: "POST" });
+    toast(`🎮 Chamou ${name} pra jogar ${game}.`);
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+/** Botão do perfil: aparece quando a pessoa está jogando algo. */
+export function InviteToPlay({ userId, name }: { userId: string; name: string }) {
+  const game = useStore((s) => s.games[userId]);
+  const [busy, setBusy] = useState(false);
+  if (!game) return null;
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        await inviteToPlay(userId, name, game.name);
+        setBusy(false);
+      }}
+      className="press mt-2 flex w-full items-center gap-2 rounded-[10px] bg-moss/15 px-2.5 py-2 text-left text-[13px] hover:bg-moss/25 disabled:opacity-60"
+    >
+      <Gamepad2 className="size-4 shrink-0 text-moss" />
+      <span className="min-w-0 flex-1 truncate">
+        Jogando <b>{game.name}</b>
+      </span>
+      <span className="shrink-0 font-semibold text-moss">Chamar pra jogar</span>
+    </button>
+  );
+}
+
+/** Quem recebe o convite: cartão no canto, com "Bora!" e "Agora não". Quem convidou fica sabendo da resposta. */
+export function GameInviteAlert() {
+  const [inv, setInv] = useState<GameInvite | null>(null);
+  const v = useVoice();
+  const router = useRouter();
+  const openDm = useOpenDm();
+  const joinVolume = v.prefs.joinVolume;
+
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent).detail as GameInvite;
+      setInv(d);
+      chime("ping", joinVolume);
+      try {
+        if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+          const n = new Notification(`🎮 ${d.by.display_name} quer jogar ${d.game} com você`, { body: "Abra o app para responder.", tag: `jogo-${d.by.id}` });
+          n.onclick = () => {
+            window.focus();
+            n.close();
+          };
+        }
+      } catch {
+        /* sem notificações */
+      }
+    };
+    const onReply = (e: Event) => {
+      const d = (e as CustomEvent).detail as { by: User; game: string; yes: boolean };
+      toast(d.yes ? `🎮 ${d.by.display_name} topou jogar ${d.game}!` : `${d.by.display_name} não pode jogar agora.`);
+      if (d.yes) chime("join", joinVolume);
+    };
+    window.addEventListener("cdg:jogo-convite", on);
+    window.addEventListener("cdg:jogo-resposta", onReply);
+    return () => {
+      window.removeEventListener("cdg:jogo-convite", on);
+      window.removeEventListener("cdg:jogo-resposta", onReply);
+    };
+  }, [joinVolume]);
+
+  // o convite vale 5 minutos no servidor; o cartão some antes
+  useEffect(() => {
+    if (!inv) return;
+    const t = window.setTimeout(() => setInv(null), 90_000);
+    return () => window.clearTimeout(t);
+  }, [inv]);
+
+  if (!inv) return null;
+  const u = inv.by;
+  const answer = (yes: boolean) => {
+    void api(`/game-invites/${encodeURIComponent(inv.id)}/reply`, { json: { yes } }).catch((e) => toast(errorText(e)));
+    setInv(null);
+    if (!yes) return;
+    if (inv.channel_id && inv.server_id) {
+      router.push(`/app/s/${inv.server_id}/${inv.channel_id}`);
+      if (v.channelId !== inv.channel_id) void v.join(inv.channel_id);
+    } else void openDm(u.id);
+  };
+  return (
+    <div role="alert" className="slide-in fixed right-4 top-4 z-[66] w-[min(360px,calc(100vw-32px))] overflow-hidden rounded-[18px] bg-cocoa-0 shadow-[0_18px_50px_rgb(0_0_0/0.5)]">
+      <div className="h-1.5 bg-gradient-to-r from-moss via-[#5ee0d6] to-moss" />
+      <div className="flex gap-3 p-4">
+        <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={44} />
+        <div className="min-w-0 flex-1">
+          <p className="label text-moss">🎮 Chamaram pra jogar</p>
+          <p className="mt-1 text-[14.5px] leading-snug">
+            <b>{u.display_name}</b> quer jogar <b>{inv.game}</b> com você
+            {inv.channel_name ? (
+              <>
+                {" "}
+                e está na call <b>🔊 {inv.channel_name}</b>
+              </>
+            ) : null}
+            .
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" className="btn-ember inline-flex h-9 items-center gap-1.5 px-4 text-[13.5px]" onClick={() => answer(true)}>
+              <Gamepad2 className="size-4" /> {inv.channel_name ? "Bora! Entrar na call" : "Bora!"}
+            </button>
+            <button type="button" className="btn-quiet h-9 px-3 text-[13.5px]" onClick={() => answer(false)}>
+              Agora não
+            </button>
+          </div>
+        </div>
+        <button type="button" onClick={() => setInv(null)} aria-label="Fechar" className="self-start text-oat/40 hover:text-oat">
+          <X className="size-4" />
+        </button>
+      </div>
     </div>
   );
 }

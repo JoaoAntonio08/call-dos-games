@@ -13,6 +13,7 @@ import { sinceOf } from "@/lib/format";
 import type { Relation, User } from "@/lib/types";
 import { AnimImg, Avatar, Popover, statusLabel } from "./bits";
 import { useOpenDm } from "./friends";
+import { InviteToPlay } from "./hype";
 
 type Full = User & { relation: Relation; mutual_servers: { id: string; name: string }[] };
 
@@ -99,6 +100,7 @@ export function ProfilePopover() {
             <div className="my-3 h-px bg-oat/[0.08]" />
             <p className="label mb-1 text-oat/40">Na turma desde</p>
             <p className="text-[13.5px] text-oat/80">{sinceOf(u.created_at)}</p>
+            {!isMe && !u.bot && <InviteToPlay userId={u.id} name={u.display_name} />}
             <SteamCard userId={u.id} />
             {full && full.mutual_servers.length > 0 && !isMe && (
               <p className="mt-2 text-[12.5px] text-oat/50">

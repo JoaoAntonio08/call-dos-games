@@ -578,6 +578,8 @@ function handleEvent(t: string, d: any) {
     case "risada_clip":
     case "minigame":
     case "recados":
+    case "jogo_convite":
+    case "jogo_resposta":
       window.dispatchEvent(new CustomEvent(`cdg:${t.replace("_", "-")}`, { detail: d }));
       break;
   }

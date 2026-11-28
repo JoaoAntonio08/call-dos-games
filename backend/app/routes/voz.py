@@ -291,3 +291,80 @@ async def hype(channel_id: str, me: Auth = CurrentUser) -> dict:
 
         await post_message(text, me.id, sid(cid), kind="hype")  # o conteúdo é o id do canal de voz
     return {"ok": True, "notified": len(rows)}
+
+
+# ------------------------------------------------------------------ convite de jogo: "chama pra jogar"
+# Clica no "Jogando X" de alguém e manda um convite. Só para quem já vê o seu jogo (mesmo servidor, DM ou
+# amizade), um convite por pessoa por minuto e no máximo 8 em 10 minutos, para ninguém virar spam.
+INVITE_PAIR_SECONDS = 60
+INVITE_WINDOW = 600
+INVITE_MAX_IN_WINDOW = 8
+INVITE_TTL = 300
+_invite_pair: dict[tuple[int, int], float] = {}
+_invite_sent: dict[int, list[float]] = {}
+_invites: dict[str, dict[str, Any]] = {}
+
+
+def invite_wait(sender: int, target: int, now: float) -> int:
+    """Segundos até poder convidar de novo (0 = pode). Limpa o que venceu."""
+    recent = [t for t in _invite_sent.get(sender, []) if now - t < INVITE_WINDOW]
+    _invite_sent[sender] = recent
+    pair = INVITE_PAIR_SECONDS - (now - _invite_pair.get((sender, target), -1e9))
+    if pair > 0:
+        return int(pair) + 1
+    if len(recent) >= INVITE_MAX_IN_WINDOW:
+        return int(INVITE_WINDOW - (now - recent[0])) + 1
+    return 0
+
+
+def _note_invite(sender: int, target: int, now: float) -> None:
+    _invite_pair[(sender, target)] = now
+    _invite_sent.setdefault(sender, []).append(now)
+    for k, inv in list(_invites.items()):
+        if now - inv["at"] > INVITE_TTL:
+            _invites.pop(k, None)
+
+
+@router.post("/users/{user_id}/game-invite")
+async def game_invite(user_id: str, me: Auth = CurrentUser) -> dict:
+    target = parse_id(user_id)
+    if target == me.id:
+        raise err(400, "Não dá para se convidar.")
+    # só quem já enxerga o jogo da pessoa (servidor em comum, DM ou amizade)
+    if me.id not in await hub.audience_of(target):
+        raise err(404, "Pessoa não encontrada.")
+    game = hub.games.get(target)
+    if not game:
+        raise err(400, "Essa pessoa não está jogando nada agora.")
+    now = time.monotonic()
+    wait = invite_wait(me.id, target, now)
+    if wait:
+        raise err(429, f"Calma: dá para chamar de novo em {wait} s.")
+    _note_invite(me.id, target, now)
+    user = await fetch_user(me.id)
+    assert user
+    data: dict[str, Any] = {"id": sid(me.id) + "-" + str(int(now * 1000)), "by": user_out(user), "game": str(game.get("name") or "")[:80]}
+    # se você está numa call que a pessoa pode entrar, o convite já leva para lá
+    cid = hub.user_voice.get(me.id)
+    ch = await can_access_channel(target, cid) if cid else None
+    if ch and ch["type"] == "voice" and ch.get("server_id") is not None:
+        data.update({"channel_id": sid(cid), "channel_name": ch["name"], "server_id": sid(ch["server_id"])})
+    _invites[data["id"]] = {"from": me.id, "to": target, "game": data["game"], "at": now}
+    await hub.send([target], "jogo_convite", data)
+    return {"ok": True}
+
+
+class GameInviteReply(BaseModel):
+    yes: bool
+
+
+@router.post("/game-invites/{invite_id}/reply")
+async def game_invite_reply(invite_id: str, body: GameInviteReply, me: Auth = CurrentUser) -> dict:
+    inv = _invites.get(invite_id)
+    if not inv or inv["to"] != me.id or time.monotonic() - inv["at"] > INVITE_TTL:
+        raise err(404, "Esse convite já venceu.")
+    _invites.pop(invite_id, None)
+    user = await fetch_user(me.id)
+    assert user
+    await hub.send([inv["from"]], "jogo_resposta", {"by": user_out(user), "game": inv["game"], "yes": body.yes})
+    return {"ok": True}
