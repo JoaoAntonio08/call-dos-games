@@ -73,7 +73,26 @@ export const LIMITS = {
   strokes: 3000, // traços no quadro
   densify: 4000, // pontos (x,y) de um traço depois de adensado
   rubBudget: 40_000, // pontos analisados por passada de borracha, somando todos os traços
+  scanBudget: 200_000, // pontos lidos por passada para achar quem está perto (a caixa de cada traço é lida uma vez só)
 };
+
+/** Caixa (x0,y0,x1,y1) de cada traço. Traço não muda depois de criado, então a conta fica guardada. */
+const boxes = new WeakMap<Stroke, [number, number, number, number]>();
+function boxOf(s: Stroke): { box: [number, number, number, number]; cost: number } {
+  const hit = boxes.get(s);
+  if (hit) return { box: hit, cost: 1 };
+  const p = s.pts;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i + 1 < p.length; i += 2) {
+    if (p[i] < x0) x0 = p[i];
+    if (p[i] > x1) x1 = p[i];
+    if (p[i + 1] < y0) y0 = p[i + 1];
+    if (p[i + 1] > y1) y1 = p[i + 1];
+  }
+  const box: [number, number, number, number] = [x0, y0, x1, y1];
+  boxes.set(s, box);
+  return { box, cost: Math.max(1, p.length / 2) };
+}
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
@@ -121,14 +140,25 @@ export function rubOut(strokes: Stroke[], path: number[], radius: number, sender
   if (r === 0 || eraser.length < 2 || eraser.some((v) => !Number.isFinite(v))) return strokes;
   const [ax, ay] = eraser.map(clamp01);
   const [bx, by] = eraser.length >= 4 ? [clamp01(eraser[2]), clamp01(eraser[3])] : [ax, ay];
-  // orçamento por passada: gasto na mesma ordem por todo mundo, então todos chegam no mesmo quadro
+  // orçamentos por passada: gastos na mesma ordem por todo mundo, então todos chegam no mesmo quadro
   let budget = LIMITS.rubBudget;
+  let scan = LIMITS.scanBudget;
+  // pedaços novos que ainda cabem no quadro (o teto de traços vale também para o resultado do corte)
+  let room = LIMITS.strokes - strokes.length;
   const under = (x: number, y: number, reach: number) => toSegment(x, y, ax, ay, bx, by) <= reach;
+  const ex0 = Math.min(ax, bx), ex1 = Math.max(ax, bx), ey0 = Math.min(ay, by), ey1 = Math.max(ay, by);
   let changed = false;
   const out: Stroke[] = [];
   for (const s of strokes) {
     const reach = r + s.size / 2000;
-    if (budget <= 0 || !canErase(s, sender, leads) || Math.min(distanceTo(s, ax, ay), distanceTo(s, bx, by), distanceTo(s, (ax + bx) / 2, (ay + by) / 2)) > reach + Math.hypot(bx - ax, by - ay) / 2) {
+    if (budget <= 0 || scan <= 0 || !canErase(s, sender, leads)) {
+      out.push(s);
+      continue;
+    }
+    // longe da borracha (caixa do traço não encosta na caixa do caminho dela): nem olha os pontos
+    const { box, cost } = boxOf(s);
+    scan -= cost;
+    if (box[0] > ex1 + reach || box[2] < ex0 - reach || box[1] > ey1 + reach || box[3] < ey0 - reach) {
       out.push(s);
       continue;
     }
@@ -161,6 +191,12 @@ export function rubOut(strokes: Stroke[], path: number[], radius: number, sender
       out.push(s);
       continue;
     }
+    // virar mais pedaços do que cabe no quadro: o traço fica inteiro (cortar e jogar pedaço fora apagaria demais)
+    if (parts.length - 1 > room) {
+      out.push(s);
+      continue;
+    }
+    room -= parts.length - 1;
     changed = true;
     parts.forEach((pts, k) => out.push({ ...s, id: `${s.id}~${k}`, pts }));
   }
