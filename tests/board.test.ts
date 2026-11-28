@@ -146,3 +146,45 @@ test("o quadro não cresce sem fim", () => {
   assert.equal(b.length, LIMITS.strokes);
 });
 
+
+test("cortes sucessivos nunca passam do teto de traços do quadro", () => {
+  // quadro quase cheio de linhas horizontais; a borracha passa várias vezes na vertical, cortando cada uma em dois
+  let b: Stroke[] = [];
+  for (let i = 0; i < LIMITS.strokes - 5; i++) b.push({ id: `h${i}`, color: "#fff", size: 4, pts: [0.05, (i % 900) / 900, 0.95, (i % 900) / 900], by: "ana" });
+  for (let pass = 0; pass < 12; pass++) {
+    const x = 0.1 + pass * 0.07;
+    b = applyBoardMsg(b, { type: "rub", path: [x, 0, x, 1], r: 0.005 }, "ana", false);
+    assert.ok(b.length <= LIMITS.strokes, `passada ${pass}: ${b.length} traços`);
+  }
+  assert.ok(b.length <= LIMITS.strokes);
+});
+
+test("sem espaço para mais pedaços, o traço fica inteiro em vez de sumir", () => {
+  const b: Stroke[] = [];
+  for (let i = 0; i < LIMITS.strokes - 1; i++) b.push({ id: `p${i}`, color: "#fff", size: 4, pts: [0.99, 0.99], by: "beto" });
+  b.push(line("alvo", "ana", 0.5));
+  // cortar no meio daria 2 pedaços: um a mais do que cabe
+  const after = rubOut(b, [0.5, 0.4, 0.5, 0.6], 0.02, "ana", false);
+  assert.equal(after.length, LIMITS.strokes);
+  assert.ok(after.some((s) => s.id === "alvo"), "o traço ficou inteiro");
+  // cortar só a ponta (1 pedaço) cabe e funciona
+  const tip = rubOut(b, [0.12, 0.4, 0.12, 0.6], 0.03, "ana", false);
+  assert.ok(tip.some((s) => s.id === "alvo~0") && !tip.some((s) => s.id === "alvo"));
+});
+
+test("a varredura também tem orçamento: quadro cheio de traços longos termina rápido", () => {
+  const full: Stroke[] = [];
+  for (let i = 0; i < LIMITS.strokes; i++) {
+    const pts: number[] = [];
+    for (let k = 0; k < LIMITS.points; k++) pts.push(k / LIMITS.points, ((i + k) % 97) / 97);
+    full.push({ id: `l${i}`, color: "#fff", size: 4, pts, by: "ana" });
+  }
+  const t = performance.now();
+  for (let pass = 0; pass < 20; pass++) rubOut(full, [0.5, 0.5, 0.51, 0.51], 0.01, "ana", false);
+  assert.ok(performance.now() - t < 1500, "20 passadas em menos de 1,5 s");
+  // o resultado é o mesmo para todo mundo (cache não muda a conta)
+  const a = rubOut(full, [0.3, 0.3, 0.31, 0.31], 0.01, "ana", false);
+  const fresh = full.map((s) => ({ ...s, pts: [...s.pts] }));
+  const c = rubOut(fresh, [0.3, 0.3, 0.31, 0.31], 0.01, "ana", false);
+  assert.deepEqual(a.map((s) => s.id), c.map((s) => s.id));
+});
