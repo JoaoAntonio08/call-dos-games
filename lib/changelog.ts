@@ -32,6 +32,43 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "2.6.0",
+    date: "2026-11-28",
+    title: "Conquistas de respeito",
+    summary: "Conquistas com raridade, molduras e efeitos, figurinhas com som, emojis seus, chamar a turma pra jogar e uma call que não cai por causa de uma tela.",
+    scene: "conquistas",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          {
+            emoji: "🏆",
+            title: "Conquistas repaginadas",
+            text: "Cada enfeite tem raridade (comum, raro, épico, lendário), e agora dá para ganhar molduras na foto, efeitos no cartão de perfil e fundo no nome. Ao liberar, aparece uma carta mostrando tudo o que veio junto.",
+            demo: "placa",
+          },
+          { emoji: "🚀", title: "Pioneiro opcional", text: "O selo de Pioneiro da turma virou enfeite: você escolhe se ele aparece." },
+          { emoji: "🔊", title: "Figurinhas com som", text: "Ponha um som de até 10 segundos na sua figurinha. Quem clicar nela ouve." },
+          { emoji: "😎", title: "Seus emojis", text: "Suba até 60 emojis seus e use no chat de qualquer servidor ou DM." },
+          { emoji: "🎮", title: "Chamar pra jogar", text: "Viu alguém Jogando algo? Clique no perfil ou no menu e chame. A pessoa responde Bora! e já entra na sua call." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { emoji: "🎵", title: "Adivinhe a música mais variado", text: "Cada estilo busca de vários jeitos e as músicas de partidas recentes ficam de fora. O já tocadas aqui usa só o que vocês ouviram de verdade.", demo: "musica" },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { emoji: "📞", title: "Call não cai mais por erro de tela", text: "Se uma parte do app tropeçar, só ela mostra um aviso para recarregar. A call continua." },
+          { emoji: "🧽", title: "Borracha mais leve", text: "Apagar com a borracha num quadro cheio não pesa mais nem estoura o limite de traços." },
+        ],
+      },
+    ],
+  },
+  {
     version: "2.5.5",
     date: "2026-11-27",
     title: "Mapa no lugar",
