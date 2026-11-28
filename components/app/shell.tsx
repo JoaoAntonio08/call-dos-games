@@ -6,7 +6,7 @@ import { ContextMenuHost } from "./context-menu";
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/lib/store";
-import { toast, useRoute, useUI } from "@/lib/ui";
+import { useRoute, useUI } from "@/lib/ui";
 import { accentVars } from "@/lib/theme";
 import { tintColor, useLook } from "@/lib/aparencia";
 import { ServerRail } from "./rail";
@@ -26,6 +26,7 @@ import { NoiteAlert, NoitesView } from "./noites";
 import { RetroView } from "./retro";
 import { GameReporter } from "./jogo-app";
 import { Modals } from "./modals";
+import { UnlockCelebration } from "./flair";
 import { WhatsNew } from "./whats-new";
 
 export function Shell() {
@@ -38,15 +39,6 @@ export function Shell() {
   const focusOn = useUI((s) => s.focus);
   const showMembers = useUI((s) => s.showMembers);
   const toastMsg = useUI((s) => s.toast);
-  // conquista liberada (o servidor avisa quando a pessoa passa de uma etapa)
-  useEffect(() => {
-    const on = (e: Event) => {
-      const d = (e as CustomEvent<{ label: string }>).detail;
-      toast(`🏆 Conquista liberada: ${d.label}. Escolha o que mostrar em Configurações → Perfil.`);
-    };
-    window.addEventListener("cdg:conquista", on);
-    return () => window.removeEventListener("cdg:conquista", on);
-  }, []);
 
   const server = route.kind === "server" ? servers[route.serverId] : undefined;
   const channel = server && route.kind === "server" ? server.channels.find((c) => c.id === route.channelId) : undefined;
@@ -175,6 +167,8 @@ export function Shell() {
       <GameReporter />
       <Modals />
       <WhatsNew />
+      {/* conquista liberada: carta com a raridade e o que veio junto */}
+      <UnlockCelebration />
       {toastMsg && (
         <div key={toastMsg.id} role="status" className="slide-in glass-float toast-glass fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-[12px] bg-oat px-4 py-2.5 text-[13.5px] font-semibold text-cocoa-0">
           {toastMsg.text}

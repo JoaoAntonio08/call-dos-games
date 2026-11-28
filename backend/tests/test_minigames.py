@@ -335,8 +335,8 @@ def test_night_owl_and_marathon_need_company():
 
 
 def test_secret_rewards_are_real_rewards():
-    for reward, _, _ in cq.SECRETS.values():
-        assert reward in cq.REWARDS
+    for rewards, _, _ in cq.SECRETS.values():
+        assert rewards and all(r in cq.REWARDS for r in rewards)
     assert cq.clean_flair({"plate": "coruja"}, []) == {}
     assert cq.clean_flair({"plate": "coruja"}, ["plate:coruja"]) == {"plate": "coruja"}
 

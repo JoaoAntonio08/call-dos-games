@@ -400,7 +400,7 @@ const MessageItem = memo(function MessageItem({
           ) : (
             author && (
               <button type="button" onClick={(e) => !author.bot && openProfile(author.id, e.currentTarget, serverId)} className="press mt-0.5 block rounded-full" aria-label={`Perfil de ${name}`}>
-                <Avatar name={author.display_name} avatar={author.avatar} accent={author.accent} size={40} />
+                <Avatar name={author.display_name} avatar={author.avatar} accent={author.accent} size={40} deco={author.flair?.deco} />
               </button>
             )
           )}
