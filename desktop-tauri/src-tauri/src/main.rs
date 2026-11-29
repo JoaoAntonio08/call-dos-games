@@ -70,6 +70,10 @@ fn confirmar_atualizacao(_versao: &str) -> bool { false }
 /// Login com Google abre na janelinha do próprio Google; o resto de fora vai para o navegador.
 const POPUP_HOSTS: &[&str] = &["accounts.google.com"];
 
+/// Iframes que o site usa: o botão de login do Google e o player do YouTube.
+/// No Linux o WebKitGTK manda a navegação de cada iframe para o `navegar`, como se fosse a janela.
+const EMBED_HOSTS: &[&str] = &["accounts.google.com", "www.youtube.com", "youtube.com", "www.youtube-nocookie.com", "youtube-nocookie.com"];
+
 /* ------------------------------------------------------------------ preferências e estado */
 
 /// startup: abrir junto com o Windows; hidden: nesse caso, abrir só na bandeja;
@@ -219,6 +223,11 @@ fn navegar(app: &AppHandle, url: &Url) -> bool {
         return true;
     }
     if matches!(url.scheme(), "http" | "https") {
+        if cfg!(target_os = "linux") {
+            // aqui não dá para saber se é a janela ou um iframe (anúncio dentro do player, por exemplo):
+            // libera os iframes do site e nega o resto sem abrir o navegador; links de fora vão pelo nova_janela
+            return url.host_str().is_some_and(|h| EMBED_HOSTS.contains(&h));
+        }
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
     false
@@ -301,6 +310,7 @@ fn criar_janela(app: &AppHandle, mostrar_agora: bool) -> tauri::Result<WebviewWi
         _ => b.center(),
     };
     let w = b.build()?;
+    ligar_midia_linux(&w);
     if mostrar_agora {
         let _ = w.show();
         if j.maximized {
@@ -309,6 +319,24 @@ fn criar_janela(app: &AppHandle, mostrar_agora: bool) -> tauri::Result<WebviewWi
     }
     Ok(w)
 }
+
+/// No Linux o WebKitGTK vem com WebRTC e captura de microfone/câmera desligados: sem isso a call não conecta.
+/// (O áudio e o vídeo em si passam pelo GStreamer, que vai junto no AppImage e é dependência do .deb.)
+#[cfg(target_os = "linux")]
+fn ligar_midia_linux(w: &WebviewWindow) {
+    let _ = w.with_webview(|wv| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(s) = WebViewExt::settings(&wv.inner()) {
+            s.set_enable_webrtc(true);
+            s.set_enable_media_stream(true);
+            s.set_enable_mediasource(true);
+            s.set_media_playback_requires_user_gesture(false);
+        }
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn ligar_midia_linux(_w: &WebviewWindow) {}
 
 /* ------------------------------------------------------------------ bandeja e avisos */
 

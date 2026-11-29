@@ -23,7 +23,7 @@ jobs:
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-nice gstreamer1.0-pulseaudio
       - uses: dtolnay/rust-toolchain@stable
       - uses: swatinem/rust-cache@v2
         with:
@@ -36,7 +36,30 @@ jobs:
       - name: Linux build settings
         # no Linux: AppImage e .deb, sem os artefatos do atualizador (que exigem a chave de assinatura)
         run: |
-          echo '{"bundle":{"targets":["appimage","deb"],"createUpdaterArtifacts":false,"shortDescription":"App de PC do Call dos Games"}}' > "$RUNNER_TEMP/linux.conf.json"
+          # bundleMediaFramework: o AppImage leva o GStreamer junto (áudio, vídeo e WebRTC da call);
+          # no .deb, os mesmos plugins entram como dependência do sistema
+          cat > "$RUNNER_TEMP/linux.conf.json" <<'JSON'
+          {
+            "bundle": {
+              "targets": ["appimage", "deb"],
+              "createUpdaterArtifacts": false,
+              "shortDescription": "App de PC do Call dos Games",
+              "linux": {
+                "appimage": { "bundleMediaFramework": true },
+                "deb": {
+                  "depends": [
+                    "gstreamer1.0-plugins-base",
+                    "gstreamer1.0-plugins-good",
+                    "gstreamer1.0-plugins-bad",
+                    "gstreamer1.0-libav",
+                    "gstreamer1.0-nice",
+                    "gstreamer1.0-pulseaudio"
+                  ]
+                }
+              }
+            }
+          }
+          JSON
       - name: Install desktop dependencies
         run: npm ci
         working-directory: desktop-tauri
