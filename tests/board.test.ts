@@ -188,3 +188,28 @@ test("a varredura também tem orçamento: quadro cheio de traços longos termina
   const c = rubOut(fresh, [0.3, 0.3, 0.31, 0.31], 0.01, "ana", false);
   assert.deepEqual(a.map((s) => s.id), c.map((s) => s.id));
 });
+
+test("cache frio ou quente, o corte perto do limite da varredura é o mesmo", () => {
+  // traços longos e longe da borracha gastam a varredura; o último passa debaixo dela
+  const build = (far: number): Stroke[] => {
+    const out: Stroke[] = [];
+    for (let i = 0; i < far; i++) {
+      const pts: number[] = [];
+      for (let k = 0; k < LIMITS.points; k++) pts.push(0.9 + (k % 10) / 1000, 0.9 + (k % 7) / 1000);
+      out.push({ id: `f${i}`, color: "#fff", size: 4, pts, by: "ana" });
+    }
+    out.push({ id: "alvo", color: "#fff", size: 4, pts: [0.1, 0.5, 0.9, 0.5], by: "ana" });
+    return out;
+  };
+  const eraser = [0.5, 0.4, 0.5, 0.6];
+  const perStroke = LIMITS.points;
+  for (const far of [Math.floor(LIMITS.scanBudget / perStroke) - 2, Math.floor(LIMITS.scanBudget / perStroke) + 2]) {
+    const warm = build(far);
+    rubOut(warm, eraser, 0.01, "ana", false); // aquece o cache das caixas
+    const hot = rubOut(warm, eraser, 0.01, "ana", false).map((s) => s.id);
+    const cold = rubOut(build(far), eraser, 0.01, "ana", false).map((s) => s.id);
+    assert.deepEqual(hot, cold, `${far} traços longe: mesmo resultado com e sem cache`);
+    const cut = !cold.includes("alvo");
+    assert.equal(cut, far * perStroke < LIMITS.scanBudget, "corta enquanto a varredura cabe; depois deixa inteiro");
+  }
+});

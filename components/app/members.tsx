@@ -11,6 +11,7 @@ export function MemberList({ server }: { server: Server }) {
   const presence = useStore((s) => s.presence);
   const users = useStore((s) => s.users);
   const games = useStore((s) => s.games);
+  const clients = useStore((s) => s.clients);
   const status = (m: Member) => presence[m.user.id]?.status ?? m.user.status;
   const online = server.members.filter((m) => status(m) !== "offline");
   const offline = server.members.filter((m) => status(m) === "offline");
@@ -36,13 +37,15 @@ export function MemberList({ server }: { server: Server }) {
                   type="button"
                   onClick={(e) => openProfile(u.id, e.currentTarget, server.id)}
                   onContextMenu={(e) => openUserMenu(e, u.id, server.id)}
-                  className={`group relative flex w-full items-center gap-2.5 overflow-hidden rounded-[10px] px-2 py-1.5 text-left hover:bg-cocoa-3 ${nameplateClass(u)} ${st === "offline" ? "opacity-45 hover:opacity-100" : ""}`}
+                  className={`group relative flex w-full items-center gap-2.5 overflow-hidden rounded-[10px] px-2 py-1.5 text-left hover:bg-cocoa-3 ${st === "offline" ? "opacity-45 hover:opacity-100" : ""}`}
                 >
-                  <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={34} status={st} deco={u.flair?.deco} />
+                  <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={34} status={st} client={clients[u.id]} deco={u.flair?.deco} />
                   <span className="relative min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className={`truncate text-[14.5px] font-medium ${nameStyle(u, 60).className}`} style={nameStyle(u, 60).style}>
-                        {m.nickname || u.display_name}
+                      <span className={`min-w-0 ${nameplateClass(u)}`}>
+                        <span className={`block truncate text-[14.5px] font-medium ${nameStyle(u, 60).className}`} style={nameStyle(u, 60).style}>
+                          {m.nickname || u.display_name}
+                        </span>
                       </span>
                       {m.role === "owner" && <Crown className="size-3.5 shrink-0 text-honey" aria-label="Dono" />}
                       {m.role === "admin" && <Shield className="size-3.5 shrink-0 text-oat/50" aria-label="Admin" />}

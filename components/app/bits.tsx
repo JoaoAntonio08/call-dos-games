@@ -3,9 +3,10 @@
 import { AvatarDeco } from "./deco";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Globe, Smartphone, X } from "lucide-react";
 import type { Media, Presence } from "@/lib/types";
 import { answerAsk, useUI, type AskOptions } from "@/lib/ui";
+import type { Client } from "@/lib/store";
 
 /* ------------------------------------------------------------------ */
 /* imagem que pode ser animada (GIF/WebP)                              */
@@ -45,6 +46,7 @@ export function Avatar({
   ring,
   play,
   deco,
+  client,
   className = "",
 }: {
   name: string;
@@ -56,6 +58,8 @@ export function Avatar({
   play?: boolean;
   /** moldura de conquista (flair.deco) */
   deco?: string;
+  /** por onde a pessoa está: no site aparece um globo, no celular um celular, no app de PC a bolinha */
+  client?: Client;
   className?: string;
 }) {
   const dot = Math.max(10, Math.round(size * 0.3));
@@ -85,6 +89,7 @@ export function Avatar({
       {status && (
         <StatusDot
           status={status}
+          client={client}
           className="absolute"
           style={{ width: dot, height: dot, right: -2, bottom: -2, boxShadow: "0 0 0 3px var(--dot-ring, var(--color-cocoa-2))" }}
         />
@@ -103,8 +108,23 @@ const STATUS_LABEL: Record<Presence, string> = {
 export const statusLabel = (s: Presence) => STATUS_LABEL[s];
 
 /** Bolinha de presença. Cada estado tem forma própria, não só cor. */
-export function StatusDot({ status, className = "", style }: { status: Presence; className?: string; style?: React.CSSProperties }) {
+export function StatusDot({ status, client, className = "", style }: { status: Presence; client?: Client; className?: string; style?: React.CSSProperties }) {
   const base = "inline-block rounded-full";
+  if (status !== "offline" && (client === "mobile" || client === "web")) {
+    const color = status === "idle" ? "var(--color-honey)" : status === "dnd" ? "var(--color-rust)" : "var(--color-moss)";
+    const where = client === "mobile" ? "pelo celular" : "pelo site";
+    const Icon = client === "mobile" ? Smartphone : Globe;
+    return (
+      <span
+        title={`${STATUS_LABEL[status]} ${where}`}
+        aria-label={`${STATUS_LABEL[status]} ${where}`}
+        className={`${base} grid place-items-center ${className}`}
+        style={{ ...style, background: "var(--dot-ring, var(--color-cocoa-2))" }}
+      >
+        <Icon className="size-[88%]" style={{ color }} strokeWidth={2.75} />
+      </span>
+    );
+  }
   if (status === "online") return <span title={STATUS_LABEL[status]} className={`${base} bg-moss ${className}`} style={style} />;
   if (status === "idle")
     return (

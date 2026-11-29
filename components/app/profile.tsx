@@ -7,7 +7,7 @@ import { SteamCard } from "./integracoes";
 import { useEffect, useState } from "react";
 import { MessageCircle, Pencil, UserCheck, UserPlus } from "lucide-react";
 import { api, errorText } from "@/lib/api";
-import { useStore, usePresence } from "@/lib/store";
+import { useStore, usePresence, useClient } from "@/lib/store";
 import { closeProfile, openModal, toast, useUI } from "@/lib/ui";
 import { sinceOf } from "@/lib/format";
 import type { Relation, User } from "@/lib/types";
@@ -23,6 +23,7 @@ export function ProfilePopover() {
   const me = useStore((s) => s.me);
   const cached = useStore((s) => (profile ? s.users[profile.id] : undefined));
   const status = usePresence(profile?.id);
+  const client = useClient(profile?.id);
   const servers = useStore((s) => s.servers);
   const [full, setFull] = useState<Full | null>(null);
   const openDm = useOpenDm();
@@ -69,7 +70,7 @@ export function ProfilePopover() {
         <div className="relative px-4 pb-4">
           <div className="-mt-11 flex items-end justify-between">
             <span className={`rounded-full p-1.5 ${ringClass(u)}`} style={{ background: themeBg ? u.theme[0] : "var(--color-cocoa-0)" }}>
-              <Avatar name={u.display_name} avatar={u.avatar} accent={accent} size={80} status={status} play deco={u.flair?.deco} />
+              <Avatar name={u.display_name} avatar={u.avatar} accent={accent} size={80} status={status} client={client} play deco={u.flair?.deco} />
             </span>
             {member && member.role !== "member" && (
               <span className="mb-2 rounded-full bg-cocoa-3 px-2.5 py-1 text-[11.5px] font-semibold text-oat/70">{member.role === "owner" ? "Dono do servidor" : "Admin"}</span>

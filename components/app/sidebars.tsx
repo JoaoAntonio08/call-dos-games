@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BellOff, CalendarDays, ChevronDown, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
-import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence } from "@/lib/store";
+import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, type ServerPage } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
 import type { Channel, DiscordVoiceMember, Dm, NowPlaying, Server, VoiceMember } from "@/lib/types";
@@ -58,6 +58,7 @@ function DmRow({ dm, active, unread }: { dm: Dm; active: boolean; unread: boolea
   const other = dm.recipients[0];
   const user = useUser(other?.id) ?? other;
   const status = usePresence(other?.id);
+  const client = useClient(other?.id);
   const voiceHere = useStore((s) => (s.voice[dm.id]?.length ?? 0) > 0);
   if (!user) return null;
   return (
@@ -66,7 +67,7 @@ function DmRow({ dm, active, unread }: { dm: Dm; active: boolean; unread: boolea
       className={`group flex h-11 items-center gap-3 rounded-[10px] px-2 ${active ? "bg-cocoa-4 text-oat" : unread ? "text-oat hover:bg-cocoa-3" : "text-oat/60 hover:bg-cocoa-3 hover:text-oat"}`}
       style={{ ["--dot-ring" as string]: active ? "var(--color-cocoa-4)" : "var(--color-cocoa-2)" }}
     >
-      <Avatar name={user.display_name} avatar={user.avatar} accent={user.accent} size={32} status={status} />
+      <Avatar name={user.display_name} avatar={user.avatar} accent={user.accent} size={32} status={status} client={client} />
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-[14.5px] ${unread ? "font-bold" : "font-medium"}`}>{user.display_name}</span>
         {user.custom_status && <span className="block truncate text-[12px] text-oat/45">{user.custom_status}</span>}
