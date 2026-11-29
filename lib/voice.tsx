@@ -788,7 +788,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     try {
       const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30 }, height: { ideal: 1080 } }, audio: OWN_AUDIO_OFF as MediaTrackConstraints });
       setOwnScreen(s);
-      toast("Gravando sua tela só para clipes. Ninguém está vendo. Alt+C salva o lance.");
+      toast("Gravando sua tela só para clipes. Ninguém está vendo. O atalho de clipar salva o lance.");
     } catch {
       /* desistiu de escolher */
     }
