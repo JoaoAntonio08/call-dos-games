@@ -76,11 +76,16 @@ export const LIMITS = {
   scanBudget: 200_000, // pontos lidos por passada para achar quem está perto (a caixa de cada traço é lida uma vez só)
 };
 
-/** Caixa (x0,y0,x1,y1) de cada traço. Traço não muda depois de criado, então a conta fica guardada. */
+/**
+ * Caixa (x0,y0,x1,y1) de cada traço. Traço não muda depois de criado, então a conta fica guardada.
+ * O custo cobrado é sempre o número de pontos, com ou sem a caixa guardada: o cache só acelera, nunca
+ * muda o resultado (senão dois clientes com cache diferente cortariam o quadro de jeitos diferentes).
+ */
 const boxes = new WeakMap<Stroke, [number, number, number, number]>();
 function boxOf(s: Stroke): { box: [number, number, number, number]; cost: number } {
+  const cost = Math.max(1, s.pts.length / 2);
   const hit = boxes.get(s);
-  if (hit) return { box: hit, cost: 1 };
+  if (hit) return { box: hit, cost };
   const p = s.pts;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let i = 0; i + 1 < p.length; i += 2) {
@@ -91,7 +96,7 @@ function boxOf(s: Stroke): { box: [number, number, number, number]; cost: number
   }
   const box: [number, number, number, number] = [x0, y0, x1, y1];
   boxes.set(s, box);
-  return { box, cost: Math.max(1, p.length / 2) };
+  return { box, cost };
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
