@@ -22,6 +22,7 @@ import { PlatformTab, UsageTab } from "./uso";
 import { tintColor, useLook, type LookStyle, type LookTint } from "@/lib/aparencia";
 import { LogoMark } from "./intro";
 import { Room } from "livekit-client";
+import { saveDevice, savedDevices } from "@/lib/use-call";
 
 export function Modals() {
   const modal = useUI((s) => s.modal);
@@ -1200,7 +1201,7 @@ function VoiceTab() {
           <Toggle checked={v.prefs.laughOk} onChange={(x) => set({ laughOk: x })} label="Aceito o clipe de risada" />
         </label>
       </Section>
-      <Section title="Dispositivos" hint={room ? undefined : "A troca vale para a próxima call; dentro da call muda na hora."}>
+      <Section title="Dispositivos" hint={room ? "Fica salvo neste aparelho e muda na hora." : "Fica salvo neste aparelho e vale a partir da próxima call."}>
         {(
           [
             ["audioinput", "Microfone"],
@@ -1213,8 +1214,9 @@ function VoiceTab() {
               <span className="mb-1 block text-[13px] text-oat/60">{label}</span>
               <select
                 className="field h-10 !py-0"
-                defaultValue={room?.getActiveDevice(k) ?? ""}
+                defaultValue={room?.getActiveDevice(k) ?? savedDevices()[k] ?? ""}
                 onChange={(e) => {
+                  saveDevice(k, e.target.value);
                   if (room) void room.switchActiveDevice(k, e.target.value).catch(() => {});
                 }}
               >

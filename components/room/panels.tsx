@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Room } from "livekit-client";
-import { FREE_TIER_GB, RESOLUTIONS, aboveCap, bitrateFor, clampResolution, gbPerHour, type ResolutionId, type ShareSettings } from "@/lib/use-call";
+import { FREE_TIER_GB, RESOLUTIONS, aboveCap, bitrateFor, clampResolution, gbPerHour, saveDevice, type ResolutionId, type ShareSettings } from "@/lib/use-call";
 import { parseYouTube } from "@/lib/use-youtube-sync";
 
 /** Folha de papel presa no topo do dock. */
@@ -324,6 +324,7 @@ export function DevicesPanel({ room, onClose }: { room: Room; onClose: () => voi
             onChange={async (e) => {
               const id = e.target.value;
               setActive((a) => ({ ...a, [k]: id }));
+              saveDevice(k, id);
               await room.switchActiveDevice(k, id).catch(() => {});
             }}
             className="field h-10 !py-0 text-[13px]"
