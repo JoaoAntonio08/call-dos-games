@@ -26,6 +26,39 @@ import {
  */
 export const OWN_AUDIO_OFF = { restrictOwnAudio: true } as const;
 
+/*
+ * Aparelhos escolhidos (microfone, saída de som, câmera) ficam salvos neste aparelho.
+ * Sem isso toda call começava no padrão do Windows. Se o aparelho salvo some (fone desligado),
+ * a call usa o padrão e volta para o escolhido assim que ele reaparece.
+ */
+export type DeviceKind = "audioinput" | "audiooutput" | "videoinput";
+const DEVICES_KEY = "cdg:devices";
+export function savedDevices(): Partial<Record<DeviceKind, string>> {
+  try {
+    const v = JSON.parse(localStorage.getItem(DEVICES_KEY) || "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+export function saveDevice(kind: DeviceKind, id: string) {
+  try {
+    localStorage.setItem(DEVICES_KEY, JSON.stringify({ ...savedDevices(), [kind]: id }));
+  } catch {
+    /* sem armazenamento: vale só para esta call */
+  }
+}
+/** Volta para os aparelhos salvos que estão ligados agora (os que sumiram ficam no padrão até voltarem). */
+export async function applySavedDevices(r: Room) {
+  const saved = savedDevices();
+  for (const kind of ["audioinput", "audiooutput", "videoinput"] as DeviceKind[]) {
+    const id = saved[kind];
+    if (!id || r.getActiveDevice(kind) === id) continue;
+    const list = await Room.getLocalDevices(kind, false).catch(() => [] as MediaDeviceInfo[]);
+    if (list.some((d) => d.deviceId === id)) await r.switchActiveDevice(kind, id).catch(() => {});
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Qualidade do compartilhamento de tela                               */
 /* ------------------------------------------------------------------ */
@@ -257,11 +290,18 @@ export function useCall() {
           setShareCapState(cap as ResolutionId);
         }
 
+        const dev = savedDevices();
         const r = new Room({
           adaptiveStream: true,
           dynacast: true,
-          audioCaptureDefaults: { echoCancellation: true, noiseSuppression: opts.noiseSuppression ?? true, autoGainControl: true },
-          videoCaptureDefaults: { resolution: VideoPresets.h720.resolution },
+          audioCaptureDefaults: {
+            echoCancellation: true,
+            noiseSuppression: opts.noiseSuppression ?? true,
+            autoGainControl: true,
+            ...(dev.audioinput ? { deviceId: { ideal: dev.audioinput } } : {}),
+          },
+          videoCaptureDefaults: { resolution: VideoPresets.h720.resolution, ...(dev.videoinput ? { deviceId: { ideal: dev.videoinput } } : {}) },
+          ...(dev.audiooutput ? { audioOutput: { deviceId: dev.audiooutput } } : {}),
           publishDefaults: { videoCodec: "vp8", simulcast: true, dtx: true, red: true },
         });
         roomRef.current = r;
@@ -291,6 +331,8 @@ export function useCall() {
         });
         r.on(RoomEvent.ParticipantMetadataChanged, refresh);
         r.on(RoomEvent.AudioPlaybackStatusChanged, () => setCanPlayAudio(r.canPlaybackAudio));
+        // fone ligado/desligado ou o Windows trocou o padrão: volta para o que a pessoa escolheu, se estiver ligado
+        r.on(RoomEvent.MediaDevicesChanged, () => void applySavedDevices(r));
         r.on(RoomEvent.ConnectionStateChanged, (s) => {
           if (s === ConnectionState.Reconnecting || s === ConnectionState.SignalReconnecting) setStatus("reconnecting");
           else if (s === ConnectionState.Connected) setStatus("connected");
@@ -336,6 +378,7 @@ export function useCall() {
             flash(describeMediaError(e, "a câmera"));
           }
         }
+        await applySavedDevices(r);
         refresh();
         return true;
       } catch (e) {
