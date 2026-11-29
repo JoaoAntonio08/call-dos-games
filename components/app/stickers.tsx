@@ -85,7 +85,7 @@ export function StickerPicker({ onSticker, onGif }: { onSticker: (s: Sticker) =>
         ))}
       </div>
       {tab === "stickers" ? (
-        <MyStickers onPick={onSticker} />
+        <MyStickers onPick={onSticker} onGif={gifsOn ? onGif : undefined} />
       ) : gifsOn ? (
         <GifSearch onPick={onGif} />
       ) : (
@@ -100,7 +100,7 @@ export function StickerPicker({ onSticker, onGif }: { onSticker: (s: Sticker) =>
 const FAV = "\u0000fav";
 const NEW_FOLDER = "\u0000nova";
 
-function MyStickers({ onPick }: { onPick: (s: Sticker) => void }) {
+function MyStickers({ onPick, onGif }: { onPick: (s: Sticker) => void; onGif?: (g: Gif) => void }) {
   const list = useStickers();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -213,6 +213,7 @@ function MyStickers({ onPick }: { onPick: (s: Sticker) => void }) {
           <p className="mt-4 text-center text-[13px] text-oat/50">Sua coleção está vazia. Clique no + para subir figurinhas (GIFs animados funcionam), ou salve as que a turma mandar.</p>
         )}
         {list && list.length > 0 && shown.length === 0 && <p className="mt-4 text-center text-[13px] text-oat/50">Nenhuma figurinha aqui.</p>}
+        {onGif && view === "" && <GiphyStickers q={q} onPick={onGif} />}
       </div>
       {edit && <StickerEditor key={edit.id} s={edit} folders={folders} onClose={() => setEditing(null)} />}
       <input ref={input} type="file" accept="image/gif,image/webp,image/png,image/jpeg" multiple hidden onChange={(e) => e.target.files && void add(e.target.files)} />
@@ -357,6 +358,46 @@ function StickerEditor({ s, folders, onClose }: { s: Sticker; folders: string[];
         </button>
       </div>
     </form>
+  );
+}
+
+/** Figurinhas animadas do GIPHY embaixo da coleção: as em alta, ou as que batem com a busca. */
+function GiphyStickers({ q, onPick }: { q: string; onPick: (g: Gif) => void }) {
+  const [items, setItems] = useState<Gif[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const t = window.setTimeout(
+      () => {
+        api<Gif[]>(`/gifs?kind=stickers&q=${encodeURIComponent(q.trim())}`)
+          .then((r) => alive && setItems(r.slice(0, 24)))
+          .catch(() => alive && setItems([]));
+      },
+      q ? 400 : 0,
+    );
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [q]);
+  if (items && items.length === 0) return null;
+  return (
+    <section className="mt-4">
+      <p className="mb-1.5 flex items-baseline justify-between px-0.5 text-[12px] font-semibold text-oat/50">
+        <span>{q.trim() ? "Do GIPHY" : "Em alta no GIPHY"}</span>
+        <span className="text-[10px] uppercase tracking-wider text-oat/30">Powered by GIPHY</span>
+      </p>
+      {items === null ? (
+        <Loader2 className="mx-auto mt-3 size-5 animate-spin text-oat/40" />
+      ) : (
+        <div className="grid grid-cols-4 gap-1.5">
+          {items.map((g) => (
+            <button key={g.id} type="button" onClick={() => onPick(g)} className="press aspect-square rounded-[12px] p-1 hover:bg-cocoa-3" title={g.title} aria-label={`Mandar ${g.title}`}>
+              <img src={g.preview} alt={g.title} loading="lazy" className="size-full object-contain" />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
