@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Hash, MessageCircle, UserPlus, X } from "lucide-react";
 import { api, errorText } from "@/lib/api";
-import { useStore, usePresence } from "@/lib/store";
+import { useStore, usePresence, useClient } from "@/lib/store";
 import { openProfile, toast, useUI } from "@/lib/ui";
 import type { Dm, Friend } from "@/lib/types";
 import { Avatar, FormError, statusLabel } from "./bits";
@@ -110,6 +110,7 @@ export function useOpenDm() {
 
 function FriendRow({ f }: { f: Friend }) {
   const status = usePresence(f.user.id);
+  const client = useClient(f.user.id);
   const user = useStore((s) => s.users[f.user.id]) ?? f.user;
   const openDm = useOpenDm();
   const act = async (fn: () => Promise<unknown>) => {
@@ -122,7 +123,7 @@ function FriendRow({ f }: { f: Friend }) {
   return (
     <li className="group flex items-center gap-3 py-2.5" style={{ ["--dot-ring" as string]: "var(--color-cocoa-3)" }}>
       <button type="button" onClick={(e) => openProfile(user.id, e.currentTarget)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-        <Avatar name={user.display_name} avatar={user.avatar} accent={user.accent} size={40} status={status} />
+        <Avatar name={user.display_name} avatar={user.avatar} accent={user.accent} size={40} status={status} client={client} />
         <span className="min-w-0">
           <span className="block truncate font-semibold">
             {user.display_name} <span className="font-normal text-oat/40">@{user.username}</span>
