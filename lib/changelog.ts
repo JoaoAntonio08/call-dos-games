@@ -33,6 +33,38 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "2.8.0",
+    date: "2026-11-29",
+    title: "Loja da turma",
+    summary: "Coleções de figurinhas e temas que a turma publica, atalhos de teclado do seu jeito, e o app de Linux agora abre e faz call.",
+    scene: "servidor",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Loja", text: "Em Configurações › Loja tem coleções de figurinhas e temas publicados pela turma. Uma pasta das suas figurinhas vira coleção, e quem adiciona ganha a pasta inteira." },
+          { title: "Temas", text: "Um tema guarda o estilo e a cor da Aparência. Aplicou e não gostou, volta em Aparência." },
+          { title: "Atalhos de teclado", text: "Mutar, tirar o som, sair da call, trocar de canal, modo foco e clipar. Em Configurações › Atalhos dá para trocar a combinação de cada um." },
+          { title: "Sala demo", text: "Na página inicial, quem ainda não tem conta vê o app por dentro, com chat e call de mentirinha. Nada é salvo." },
+          { title: "Primeiros passos", text: "Quem acabou de criar a conta vê um cartão no canto com o que fazer primeiro, e cada passo se marca sozinho." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { title: "Página inicial", text: "A foto da call ganhou movimento, apareceu a seção com PC, celular e site, e os números mostram quanta gente tem de verdade." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "App de Linux abre", text: "A versão anterior fechava sozinha ao abrir. Agora abre, entra no login do Google e tem o que precisa para áudio e vídeo." },
+          { title: "Invisível de verdade", text: "Quem estava invisível ainda aparecia como online para algumas pessoas na hora de abrir o app. Não aparece mais." },
+        ],
+      },
+    ],
+  },
+  {
     version: "2.7.0",
     date: "2026-11-29",
     title: "Seus dados, seu jeito",
