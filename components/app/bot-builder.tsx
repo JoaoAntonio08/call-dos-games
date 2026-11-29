@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Bot, Plus, Trash2, X } from "lucide-react";
 import { api, errorText } from "@/lib/api";
-import { toast } from "@/lib/ui";
+import { ask, toast } from "@/lib/ui";
 import type { Server } from "@/lib/types";
 import { FormError, Section, Toggle } from "./bits";
 import { RolePicker } from "./cargos";
@@ -403,7 +403,7 @@ function BotEditor({
         <button
           type="button"
           onClick={async () => {
-            if (!confirm(`Apagar o bot ${bot.name}?`)) return;
+            if (!(await ask({ title: `Apagar o bot ${bot.name}?`, ok: "Apagar", danger: true }))) return;
             try {
               await api(`/bots/${bot.id}`, { method: "DELETE" });
               onDeleted();

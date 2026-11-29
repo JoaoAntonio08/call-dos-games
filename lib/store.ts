@@ -27,6 +27,8 @@ interface State {
   friends: Friend[];
   users: Record<string, User>;
   presence: Record<string, { status: Presence; custom_status: string }>;
+  /** por onde cada um está: app de PC, site ou celular (só de quem está online) */
+  clients: Record<string, Client>;
   messages: Record<string, ChannelMessages>;
   reads: Record<string, string>;
   voice: Record<string, VoiceMember[]>;
@@ -57,6 +59,7 @@ export const useStore = create<State>(() => ({
   friends: [],
   users: {},
   presence: {},
+  clients: {},
   messages: {},
   reads: {},
   voice: {},
@@ -318,14 +321,14 @@ class Gateway {
     if (!token) return;
     const ws = new WebSocket(GATEWAY_URL);
     this.ws = ws;
-    ws.onopen = () => ws.send(JSON.stringify({ op: "auth", token }));
+    ws.onopen = () => ws.send(JSON.stringify({ op: "auth", token, client: clientKind() }));
     ws.onmessage = (ev) => {
       try {
         const { t, d } = JSON.parse(ev.data as string);
         if (t === "hello") {
           this.retry = 0;
           const first = !get().connected;
-          set({ connected: true, ...(d?.voice ? { voice: d.voice } : {}), ...(d?.music ? { music: d.music } : {}), ...(d?.discord_voice ? { discordVoice: d.discord_voice } : {}), ...(d?.games ? { games: d.games } : {}) });
+          set({ connected: true, ...(d?.voice ? { voice: d.voice } : {}), ...(d?.music ? { music: d.music } : {}), ...(d?.discord_voice ? { discordVoice: d.discord_voice } : {}), ...(d?.games ? { games: d.games } : {}), ...(d?.clients ? { clients: d.clients } : {}) });
           window.clearInterval(this.pinger);
           this.pinger = window.setInterval(() => this.send({ op: "ping" }), 30_000);
           // depois de cair, recarrega tudo para não perder nada que aconteceu offline
@@ -422,11 +425,32 @@ async function resyncMessages() {
   );
 }
 
+export type Client = "desktop" | "web" | "mobile";
+
+/** Por onde a pessoa está agora (undefined se offline ou invisível). */
+export function useClient(id?: string | null): Client | undefined {
+  return useStore((s) => (id ? s.clients[id] : undefined));
+}
+
+/** Por onde este app está rodando: o app de PC e o de Android expõem uma ponte própria; o resto é site. */
+export function clientKind(): Client {
+  if (typeof window === "undefined") return "web";
+  const w = window as unknown as { cdgDesktop?: unknown; cdgAndroid?: unknown };
+  if (w.cdgDesktop) return "desktop";
+  if (w.cdgAndroid || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) return "mobile";
+  return "web";
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function handleEvent(t: string, d: any) {
   switch (t) {
     case "presence":
-      set((s) => ({ presence: { ...s.presence, [d.user_id]: { status: d.status, custom_status: d.custom_status } } }));
+      set((s) => {
+        const clients = { ...s.clients };
+        if (d.client && d.status !== "offline") clients[d.user_id] = d.client;
+        else delete clients[d.user_id];
+        return { presence: { ...s.presence, [d.user_id]: { status: d.status, custom_status: d.custom_status } }, clients };
+      });
       break;
     case "user_update":
       set((s) => ({

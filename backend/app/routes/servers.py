@@ -578,6 +578,48 @@ async def create_invite(server_id: str, body: InviteIn, me: Auth = CurrentUser) 
     return {"code": code}
 
 
+@router.get("/servers/{server_id}/invites")
+async def list_invites(server_id: str, me: Auth = CurrentUser) -> list[dict]:
+    """Convites que ainda valem, para achar o link de novo. Dono e admin veem todos; os outros, só os seus."""
+    s = parse_id(server_id)
+    role = await require_member(s, me.id)
+    rows = await pool().fetch(
+        """SELECT i.code, i.uses, i.max_uses, i.expires_at, i.created_at, i.creator_id, u.display_name
+           FROM invites i LEFT JOIN users u ON u.id = i.creator_id
+           WHERE i.server_id = $1 AND (i.expires_at IS NULL OR i.expires_at > now()) AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+             AND ($2 OR i.creator_id = $3)
+           ORDER BY i.created_at DESC LIMIT 50""",
+        s, role in ("owner", "admin"), me.id,
+    )
+    return [
+        {
+            "code": r["code"],
+            "uses": r["uses"],
+            "max_uses": r["max_uses"],
+            "expires_at": r["expires_at"],
+            "created_at": r["created_at"],
+            "by": r["display_name"],
+            "mine": r["creator_id"] == me.id,
+        }
+        for r in rows
+    ]
+
+
+@router.delete("/servers/{server_id}/invites/{code}")
+async def revoke_invite(server_id: str, code: str, me: Auth = CurrentUser) -> dict:
+    """Cancela um convite: quem criou ou dono/admin."""
+    s = parse_id(server_id)
+    role = await require_member(s, me.id)
+    admin = role in ("owner", "admin")
+    done = await pool().fetchval(
+        "DELETE FROM invites WHERE server_id = $1 AND code = $2 AND ($3 OR creator_id = $4) RETURNING code",
+        s, code.strip().lower(), admin, me.id,
+    )
+    if not done:
+        raise err(404, "Convite não encontrado.")
+    return {"ok": True}
+
+
 async def valid_invite(code: str) -> Any:
     inv = await pool().fetchrow(
         """SELECT i.*, s.name, s.description, s.icon_id, s.banner_id, f.animated AS icon_animated, b.animated AS banner_animated

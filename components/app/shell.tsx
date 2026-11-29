@@ -29,6 +29,7 @@ import { Modals } from "./modals";
 import { UnlockCelebration } from "./flair";
 import { ScreenGuard } from "./screen-guard";
 import { WhatsNew } from "./whats-new";
+import { AskHost } from "./bits";
 
 export function Shell() {
   const route = useRoute();
@@ -191,6 +192,7 @@ export function Shell() {
         {/* conquista liberada: carta com a raridade e o que veio junto */}
         <UnlockCelebration />
       </ScreenGuard>
+      <AskHost />
       {toastMsg && (
         <div key={toastMsg.id} role="status" className="slide-in glass-float toast-glass fixed bottom-5 left-1/2 z-[60] -translate-x-1/2 rounded-[12px] bg-oat px-4 py-2.5 text-[13.5px] font-semibold text-cocoa-0">
           {toastMsg.text}

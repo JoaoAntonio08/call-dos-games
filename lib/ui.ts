@@ -22,6 +22,20 @@ interface UI {
   /** esconde servidores e canais para a call ocupar a tela */
   focus: boolean;
   toast: { id: number; text: string } | null;
+  /** pergunta aberta (no lugar do confirm/prompt do navegador) */
+  ask: (AskOptions & { resolve: (ok: boolean) => void }) | null;
+}
+
+export interface AskOptions {
+  title: string;
+  text?: string;
+  /** texto do botão de confirmar (padrão: "Confirmar") */
+  ok?: string;
+  cancel?: string;
+  /** botão vermelho: apagar, sair, tirar alguém */
+  danger?: boolean;
+  /** para coisa sem volta: a pessoa digita este texto para liberar o botão */
+  typeToConfirm?: string;
 }
 
 function remembered(key: string, fallback: boolean) {
@@ -37,6 +51,7 @@ export const useUI = create<UI>(() => ({
   profile: null,
   userMenu: null,
   modal: null,
+  ask: null,
   showMembers: true,
   navOpen: false,
   toast: null,
@@ -69,6 +84,23 @@ export const openModal = (modal: UI["modal"]) => useUI.setState({ modal, profile
 export const closeModal = () => useUI.setState({ modal: null });
 
 let toastN = 0;
+/**
+ * Pergunta com a cara do app, no lugar do confirm()/prompt() do navegador (que no Edge aparece
+ * como "localhost diz..." lá em cima). Resolve true se a pessoa confirmou.
+ */
+export function ask(opts: AskOptions): Promise<boolean> {
+  return new Promise((resolve) => {
+    useUI.getState().ask?.resolve(false);
+    useUI.setState({ ask: { ...opts, resolve } });
+  });
+}
+export function answerAsk(ok: boolean) {
+  const cur = useUI.getState().ask;
+  if (!cur) return;
+  useUI.setState({ ask: null });
+  cur.resolve(ok);
+}
+
 export function toast(text: string) {
   const id = ++toastN;
   useUI.setState({ toast: { id, text } });

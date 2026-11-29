@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CalendarClock, Crown, Pencil, PartyPopper, Plus, Trash2, Volume2, X } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
-import { toast, useUI } from "@/lib/ui";
+import { ask, toast, useUI } from "@/lib/ui";
 import { chime, useVoice } from "@/lib/voice";
 import type { Server, User } from "@/lib/types";
 import { Avatar, FormError } from "./bits";
@@ -396,7 +396,7 @@ function DeleteNoite({ noite }: { noite: Noite }) {
     <button
       type="button"
       onClick={async () => {
-        if (!confirm(`Desmarcar “${noite.title}”?${noite.weekly ? " Ela para de repetir toda semana." : ""}`)) return;
+        if (!(await ask({ title: `Desmarcar “${noite.title}”?`, text: noite.weekly ? "Ela para de repetir toda semana." : undefined, ok: "Desmarcar", danger: true }))) return;
         try {
           await api(`/noites/${noite.id}`, { method: "DELETE" });
           window.dispatchEvent(new CustomEvent("cdg:events-changed", { detail: { server_id: noite.server_id } }));

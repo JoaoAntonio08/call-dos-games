@@ -3,8 +3,10 @@
 import { AvatarDeco } from "./deco";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { Globe, Smartphone, X } from "lucide-react";
 import type { Media, Presence } from "@/lib/types";
+import { answerAsk, useUI, type AskOptions } from "@/lib/ui";
+import type { Client } from "@/lib/store";
 
 /* ------------------------------------------------------------------ */
 /* imagem que pode ser animada (GIF/WebP)                              */
@@ -44,6 +46,7 @@ export function Avatar({
   ring,
   play,
   deco,
+  client,
   className = "",
 }: {
   name: string;
@@ -55,6 +58,8 @@ export function Avatar({
   play?: boolean;
   /** moldura de conquista (flair.deco) */
   deco?: string;
+  /** por onde a pessoa está: no site aparece um globo, no celular um celular, no app de PC a bolinha */
+  client?: Client;
   className?: string;
 }) {
   const dot = Math.max(10, Math.round(size * 0.3));
@@ -84,6 +89,7 @@ export function Avatar({
       {status && (
         <StatusDot
           status={status}
+          client={client}
           className="absolute"
           style={{ width: dot, height: dot, right: -2, bottom: -2, boxShadow: "0 0 0 3px var(--dot-ring, var(--color-cocoa-2))" }}
         />
@@ -102,8 +108,23 @@ const STATUS_LABEL: Record<Presence, string> = {
 export const statusLabel = (s: Presence) => STATUS_LABEL[s];
 
 /** Bolinha de presença. Cada estado tem forma própria, não só cor. */
-export function StatusDot({ status, className = "", style }: { status: Presence; className?: string; style?: React.CSSProperties }) {
+export function StatusDot({ status, client, className = "", style }: { status: Presence; client?: Client; className?: string; style?: React.CSSProperties }) {
   const base = "inline-block rounded-full";
+  if (status !== "offline" && (client === "mobile" || client === "web")) {
+    const color = status === "idle" ? "var(--color-honey)" : status === "dnd" ? "var(--color-rust)" : "var(--color-moss)";
+    const where = client === "mobile" ? "pelo celular" : "pelo site";
+    const Icon = client === "mobile" ? Smartphone : Globe;
+    return (
+      <span
+        title={`${STATUS_LABEL[status]} ${where}`}
+        aria-label={`${STATUS_LABEL[status]} ${where}`}
+        className={`${base} grid place-items-center ${className}`}
+        style={{ ...style, background: "var(--dot-ring, var(--color-cocoa-2))" }}
+      >
+        <Icon className="size-[88%]" style={{ color }} strokeWidth={2.75} />
+      </span>
+    );
+  }
   if (status === "online") return <span title={STATUS_LABEL[status]} className={`${base} bg-moss ${className}`} style={style} />;
   if (status === "idle")
     return (
@@ -312,4 +333,53 @@ export function useAnchor<T extends HTMLElement>() {
     open: (el: T | null) => setRect(el ? el.getBoundingClientRect() : null),
     close: () => setRect(null),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* pergunta (confirmar/apagar) com a cara do app                       */
+/* ------------------------------------------------------------------ */
+
+export function AskHost() {
+  const q = useUI((s) => s.ask);
+  return q ? <AskDialog key={q.title + (q.typeToConfirm ?? "")} q={q} /> : null;
+}
+
+function AskDialog({ q }: { q: AskOptions }) {
+  const [typed, setTyped] = useState("");
+  const need = q.typeToConfirm;
+  const ready = !need || typed.trim() === need;
+  return (
+    <Modal open onClose={() => answerAsk(false)} label={q.title} className="w-[min(420px,calc(100vw-24px))] p-5">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready) answerAsk(true);
+        }}
+      >
+        <h2 className="font-display text-[19px] font-semibold leading-snug">{q.title}</h2>
+        {q.text && <p className="mt-2 text-[14px] leading-relaxed text-oat/70">{q.text}</p>}
+        {need && (
+          <label className="mt-4 block">
+            <span className="mb-1.5 block text-[13px] text-oat/60">
+              Para confirmar, digite <b className="text-oat">{need}</b>
+            </span>
+            <input autoFocus className="field h-10" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+          </label>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className="btn-quiet h-10 px-4 text-[14px]" onClick={() => answerAsk(false)}>
+            {q.cancel ?? "Cancelar"}
+          </button>
+          <button
+            type="submit"
+            autoFocus={!need}
+            disabled={!ready}
+            className={`press h-10 rounded-[10px] px-4 text-[14px] font-semibold disabled:opacity-40 ${q.danger ? "bg-rust text-oat hover:brightness-110" : "btn-ember"}`}
+          >
+            {q.ok ?? "Confirmar"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
 }

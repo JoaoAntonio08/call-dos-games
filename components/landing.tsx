@@ -257,6 +257,9 @@ export function Landing() {
           <Link href="/novidades" className="mr-3 font-semibold text-oat/60 hover:text-oat">
             Novidades
           </Link>
+          <Link href="/privacidade" className="mr-3 font-semibold text-oat/60 hover:text-oat">
+            Privacidade
+          </Link>
           Melhor no Chrome ou Edge · use fone na call
         </span>
       </footer>

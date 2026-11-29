@@ -17,9 +17,19 @@ from .core import parse_id, pool, settings, sid, user_from_token
 router = APIRouter()
 
 
+CLIENT_KINDS = ("desktop", "web", "mobile")
+
+
+def client_kind(raw: object) -> str:
+    """O que o app disse que é; qualquer outra coisa conta como site."""
+    return raw if isinstance(raw, str) and raw in CLIENT_KINDS else "web"
+
+
 class Hub:
     def __init__(self) -> None:
         self.sockets: dict[int, set[WebSocket]] = {}
+        # de onde cada conexão veio: "desktop" (app de PC), "web" (site) ou "mobile" (celular)
+        self.clients: dict[WebSocket, str] = {}
         # canal de voz -> {usuário -> estado}
         self.voice: dict[int, dict[int, dict[str, Any]]] = {}
         # o que o "DJ" está tocando em cada call (aparece como um participante a mais)
@@ -48,6 +58,23 @@ class Hub:
     # ---------------- presença
     def online(self, user_id: int) -> bool:
         return bool(self.sockets.get(user_id))
+
+    def client_of(self, user_id: int) -> str | None:
+        """Por onde a pessoa está: app de PC ganha do site, que ganha do celular (o celular só aparece se for o único)."""
+        kinds = {self.clients.get(ws, "web") for ws in self.sockets.get(user_id, ())}
+        for k in CLIENT_KINDS:
+            if k in kinds:
+                return k
+        return None
+
+    async def visible_clients(self, user_id: int) -> dict[str, str]:
+        audience = await self.audience_of(user_id)
+        out: dict[str, str] = {}
+        for uid in audience:
+            c = self.client_of(uid)
+            if c:
+                out[sid(uid)] = c
+        return out
 
     def presence(self, user_id: int, chosen: str) -> str:
         if not self.online(user_id) or chosen == "invisible":
@@ -116,7 +143,13 @@ class Hub:
         await self.to_audience(
             user_id,
             "presence",
-            {"user_id": sid(user_id), "status": self.presence(user_id, row["status"]), "custom_status": row["custom_status"]},
+            {
+                "user_id": sid(user_id),
+                "status": self.presence(user_id, row["status"]),
+                "custom_status": row["custom_status"],
+                # quem está invisível não conta por onde está
+                "client": self.client_of(user_id) if row["status"] != "invisible" else None,
+            },
         )
 
     # ---------------- voz
@@ -274,6 +307,8 @@ async def gateway(ws: WebSocket) -> None:
         return
     user_id, _ = found
     was_online = hub.online(user_id)
+    was_client = hub.client_of(user_id)
+    hub.clients[ws] = client_kind(first.get("client"))
     hub.sockets.setdefault(user_id, set()).add(ws)
     # o hello já leva quem está em call: o que mudou entre o /bootstrap e a conexão não se perde
     rows = await pool().fetch(
@@ -293,10 +328,13 @@ async def gateway(ws: WebSocket) -> None:
     from .routes.discord import discord_voice_snapshot  # noqa: PLC0415 (evita import circular)
 
     dvoice = discord_voice_snapshot(visible_channels)
+    clients = await hub.visible_clients(user_id)
     await ws.send_text(
-        json.dumps({"t": "hello", "d": {"user_id": sid(user_id), "voice": voice, "music": music, "games": games, "discord_voice": dvoice}})
+        json.dumps(
+            {"t": "hello", "d": {"user_id": sid(user_id), "voice": voice, "music": music, "games": games, "discord_voice": dvoice, "clients": clients}}
+        )
     )
-    if not was_online:
+    if not was_online or hub.client_of(user_id) != was_client:
         await hub.broadcast_presence(user_id)
 
     try:
@@ -314,7 +352,11 @@ async def gateway(ws: WebSocket) -> None:
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
+        before = hub.client_of(user_id)
         hub.sockets.get(user_id, set()).discard(ws)
+        hub.clients.pop(ws, None)
+        if hub.online(user_id) and hub.client_of(user_id) != before:
+            await hub.broadcast_presence(user_id)
         if not hub.online(user_id):
             hub.sockets.pop(user_id, None)
             await hub.set_voice(user_id, None, {})

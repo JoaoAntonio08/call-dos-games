@@ -79,3 +79,28 @@ def test_api_security_headers_disable_cache(monkeypatch):
 
 async def async_value(value):
     return value
+
+
+def test_client_kind_only_accepts_known_values():
+    from app.realtime import client_kind
+
+    assert client_kind("mobile") == "mobile"
+    assert client_kind("desktop") == "desktop"
+    assert client_kind("<script>") == "web"
+    assert client_kind(None) == "web"
+    assert client_kind(["mobile"]) == "web"
+
+
+@pytest.mark.asyncio
+async def test_client_of_prefers_desktop_then_web_and_stays_in_audience(monkeypatch):
+    hub = Hub()
+    pc, site, phone, other = object(), object(), object(), object()
+    hub.sockets = {1: {phone}, 2: {site, phone}, 3: {pc, site}, 4: {other}}
+    hub.clients = {phone: "mobile", site: "web", pc: "desktop"}  # "other" não disse nada: conta como site
+    assert hub.client_of(1) == "mobile"
+    assert hub.client_of(2) == "web"
+    assert hub.client_of(3) == "desktop"
+    assert hub.client_of(4) == "web"
+    assert hub.client_of(5) is None
+    monkeypatch.setattr(hub, "audience_of", lambda user_id: async_value({1, 3, 5}))
+    assert await hub.visible_clients(1) == {"1": "mobile", "3": "desktop"}
