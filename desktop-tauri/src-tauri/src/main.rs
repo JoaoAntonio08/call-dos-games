@@ -396,7 +396,14 @@ fn vigiar_jogos(app: AppHandle) {
     });
 }
 
+/// No Linux e no Mac a lista de janelas fica vazia: a pessoa adiciona o jogo pelo nome do programa.
+#[cfg(not(windows))]
+fn janelas_abertas() -> Vec<(u32, String)> {
+    Vec::new()
+}
+
 /// Janelas visíveis com título: (id do processo, título)
+#[cfg(windows)]
 fn janelas_abertas() -> Vec<(u32, String)> {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible};
