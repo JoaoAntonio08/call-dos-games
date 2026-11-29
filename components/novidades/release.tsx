@@ -121,14 +121,9 @@ function Item({ item }: { item: ChangeItem }) {
           <DemoView demo={item.demo} />
         </div>
       ) : null}
-      <div className="flex gap-3 p-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-cocoa-3 text-[20px]" aria-hidden>
-          {item.emoji}
-        </span>
-        <div className="min-w-0">
-          <p className="text-[15.5px] font-bold leading-tight">{item.title}</p>
-          <p className="mt-1 text-[14px] leading-relaxed text-oat/70">{item.text}</p>
-        </div>
+      <div className="p-4">
+        <p className="text-[15.5px] font-bold leading-tight">{item.title}</p>
+        <p className="mt-1 text-[14px] leading-relaxed text-oat/70">{item.text}</p>
       </div>
     </li>
   );
