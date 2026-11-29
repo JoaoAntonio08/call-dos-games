@@ -12,6 +12,7 @@ import { BADGES, bannerClass, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarity
 import { BadgeRow, Plate } from "./badges";
 import { ProfileEffect, RarityTag, RewardPreview } from "./flair";
 import { ShortcutsTab } from "./shortcuts";
+import { LojaTab } from "./loja";
 import { AnimImg, Avatar, CloseButton, FormError, Modal, Section, ServerIcon, Toggle, Tip } from "./bits";
 import { keyName } from "./user-bar";
 import { BotsTab, DiscordTab, SteamSettings } from "./integracoes";
@@ -487,6 +488,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
         ["aparencia", "Aparência"],
         ["conquistas", "Conquistas"],
         ["conta", "Conta"],
+        ["loja", "Loja"],
         ["atalhos", "Atalhos"],
         ["baixar", "Baixar o app"],
         ...(hasDesktopApp() ? ([["app", "App de Windows"]] as [string, string][]) : []),
@@ -527,6 +529,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
         </div>
       )}
       {tab === "conta" && <AccountTab />}
+      {tab === "loja" && <LojaTab />}
       {tab === "atalhos" && <ShortcutsTab />}
       {tab === "baixar" && <DownloadsTab />}
       {tab === "avisos" && <NotificationsTab />}

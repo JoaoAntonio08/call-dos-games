@@ -476,3 +476,39 @@ CREATE TABLE IF NOT EXISTS recado_ouvidos (
     user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (recado_id, user_id)
 );
+
+-- loja da comunidade: coleções de figurinhas e temas publicados para todo mundo
+CREATE TABLE IF NOT EXISTS store_items (
+    id          BIGINT PRIMARY KEY,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind        TEXT NOT NULL,                       -- pack | theme
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    data        JSONB NOT NULL DEFAULT '{}'::jsonb,  -- tema: {style, tint}
+    installs    INT NOT NULL DEFAULT 0,
+    hidden      BOOLEAN NOT NULL DEFAULT false,      -- escondido por denúncias até o admin olhar
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS store_items_kind ON store_items (kind, installs DESC);
+CREATE TABLE IF NOT EXISTS store_pack_stickers (
+    item_id       BIGINT NOT NULL REFERENCES store_items(id) ON DELETE CASCADE,
+    file_id       BIGINT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    name          TEXT NOT NULL DEFAULT '',
+    sound_file_id BIGINT REFERENCES files(id) ON DELETE SET NULL,
+    position      INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (item_id, file_id)
+);
+CREATE INDEX IF NOT EXISTS store_pack_stickers_file ON store_pack_stickers (file_id);
+CREATE INDEX IF NOT EXISTS store_pack_stickers_sound ON store_pack_stickers (sound_file_id);
+CREATE TABLE IF NOT EXISTS store_installs (
+    item_id  BIGINT NOT NULL REFERENCES store_items(id) ON DELETE CASCADE,
+    user_id  BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (item_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS store_reports (
+    item_id    BIGINT NOT NULL REFERENCES store_items(id) ON DELETE CASCADE,
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason     TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (item_id, user_id)
+);
