@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Minus, Pencil, Plus, Trash2, TvMinimalPlay } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { loadShows, setShows, useStore, useUser } from "@/lib/store";
-import { toast, useUI } from "@/lib/ui";
+import { ask, toast, useUI } from "@/lib/ui";
 import { agoOf } from "@/lib/format";
 import type { Server, Show, ShowKind, ShowStatus, User } from "@/lib/types";
 
@@ -328,7 +328,7 @@ function EditShow({ show, serverId, onDone }: { show: Show; serverId: string; on
   }
 
   async function remove() {
-    if (!confirm(`Tirar ${show.title} da lista?`)) return;
+    if (!(await ask({ title: `Tirar ${show.title} da lista?`, ok: "Tirar", danger: true }))) return;
     await save(serverId, `/shows/${show.id}`, "DELETE");
   }
 

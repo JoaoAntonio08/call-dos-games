@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
-import { toast } from "@/lib/ui";
+import { ask, toast } from "@/lib/ui";
 import type { Member, Perm, Role, Server } from "@/lib/types";
 import { Section, Toggle } from "./bits";
 
@@ -140,7 +140,7 @@ function RoleRow({ role, server, open, onToggle }: { role: Role; server: Server;
           <button
             type="button"
             onClick={async () => {
-              if (confirm(`Apagar o cargo ${role.name}? Canais restritos a ele voltam a ser de todo mundo.`)) await call(`/roles/${role.id}`, "DELETE");
+              if (await ask({ title: `Apagar o cargo ${role.name}?`, text: "Canais restritos a ele voltam a ser de todo mundo.", ok: "Apagar", danger: true })) await call(`/roles/${role.id}`, "DELETE");
             }}
             className="press flex items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-[13px] text-[#ff8f92] hover:bg-rust/15"
           >

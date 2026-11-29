@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Trophy, X } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { loadHall, useStore, useUser } from "@/lib/store";
-import { openProfile, toast, useUI } from "@/lib/ui";
+import { ask, openProfile, toast, useUI } from "@/lib/ui";
 import { agoOf, sinceOf } from "@/lib/format";
 import type { HallEntry, Server } from "@/lib/types";
 import { Avatar } from "./bits";
@@ -105,7 +105,7 @@ function HallCard({ entry, server, first, admin }: { entry: HallEntry; server: S
   const channel = server.channels.find((c) => c.id === m.channel_id);
 
   async function remove() {
-    if (!confirm("Tirar essa mensagem do Hall da Fama? Ela continua no canal.")) return;
+    if (!(await ask({ title: "Tirar do Hall da Fama?", text: "A mensagem continua no canal.", ok: "Tirar" }))) return;
     try {
       await api(`/servers/${server.id}/hall/${m.id}`, { method: "DELETE" });
     } catch (e) {

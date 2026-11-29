@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { BellOff, CalendarDays, ChevronDown, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence } from "@/lib/store";
-import { openModal, openProfile, openUserMenu, toast, type ServerPage } from "@/lib/ui";
+import { ask, openModal, openProfile, openUserMenu, toast, type ServerPage } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
 import type { Channel, DiscordVoiceMember, Dm, NowPlaying, Server, VoiceMember } from "@/lib/types";
 import { AnimImg, Avatar, Popover, useAnchor } from "./bits";
@@ -92,7 +92,7 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
   const voice = server.channels.filter((c) => c.type === "voice");
 
   async function leaveServer() {
-    if (!confirm(`Sair de ${server.name}? Você só volta com um convite novo.`)) return;
+    if (!(await ask({ title: `Sair de ${server.name}?`, text: "Você só volta com um convite novo.", ok: "Sair", danger: true }))) return;
     try {
       await api(`/servers/${server.id}/members/${me!.id}`, { method: "DELETE" });
       router.replace("/app");
