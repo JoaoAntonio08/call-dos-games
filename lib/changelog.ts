@@ -11,7 +11,8 @@ export type Tag = "novo" | "melhorou" | "corrigido";
 export type Demo = "impostor" | "forca" | "quina" | "mapa" | "musica" | "risada" | "recado" | "retro" | "placa" | "qualidade" | "eq";
 
 export interface ChangeItem {
-  emoji: string;
+  /** não aparece mais na tela (ficou só nas entradas antigas) */
+  emoji?: string;
   title: string;
   text: string;
   demo?: Demo;
@@ -430,3 +431,25 @@ export function dateLabel(iso: string): string {
 }
 
 export const slugOf = (version: string) => `v${version.replace(/\./g, "-")}`;
+
+/*
+ * Downloads: os arquivos ficam anexados em toda release do GitHub, e o link "latest/download"
+ * sempre aponta para a release mais nova. A pessoa baixa direto, sem passar pela página do GitHub.
+ * Ao trocar a versão de um app, mude aqui E anexe o arquivo com este nome na release.
+ */
+export const SITE_URL = "https://call.zapeu.net";
+const LATEST_DOWNLOAD = "https://github.com/JoaoAntonio08/call-dos-games/releases/latest/download/";
+
+export interface Download {
+  id: "windows" | "android";
+  label: string;
+  version: string;
+  file: string;
+  note: string;
+  url: string;
+}
+
+export const DOWNLOADS: Download[] = [
+  { id: "windows", label: "Windows", version: "2.0.1", file: "Call-dos-Games-Windows-2.0.1.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
+  { id: "android", label: "Android", version: "1.2.0", file: "Call-dos-Games-Android-1.2.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
+].map((d) => ({ ...d, url: LATEST_DOWNLOAD + d.file })) as Download[];

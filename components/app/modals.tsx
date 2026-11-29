@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Download as DownloadIcon, Hash, ImagePlus, Loader2, Lock, LogOut, Play, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
+import { Copy, Download as DownloadIcon, Hash, ImagePlus, Loader2, Lock, LogOut, Play, Share2, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
 import { logout, useStore } from "@/lib/store";
 import { ask, closeModal, toast, useUI } from "@/lib/ui";
@@ -22,6 +22,7 @@ import { PlatformTab, UsageTab } from "./uso";
 import { tintColor, useLook, type LookStyle, type LookTint } from "@/lib/aparencia";
 import { LogoMark } from "./intro";
 import { Room } from "livekit-client";
+import { DOWNLOADS, SITE_URL } from "@/lib/changelog";
 import { saveDevice, savedDevices } from "@/lib/use-call";
 
 export function Modals() {
@@ -339,6 +340,68 @@ function SettingsFrame({
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* baixar o app (sem passar pelo GitHub)                               */
+/* ------------------------------------------------------------------ */
+
+function DownloadsTab() {
+  const share = async (title: string, url: string) => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, url });
+        return;
+      }
+    } catch {
+      return; // cancelou o compartilhamento
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      toast("Link copiado. É só colar no WhatsApp.");
+    } catch {
+      toast(url);
+    }
+  };
+  return (
+    <div className="max-w-xl">
+      <H>Baixar o app</H>
+      <p className="-mt-2 mb-5 text-[14px] text-oat/60">
+        Os arquivos baixam direto daqui. Para mandar para alguém, copie o link do arquivo ou mande o link do site.
+      </p>
+      <ul className="space-y-3">
+        {DOWNLOADS.map((d) => (
+          <li key={d.id} className="rounded-[14px] bg-cocoa-3 p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  {d.label} <span className="font-normal text-oat/50">· versão {d.version}</span>
+                </p>
+                <p className="mt-0.5 text-[13px] text-oat/55">{d.note}</p>
+              </div>
+              <a href={d.url} download={d.file} className="btn-ember inline-flex h-9 items-center gap-1.5 px-4 text-[13.5px]">
+                <DownloadIcon className="size-4" /> Baixar
+              </a>
+              <button type="button" onClick={() => void share(`Call dos Games para ${d.label}`, d.url)} className="btn-quiet inline-flex h-9 items-center gap-1.5 px-3 text-[13.5px]">
+                <Share2 className="size-4" /> Link
+              </button>
+            </div>
+          </li>
+        ))}
+        <li className="rounded-[14px] bg-cocoa-3 p-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Navegador</p>
+              <p className="mt-0.5 text-[13px] text-oat/55">{SITE_URL.replace("https://", "")}, sempre na versão mais nova.</p>
+            </div>
+            <button type="button" onClick={() => void share("Call dos Games", SITE_URL)} className="btn-quiet inline-flex h-9 items-center gap-1.5 px-3 text-[13.5px]">
+              <Copy className="size-4" /> Copiar link do site
+            </button>
+          </div>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 function H({ children }: { children: React.ReactNode }) {
   return <h2 className="mb-6 pr-10 font-display text-[30px] leading-tight">{children}</h2>;
 }
@@ -423,6 +486,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
         ["aparencia", "Aparência"],
         ["conquistas", "Conquistas"],
         ["conta", "Conta"],
+        ["baixar", "Baixar o app"],
         ...(hasDesktopApp() ? ([["app", "App de Windows"]] as [string, string][]) : []),
         ...(platform ? ([["plataforma", "Plataforma"]] as [string, string][]) : []),
       ]}
@@ -461,6 +525,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
         </div>
       )}
       {tab === "conta" && <AccountTab />}
+      {tab === "baixar" && <DownloadsTab />}
       {tab === "avisos" && <NotificationsTab />}
       {tab === "aparencia" && <LookTab />}
       {tab === "conquistas" && <AchievementsTab />}
