@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Dices, Mic, MicOff, MonitorUp, Music2 } from "lucide-react";
+import { Dices, Globe, Monitor, Smartphone } from "lucide-react";
+import { CallLoop } from "@/components/landing-loop";
 import { WarpCarousel, type WarpCard } from "@/components/ui/warp-carousel";
-import { getToken } from "@/lib/api";
+import { api, getToken } from "@/lib/api";
+import { DOWNLOADS, SITE_URL } from "@/lib/changelog";
 import { normalizeKey, randomKey, roomNameFromKey } from "@/lib/room-key";
 import { display } from "@/lib/fonts";
 import { loadName, saveName, setAutoJoin } from "@/lib/prefs";
@@ -128,49 +130,14 @@ export function Landing() {
             <Link href={logged ? "/app" : "/criar-conta"} className="btn-ember px-6 py-3.5 text-[16px]">
               {logged ? "Voltar para a turma" : "Puxar uma cadeira"}
             </Link>
-            <a href="#rapida" className="link-u px-2 py-3 text-[15px] text-oat/60 hover:text-oat">
-              ou abrir uma call rápida sem conta
-            </a>
+            <Link href="/demo" className="btn-quiet px-5 py-3.5 text-[15px]">
+              Ver por dentro, sem conta
+            </Link>
           </div>
+          <Counters />
         </div>
 
-        {/* polaroid da call */}
-        <figure aria-hidden className="relative mx-auto w-full max-w-[440px] self-center rotate-[2.5deg] rounded-[22px] bg-oat p-3 pb-12 text-cocoa-0 transition-transform duration-500 hover:rotate-[0.5deg]">
-          <div className="rounded-[14px] bg-cocoa-2 p-3 text-oat">
-            <div className="flex items-center gap-2 text-[12.5px] font-semibold text-oat/70">
-              <span className="live-dot !bg-moss" /> Sala de estar · 4 pessoas
-            </div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {[
-                ["Ana", "#5865f2", true, false],
-                ["Beto", "#23a55a", false, true],
-                ["Caio", "#f0b232", false, false],
-                ["Duda", "#eb459e", false, false],
-              ].map(([n, c, speaking, muted]) => (
-                <div
-                  key={n as string}
-                  className="relative grid aspect-video place-items-center rounded-[12px]"
-                  style={{ background: `color-mix(in srgb, ${c} 22%, #27282c)`, boxShadow: speaking ? "0 0 0 3px #23a55a" : undefined }}
-                >
-                  <span className="grid size-12 place-items-center rounded-full font-display text-[20px] text-oat" style={{ background: `color-mix(in srgb, ${c} 75%, #18191c)` }}>
-                    {(n as string)[0]}
-                  </span>
-                  <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-cocoa-0/75 px-2 py-0.5 text-[10.5px] font-semibold">
-                    {muted ? <MicOff className="size-3 text-rust" /> : <Mic className="size-3 text-oat/60" />}
-                    {n as string}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className="mt-3 flex items-center justify-center gap-1.5">
-              <span className="grid size-8 place-items-center rounded-[10px] bg-cocoa-4"><MonitorUp className="size-4" /></span>
-              <span className="grid size-8 place-items-center rounded-[10px] bg-oat text-cocoa-0"><Music2 className="size-4" /></span>
-              <span className="rounded-[10px] bg-cocoa-4 px-2.5 py-1.5 text-[11px] font-semibold">💀 bruh</span>
-              <span className="rounded-[10px] bg-cocoa-4 px-2.5 py-1.5 text-[11px] font-semibold">🦆 quack</span>
-            </div>
-          </div>
-          <figcaption className="absolute inset-x-0 bottom-3 text-center font-display-wonk text-[19px] text-cocoa-2">sexta, 23h, ninguém dorme</figcaption>
-        </figure>
+        <CallLoop />
       </section>
 
       {/* o que tem na casa */}
@@ -206,6 +173,36 @@ export function Landing() {
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      {/* as três versões */}
+      <section id="baixar" className="mx-auto max-w-[1240px] px-5 pt-20 sm:px-8">
+        <h2 className="font-display text-[clamp(34px,4.5vw,56px)] leading-[0.98]">
+          No PC, no celular
+          <br />
+          <span className="italic text-ember-2">ou no navegador</span>
+        </h2>
+        <p className="mt-4 max-w-[52ch] text-[15.5px] leading-relaxed text-oat/60">A mesma conta nas três. Começou a call no PC, dá para continuar a conversa no celular.</p>
+        <div className="mt-10 grid gap-4 md:grid-cols-3">
+          <Version
+            icon={<Monitor className="size-5" />}
+            title="App de PC"
+            text="Windows e Linux. Compartilha a tela com o som do jogo, mostra o que você está jogando e tem atalho para clipar."
+            links={DOWNLOADS.filter((d) => d.id !== "android")}
+          />
+          <Version
+            icon={<Smartphone className="size-5" />}
+            title="Celular"
+            text="Android. Chat, figurinhas e call no bolso, com aviso quando alguém te chama."
+            links={DOWNLOADS.filter((d) => d.id === "android")}
+          />
+          <Version
+            icon={<Globe className="size-5" />}
+            title="Site"
+            text="Sem instalar nada. Bom para entrar rápido de qualquer computador."
+            links={[{ label: "Abrir no navegador", url: SITE_URL + "/app" }]}
+          />
         </div>
       </section>
 
@@ -264,5 +261,55 @@ export function Landing() {
         </span>
       </footer>
     </main>
+  );
+}
+
+type Stats = { accounts: number; servers: number; online: number; in_call: number };
+
+/** Números de verdade do servidor. Se não carregar, não aparece nada (nada de número inventado). */
+function Counters() {
+  const [stats, setStats] = useState<Stats | null>(null);
+  useEffect(() => {
+    api<Stats>("/public/stats")
+      .then(setStats)
+      .catch(() => setStats(null));
+  }, []);
+  if (!stats) return null;
+  const items: [number, string, string][] = [
+    [stats.accounts, "conta", "contas"],
+    [stats.servers, "servidor", "servidores"],
+    [stats.online, "online agora", "online agora"],
+    [stats.in_call, "em call agora", "em call agora"],
+  ];
+  return (
+    <dl className="mt-10 flex flex-wrap gap-x-8 gap-y-3">
+      {items.map(([n, one, many]) => (
+        <div key={many}>
+          <dt className="sr-only">{many}</dt>
+          <dd className="flex items-baseline gap-1.5">
+            <span className="font-display text-[28px] leading-none">{n.toLocaleString("pt-BR")}</span>
+            <span className="text-[13.5px] text-oat/50">{n === 1 ? one : many}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Version({ icon, title, text, links }: { icon: React.ReactNode; title: string; text: string; links: { label: string; url: string; version?: string }[] }) {
+  return (
+    <div className="flex flex-col rounded-[20px] border border-oat/[0.08] bg-cocoa-0 p-6">
+      <span className="grid size-10 place-items-center rounded-[12px] bg-cocoa-3 text-ember-2">{icon}</span>
+      <h3 className="mt-4 font-display text-[26px] leading-tight">{title}</h3>
+      <p className="mt-1.5 flex-1 text-[15px] leading-relaxed text-oat/60">{text}</p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        {links.map((l) => (
+          <a key={l.url} href={l.url} className="btn-quiet px-3.5 py-2 text-[13.5px]">
+            {l.label}
+            {l.version ? <span className="ml-1.5 text-oat/45">{l.version}</span> : null}
+          </a>
+        ))}
+      </div>
+    </div>
   );
 }

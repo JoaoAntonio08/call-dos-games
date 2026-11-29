@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Banner, ReleaseBody, ReleaseMeta } from "@/components/novidades/release";
 import { LATEST, RELEASES, type Release } from "@/lib/changelog";
+import { isNewAccount } from "@/components/app/first-steps";
+import { useStore } from "@/lib/store";
 
 const SEEN_KEY = "cdg:novidades-visto";
 
@@ -26,6 +28,11 @@ export function WhatsNew() {
       seen = localStorage.getItem(SEEN_KEY);
     } catch {
       /* sem armazenamento: não insiste */
+    }
+    // conta criada hoje não precisa do "o que mudou": já começa na versão atual
+    if (seen !== LATEST.version && isNewAccount(useStore.getState().me?.created_at, 24 * 3600 * 1000)) {
+      markSeen();
+      seen = LATEST.version;
     }
     // um respiro para não brigar com a animação de entrada do app
     const t = seen === LATEST.version ? 0 : window.setTimeout(() => setOpen(true), 1800);
