@@ -38,6 +38,11 @@ mod updater_channel_tests {
     }
 }
 
+/// O build tem a chave pública das atualizações assinadas (só o do Windows, por enquanto).
+fn updater_ready() -> bool {
+    option_env!("CDG_UPDATER_PUBKEY").is_some_and(|key| !key.trim().is_empty())
+}
+
 fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
     let pubkey = option_env!("CDG_UPDATER_PUBKEY")
         .filter(|key| !key.trim().is_empty())
@@ -616,7 +621,7 @@ fn main() {
     let origem = site.origin().ascii_serialization();
     let pelo_windows = std::env::args().any(|a| a == "--startup");
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // abriu de novo com o app já aberto: só mostra a janela que já existe
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| mostrar(app)))
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--startup"])))
@@ -631,8 +636,11 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_opener::init());
+    // O plugin de atualização só entra quando o build tem a chave pública (o do Windows tem).
+    // Sem ela (Linux, build local) o plugin derrubaria o app na abertura por falta de plugins.updater.pubkey.
+    let builder = if updater_ready() { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
+    builder
         .invoke_handler(tauri::generate_handler![
             cdg_site,
             cdg_app_prefs,
@@ -712,7 +720,7 @@ fn main() {
             criar_janela(&h, !escondido)?;
             let _ = h.global_shortcut().register("alt+shift+c");
             vigiar_jogos(h);
-            if option_env!("CDG_UPDATER_PUBKEY").is_some() {
+            if updater_ready() {
                 let h = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     if let Ok(updater) = updater(&h) {
