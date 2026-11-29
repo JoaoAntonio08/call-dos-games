@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Hash, ImagePlus, Lock, LogOut, Play, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
-import { api, errorText, upload } from "@/lib/api";
+import { Copy, Download as DownloadIcon, Hash, ImagePlus, Loader2, Lock, LogOut, Play, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
+import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
 import { logout, useStore } from "@/lib/store";
 import { closeModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
@@ -166,8 +166,72 @@ function Invite({ server }: { server: Server }) {
             <option value="null">para sempre</option>
           </select>
         </div>
+        {code && <ActiveInvites server={server} current={code} />}
       </div>
     </Modal>
+  );
+}
+
+type ActiveInvite = { code: string; uses: number; max_uses: number | null; expires_at: string | null; by: string | null; mine: boolean };
+
+/** Convites que ainda valem: para achar um link antigo de novo, ou cancelar um que vazou. */
+function ActiveInvites({ server, current }: { server: Server; current: string }) {
+  const [list, setList] = useState<ActiveInvite[] | null>(null);
+  const [arming, setArming] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api<ActiveInvite[]>(`/servers/${server.id}/invites`)
+      .then((r) => setList(r.filter((i) => i.code !== current)))
+      .catch(() => setList([]));
+  }, [server.id, current]);
+  useEffect(load, [load]);
+  if (!list?.length) return null;
+  const when = (iso: string | null) => (iso ? `até ${new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })}` : "sem prazo");
+  return (
+    <div className="mt-6 border-t border-white/[0.06] pt-4">
+      <p className="mb-2 text-[13px] font-semibold text-oat/60">Convites que ainda valem</p>
+      <ul className="max-h-[180px] space-y-1 overflow-y-auto">
+        {list.map((i) => (
+          <li key={i.code} className="flex items-center gap-2 rounded-[10px] bg-cocoa-3 px-3 py-2 text-[13px]">
+            <span className="font-mono text-oat">{i.code}</span>
+            <span className="min-w-0 flex-1 truncate text-oat/50">
+              {i.mine ? "seu" : i.by ?? "alguém"} · {i.uses} {i.uses === 1 ? "entrada" : "entradas"} · {when(i.expires_at)}
+            </span>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(`${location.origin}/convite/${i.code}`);
+                  toast("Link copiado.");
+                } catch {
+                  toast(`${location.origin}/convite/${i.code}`);
+                }
+              }}
+              className="press rounded-[8px] px-2 py-1 font-semibold text-oat/70 hover:bg-cocoa-4 hover:text-oat"
+            >
+              Copiar
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                // primeiro clique arma, o segundo cancela (quem tiver o link não entra mais por ele)
+                if (arming !== i.code) {
+                  setArming(i.code);
+                  return;
+                }
+                setArming(null);
+                await api(`/servers/${server.id}/invites/${i.code}`, { method: "DELETE" }).catch((e) => toast(errorText(e)));
+                load();
+              }}
+              onBlur={() => setArming(null)}
+              className={`press rounded-[8px] px-2 py-1 font-semibold hover:bg-rust/20 ${arming === i.code ? "bg-rust text-oat" : "text-[#ff8f92]"}`}
+              title="Quem tiver o link não consegue mais entrar por ele"
+            >
+              {arming === i.code ? "Confirmar" : "Cancelar"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -1026,7 +1090,111 @@ function AccountTab() {
           {ok && <p className="text-[13.5px] text-moss">{ok}</p>}
         </form>
       </Section>
+      <Section title="Seus dados" hint="Um arquivo com seu perfil, servidores, amizades, mensagens que você mandou, figurinhas e emojis.">
+        <div className="flex flex-wrap items-center gap-3">
+          <ExportButton />
+          <a href="/privacidade" className="text-[13.5px] font-semibold text-ember-2 hover:underline">
+            Política de privacidade
+          </a>
+        </div>
+      </Section>
+      <DeleteAccount hasPassword={!!me.has_password} username={me.username} />
     </div>
+  );
+}
+
+function ExportButton() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        try {
+          const token = getToken();
+          const res = await fetch(`${API_URL}/me/export`, { headers: token ? { Authorization: `Bearer ${token}` } : {}, credentials: "include" });
+          if (!res.ok) {
+            const data = (await res.json().catch(() => ({}))) as { error?: string };
+            throw new Error(data.error || "Não deu para gerar o arquivo agora.");
+          }
+          const url = URL.createObjectURL(await res.blob());
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = "call-dos-games-meus-dados.json";
+          a.click();
+          window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+        } catch (e) {
+          toast(errorText(e));
+        } finally {
+          setBusy(false);
+        }
+      }}
+      className="btn-quiet inline-flex h-10 items-center gap-2 px-4 text-[14px]"
+    >
+      {busy ? <Loader2 className="size-4 animate-spin" /> : <DownloadIcon className="size-4" />} Baixar meus dados
+    </button>
+  );
+}
+
+function DeleteAccount({ hasPassword, username }: { hasPassword: boolean; username: string }) {
+  const [open, setOpen] = useState(false);
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Section title="Apagar conta" hint="Seu perfil, amizades, figurinhas e emojis somem. As mensagens que você mandou ficam nas conversas, sem seu nome.">
+      {!open ? (
+        <button type="button" onClick={() => setOpen(true)} className="press h-10 rounded-[10px] px-4 text-[14px] font-semibold text-[#ff8f92] ring-1 ring-rust/50 hover:bg-rust hover:text-oat">
+          Apagar minha conta
+        </button>
+      ) : (
+        <form
+          className="space-y-2 rounded-[14px] bg-rust/10 p-4 ring-1 ring-rust/40"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBusy(true);
+            setError("");
+            try {
+              await api("/me/delete", { json: hasPassword ? { password: secret } : { confirm: secret } });
+              closeModal();
+              await logout();
+            } catch (x) {
+              setError(errorText(x));
+              setBusy(false);
+            }
+          }}
+        >
+          <p className="text-[14px] font-semibold">Isso não tem volta.</p>
+          <p className="text-[13.5px] text-oat/70">
+            {hasPassword ? "Digite sua senha para confirmar." : (
+              <>
+                Digite seu nome de usuário (<b className="text-oat">{username}</b>) para confirmar.
+              </>
+            )}{" "}
+            Se você é dono de algum servidor, passe a posse ou apague o servidor antes.
+          </p>
+          <input
+            autoFocus
+            className="field h-10"
+            type={hasPassword ? "password" : "text"}
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            autoComplete={hasPassword ? "current-password" : "off"}
+            aria-label={hasPassword ? "Senha" : "Nome de usuário"}
+          />
+          <FormError>{error}</FormError>
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" className="btn-quiet h-10 px-4 text-[14px]" onClick={() => (setOpen(false), setSecret(""), setError(""))}>
+              Cancelar
+            </button>
+            <button type="submit" disabled={busy || !secret} className="press h-10 rounded-[10px] bg-rust px-4 text-[14px] font-semibold text-oat disabled:opacity-40">
+              {busy ? "Apagando…" : "Apagar de vez"}
+            </button>
+          </div>
+        </form>
+      )}
+    </Section>
   );
 }
 
