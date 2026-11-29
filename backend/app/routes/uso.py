@@ -341,6 +341,27 @@ def live_now() -> dict:
     }
 
 
+_public_cache: dict[str, Any] = {"at": 0.0, "data": None}
+
+
+@router.get("/public/stats")
+async def public_stats() -> dict:
+    """Números de verdade para a página inicial: contas, online e em call agora. Só totais, cache de 60 s."""
+    now = asyncio.get_running_loop().time()
+    if _public_cache["data"] is not None and now - _public_cache["at"] < 60:
+        return _public_cache["data"]
+    online_ids = [uid for uid, socks in hub.sockets.items() if socks]
+    hidden = 0
+    if online_ids:
+        hidden = int(await pool().fetchval("SELECT count(*) FROM users WHERE id = ANY($1::bigint[]) AND status = 'invisible'", online_ids))
+    accounts = int(await pool().fetchval("SELECT count(*) FROM users WHERE username NOT LIKE 'bot:%'"))
+    servers = int(await pool().fetchval("SELECT count(*) FROM servers"))
+    in_call = sum(len(users) for users in hub.voice.values() if users)
+    data = {"accounts": accounts, "servers": servers, "online": max(0, len(online_ids) - hidden), "in_call": in_call}
+    _public_cache.update(at=now, data=data)
+    return data
+
+
 @router.get("/platform/overview")
 async def platform_overview(me: Auth = CurrentUser) -> dict:
     """Painel geral para o admin da plataforma: uso de verdade, sem nada de conteúdo das conversas."""
