@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 import re
+import time
+from datetime import datetime, timezone
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, UploadFile
+from fastapi import APIRouter, Response, UploadFile
 from pydantic import BaseModel
 
 from ..core import (
-    USER_COLUMNS, USER_JOINS, Auth, CurrentUser, err, fetch_user, new_id, parse_id, pool, sid, user_out,
+    USER_COLUMNS, USER_JOINS, Auth, CurrentUser, check_password, err, fetch_user, file_url, new_id, parse_id, pool, settings, sid,
+    user_out,
 )
 from ..files import save_upload
 from ..realtime import hub
@@ -351,3 +354,151 @@ async def open_dm(body: DmIn, me: Auth = CurrentUser) -> dict:
     for u in (me.id, other):
         await hub.send([u], "dm_create", await dm_out(cid, u))
     return await dm_out(cid, me.id)
+
+
+
+# ------------------------------------------------------------------ seus dados: exportar e apagar a conta
+EXPORT_EVERY = 600  # uma exportação a cada 10 minutos por pessoa (junta todas as mensagens)
+EXPORT_MESSAGES = 200_000
+_last_export: dict[int, float] = {}
+_delete_fails: dict[int, list[float]] = {}
+
+
+def export_wait(user_id: int, now: float) -> int:
+    """Segundos até poder exportar de novo (0 = pode)."""
+    last = _last_export.get(user_id)
+    return 0 if last is None or now - last >= EXPORT_EVERY else int(EXPORT_EVERY - (now - last)) + 1
+
+
+def _iso(v: Any) -> str | None:
+    return v.isoformat() if isinstance(v, datetime) else None
+
+
+@router.get("/me/export")
+async def export_me(me: Auth = CurrentUser) -> Response:
+    """Tudo que o Call dos Games guarda sobre a pessoa, num arquivo JSON para baixar."""
+    now = time.monotonic()
+    wait = export_wait(me.id, now)
+    if wait:
+        raise err(429, f"Você acabou de exportar. Dá para pedir de novo em {max(1, wait // 60)} min.")
+    _last_export[me.id] = now
+    db = pool()
+    u = await db.fetchrow(
+        "SELECT username, display_name, email, bio, pronouns, accent, status, custom_status, created_at, "
+        "password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, avatar_id, banner_id, join_sound_id "
+        "FROM users WHERE id = $1",
+        me.id,
+    )
+    sessions = await db.fetch("SELECT user_agent, created_at, last_seen FROM sessions WHERE user_id = $1 ORDER BY created_at", me.id)
+    servers = await db.fetch(
+        "SELECT s.id, s.name, m.role, m.nickname, m.joined_at FROM members m JOIN servers s ON s.id = m.server_id WHERE m.user_id = $1 ORDER BY m.joined_at",
+        me.id,
+    )
+    friends = await db.fetch(
+        """SELECT u.username, f.status, f.created_at, f.requester_id = $1 AS sent
+           FROM friendships f JOIN users u ON u.id = CASE WHEN f.requester_id = $1 THEN f.addressee_id ELSE f.requester_id END
+           WHERE f.requester_id = $1 OR f.addressee_id = $1 ORDER BY f.created_at""",
+        me.id,
+    )
+    messages = await db.fetch(
+        """SELECT m.id, m.content, m.attachments, m.created_at, m.edited_at, c.name AS channel, c.type AS channel_type, s.name AS server
+           FROM messages m JOIN channels c ON c.id = m.channel_id LEFT JOIN servers s ON s.id = c.server_id
+           WHERE m.author_id = $1 AND m.kind = 'default' ORDER BY m.id LIMIT $2""",
+        me.id,
+        EXPORT_MESSAGES,
+    )
+    stickers = await db.fetch("SELECT name, file_id, created_at FROM stickers WHERE user_id = $1 ORDER BY created_at", me.id)
+    emojis = await db.fetch("SELECT name, file_id, created_at FROM user_emojis WHERE user_id = $1 ORDER BY created_at", me.id)
+
+    def attachments(raw: Any) -> list[dict]:
+        items = json.loads(raw) if isinstance(raw, str) else (raw or [])
+        return [{"nome": a.get("name"), "url": file_url(int(a["id"])) if str(a.get("id", "")).isdigit() else a.get("url")} for a in items if isinstance(a, dict)]
+
+    data = {
+        "gerado_em": datetime.now(timezone.utc).isoformat(),
+        "conta": {
+            "id": sid(me.id),
+            "usuario": u["username"],
+            "nome": u["display_name"],
+            "email": u["email"],
+            "bio": u["bio"],
+            "pronomes": u["pronouns"],
+            "cor": u["accent"],
+            "status": u["status"],
+            "status_personalizado": u["custom_status"],
+            "entra_com_senha": u["has_password"],
+            "entra_com_google": u["has_google"],
+            "criada_em": _iso(u["created_at"]),
+            "foto": file_url(u["avatar_id"]),
+            "banner": file_url(u["banner_id"]),
+            "som_de_entrada": file_url(u["join_sound_id"]),
+        },
+        "sessoes": [{"aparelho": r["user_agent"], "desde": _iso(r["created_at"]), "visto_por_ultimo": _iso(r["last_seen"])} for r in sessions],
+        "servidores": [{"id": sid(r["id"]), "nome": r["name"], "papel": r["role"], "apelido": r["nickname"], "entrou_em": _iso(r["joined_at"])} for r in servers],
+        "amizades": [{"usuario": r["username"], "situacao": r["status"], "pedido_seu": r["sent"], "desde": _iso(r["created_at"])} for r in friends],
+        "mensagens": [
+            {
+                "id": sid(r["id"]),
+                "onde": f"{r['server']} / #{r['channel']}" if r["server"] else "conversa direta",
+                "texto": r["content"],
+                "anexos": attachments(r["attachments"]),
+                "enviada_em": _iso(r["created_at"]),
+                "editada_em": _iso(r["edited_at"]),
+            }
+            for r in messages
+        ],
+        "figurinhas": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in stickers],
+        "emojis": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in emojis],
+    }
+    if len(messages) == EXPORT_MESSAGES:
+        data["aviso"] = f"Só as primeiras {EXPORT_MESSAGES} mensagens entraram no arquivo."
+    body = json.dumps(data, ensure_ascii=False, indent=1)
+    return Response(
+        body,
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="call-dos-games-meus-dados.json"', "Cache-Control": "no-store"},
+    )
+
+
+class DeleteMeIn(BaseModel):
+    password: str = ""
+    # para conta sem senha (só Google): o nome de usuário, digitado
+    confirm: str = ""
+
+
+@router.post("/me/delete")
+async def delete_me(body: DeleteMeIn, response: Response, me: Auth = CurrentUser) -> dict:
+    """Apaga a conta de vez. Mensagens ficam nas conversas como "conta apagada"; perfil, amizades e coleção somem."""
+    row = await pool().fetchrow("SELECT username, password_hash, avatar_id, banner_id, join_sound_id FROM users WHERE id = $1", me.id)
+    if not row:
+        raise err(404, "Conta não encontrada.")
+    fails = [t for t in _delete_fails.get(me.id, []) if time.monotonic() - t < EXPORT_EVERY]
+    if len(fails) >= 5:
+        raise err(429, "Muitas tentativas. Espere uns minutos e tente de novo.")
+    if row["password_hash"]:
+        if not body.password or not check_password(row["password_hash"], body.password):
+            _delete_fails[me.id] = [*fails, time.monotonic()]
+            raise err(403, "Senha errada.")
+    elif body.confirm.strip().lower() != row["username"].lower():
+        raise err(400, "Digite seu nome de usuário para confirmar.")
+    owned = [r["name"] for r in await pool().fetch("SELECT name FROM servers WHERE owner_id = $1 ORDER BY name", me.id)]
+    if owned:
+        # o banco apagaria o servidor junto com a conta: a pessoa decide antes o que fazer com ele
+        raise err(409, "Antes de apagar a conta, passe a posse ou apague seus servidores: " + ", ".join(owned[:5]) + ("…" if len(owned) > 5 else "") + ".")
+    personal = [f for f in (row["avatar_id"], row["banner_id"], row["join_sound_id"]) if f]
+    async with pool().acquire() as con, con.transaction():
+        await con.execute("DELETE FROM users WHERE id = $1", me.id)
+        gone = await con.fetch("DELETE FROM files WHERE id = ANY($1::bigint[]) RETURNING path, still_path", personal) if personal else []
+    for f in gone:
+        for rel in (f["path"], f["still_path"]):
+            if rel:
+                (settings.upload_dir / rel).unlink(missing_ok=True)
+    # derruba as conexões abertas da conta (o finally do gateway cuida da call e da presença)
+    for ws in list(hub.sockets.get(me.id, ())):
+        try:
+            await ws.close(code=4001, reason="conta apagada")
+        except Exception:
+            pass
+    _last_export.pop(me.id, None)
+    response.delete_cookie("cdg_session", path="/", secure=settings.public_url.startswith("https://"), httponly=True, samesite="lax")
+    return {"ok": True}
