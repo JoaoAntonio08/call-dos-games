@@ -1,5 +1,6 @@
 "use client";
 
+import { FirstSteps } from "@/components/app/first-steps";
 import { PersistentPlayer } from "./music-player";
 import { MessageAlerts } from "./avisos";
 import { ContextMenuHost } from "./context-menu";
@@ -189,6 +190,7 @@ export function Shell() {
         <GameReporter />
         <Modals />
         <WhatsNew />
+        <FirstSteps />
         {/* conquista liberada: carta com a raridade e o que veio junto */}
         <UnlockCelebration />
       </ScreenGuard>
