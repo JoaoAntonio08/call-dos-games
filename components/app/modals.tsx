@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Copy, Hash, ImagePlus, Lock, LogOut, Play, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
 import { logout, useStore } from "@/lib/store";
-import { closeModal, toast, useUI } from "@/lib/ui";
+import { ask, closeModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
 import type { AchievementTrack, Achievements, Flair, Me, Rarity, SecretAchievement, Server } from "@/lib/types";
 import { BADGES, bannerClass, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass, themeBgOf } from "@/lib/badges";
@@ -1451,7 +1451,7 @@ function ServerGeneral({ server, owner }: { server: Server; owner: boolean }) {
           <button
             type="button"
             onClick={async () => {
-              if (prompt(`Isso apaga ${server.name}, todos os canais e mensagens. Para confirmar, digite o nome do servidor:`) !== server.name) return;
+              if (!(await ask({ title: `Apagar ${server.name}?`, text: "Todos os canais e mensagens vão junto, e não tem como desfazer.", ok: "Apagar servidor", danger: true, typeToConfirm: server.name }))) return;
               try {
                 await api(`/servers/${server.id}`, { method: "DELETE" });
                 closeModal();
@@ -1649,7 +1649,7 @@ function DiscordTemplateTab({ server }: { server: Server }) {
     const confirmation = mode === "replace"
       ? `Substituir os ${server.channels.length} canais atuais de ${server.name}? A operação será recusada se houver mensagens, vínculos ou permissões próprias.`
       : `Adicionar ${selected.length} canais a ${server.name}?`;
-    if (!confirm(confirmation)) return;
+    if (!(await ask({ title: confirmation, ok: mode === "replace" ? "Substituir" : "Adicionar", danger: mode === "replace" }))) return;
     setBusy(true);
     setError("");
     try {
@@ -1719,7 +1719,7 @@ function ChannelRow({ server, id, name, topic, type, limit }: { server: Server; 
         <button
           type="button"
           onClick={async () => {
-            if (!confirm(`Apagar ${type === "text" ? "#" : ""}${name}? As mensagens vão junto.`)) return;
+            if (!(await ask({ title: `Apagar ${type === "text" ? "#" : ""}${name}?`, text: "As mensagens vão junto.", ok: "Apagar", danger: true }))) return;
             await api(`/channels/${id}`, { method: "DELETE" }).catch((e) => toast(errorText(e)));
           }}
           aria-label="Apagar canal"
@@ -1778,7 +1778,7 @@ function MembersTab({ server, owner }: { server: Server; owner: boolean }) {
                 value={m.role}
                 onChange={async (e) => {
                   const role = e.target.value;
-                  if (role === "owner" && !confirm(`Passar a posse do servidor para ${m.user.display_name}? Você vira admin.`)) return;
+                  if (role === "owner" && !(await ask({ title: `Passar o servidor para ${m.user.display_name}?`, text: "Você vira admin e não consegue desfazer sozinho.", ok: "Passar a posse", danger: true }))) return;
                   await api(`/servers/${server.id}/members/${m.user.id}`, { method: "PATCH", json: { role } }).catch((x) => toast(errorText(x)));
                 }}
                 className="rounded-[8px] bg-cocoa-0 px-2 py-1.5 text-[13px] outline-none"
@@ -1794,7 +1794,7 @@ function MembersTab({ server, owner }: { server: Server; owner: boolean }) {
               <button
                 type="button"
                 onClick={async () => {
-                  if (!confirm(`Tirar ${m.user.display_name} do servidor?`)) return;
+                  if (!(await ask({ title: `Tirar ${m.user.display_name} do servidor?`, text: "A pessoa só volta com um convite novo.", ok: "Tirar", danger: true }))) return;
                   await api(`/servers/${server.id}/members/${m.user.id}`, { method: "DELETE" }).catch((x) => toast(errorText(x)));
                 }}
                 className="press rounded-[8px] px-2 py-1.5 text-[13px] text-[#ff8f92] hover:bg-rust hover:text-oat"

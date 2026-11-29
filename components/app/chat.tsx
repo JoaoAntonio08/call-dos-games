@@ -6,7 +6,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { FileText, Hash, MessageSquare, Pencil, Phone, PhoneOff, Plus, Reply, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
 import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence, useClient } from "@/lib/store";
-import { openProfile, toast, useUI } from "@/lib/ui";
+import { ask, openProfile, toast, useUI } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
 import { dayOf, isSameDay, sizeOf, stampOf, timeOf } from "@/lib/format";
 import type { Attachment, Channel, CustomEmoji, Dm, Embed, Member, Message, Server, User } from "@/lib/types";
@@ -364,7 +364,7 @@ const MessageItem = memo(function MessageItem({
   }
 
   async function remove() {
-    if (!confirm("Apagar essa mensagem?")) return;
+    if (!(await ask({ title: "Apagar essa mensagem?", text: "Ela some para todo mundo.", ok: "Apagar", danger: true }))) return;
     try {
       await api(`/messages/${msg.id}`, { method: "DELETE" });
     } catch (e) {

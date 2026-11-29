@@ -30,7 +30,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { isUnread, nameInChannel, useNameInServer, useStore, useUser } from "@/lib/store";
-import { openModal, openUserMenu, toast, toggleUI, useUI } from "@/lib/ui";
+import { ask, openModal, openUserMenu, toast, toggleUI, useUI } from "@/lib/ui";
 import { useVoice, type Spin, type Stroke } from "@/lib/voice";
 import { DEFAULT_SHARE, RESOLUTIONS, type Peer, type ShareSettings } from "@/lib/use-call";
 import type { CallProblem } from "@/lib/call-errors";
@@ -920,7 +920,7 @@ function Whiteboard({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             disabled={!v.strokes.length}
-            onClick={() => confirm("Limpar a lousa inteira, de todo mundo?") && v.clearBoard("all")}
+            onClick={async () => (await ask({ title: "Limpar a lousa de todo mundo?", ok: "Limpar", danger: true })) && v.clearBoard("all")}
             className="press rounded-full px-2 py-1 text-[12px] font-semibold text-[#ffb1b3] hover:text-[#ffd0d1] disabled:opacity-35"
             title="Você lidera a call: apaga o desenho de todo mundo"
           >
