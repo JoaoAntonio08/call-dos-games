@@ -103,4 +103,40 @@ async def test_client_of_prefers_desktop_then_web_and_stays_in_audience(monkeypa
     assert hub.client_of(4) == "web"
     assert hub.client_of(5) is None
     monkeypatch.setattr(hub, "audience_of", lambda user_id: async_value({1, 3, 5}))
+    monkeypatch.setattr(hub, "invisible_among", lambda ids: async_value(set()))
     assert await hub.visible_clients(1) == {"1": "mobile", "3": "desktop"}
+
+
+@pytest.mark.asyncio
+async def test_hello_snapshot_hides_invisible_people_like_presence_events(monkeypatch):
+    hub = Hub()
+    me, ana, beto = object(), object(), object()
+    hub.sockets = {1: {me}, 2: {ana}, 3: {beto}}
+    hub.clients = {me: "web", ana: "desktop", beto: "mobile"}
+    asked: list[list[int]] = []
+
+    async def invisible(ids):
+        asked.append(sorted(ids))
+        return {2, 1} & set(ids)
+
+    monkeypatch.setattr(hub, "audience_of", lambda user_id: async_value({1, 2, 3}))
+    monkeypatch.setattr(hub, "invisible_among", invisible)
+    # Ana (2) está invisível: some do hello, sem dizer que está on nem por onde
+    assert await hub.visible_clients(1) == {"1": "web", "3": "mobile"}
+    # você mesmo não entra na consulta: invisível, você ainda se vê
+    assert asked == [[2, 3]]
+
+
+def test_presence_client_follows_status_transitions():
+    hub = Hub()
+    pc = object()
+    hub.sockets = {7: {pc}}
+    hub.clients = {pc: "desktop"}
+    assert hub.public_client(7, "online") == "desktop"
+    assert hub.public_client(7, "invisible") is None
+    assert hub.presence(7, "invisible") == "offline"
+    assert hub.public_client(7, "dnd") == "desktop"
+    assert hub.presence(7, "dnd") == "dnd"
+    hub.sockets = {7: set()}
+    assert hub.public_client(7, "online") is None
+    assert hub.presence(7, "online") == "offline"

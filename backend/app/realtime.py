@@ -67,14 +67,22 @@ class Hub:
                 return k
         return None
 
+    def public_client(self, user_id: int, status: str) -> str | None:
+        """Por onde a pessoa está, como os outros podem ver: quem está invisível não conta (nem que está on)."""
+        return None if status == "invisible" else self.client_of(user_id)
+
+    async def invisible_among(self, user_ids: list[int]) -> set[int]:
+        if not user_ids:
+            return set()
+        rows = await pool().fetch("SELECT id FROM users WHERE id = ANY($1::bigint[]) AND status = 'invisible'", user_ids)
+        return {r["id"] for r in rows}
+
     async def visible_clients(self, user_id: int) -> dict[str, str]:
+        """Foto inicial do hello: mesma regra dos eventos de presença (invisível fica de fora, menos você mesmo)."""
         audience = await self.audience_of(user_id)
-        out: dict[str, str] = {}
-        for uid in audience:
-            c = self.client_of(uid)
-            if c:
-                out[sid(uid)] = c
-        return out
+        online = {uid: c for uid in audience if (c := self.client_of(uid))}
+        hidden = await self.invisible_among([uid for uid in online if uid != user_id])
+        return {sid(uid): c for uid, c in online.items() if uid not in hidden}
 
     def presence(self, user_id: int, chosen: str) -> str:
         if not self.online(user_id) or chosen == "invisible":
@@ -148,7 +156,7 @@ class Hub:
                 "status": self.presence(user_id, row["status"]),
                 "custom_status": row["custom_status"],
                 # quem está invisível não conta por onde está
-                "client": self.client_of(user_id) if row["status"] != "invisible" else None,
+                "client": self.public_client(user_id, row["status"]),
             },
         )
 
