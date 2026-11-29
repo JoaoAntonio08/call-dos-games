@@ -321,6 +321,79 @@ async def platform_usage(days: int = 1, me: Auth = CurrentUser) -> dict:
     }
 
 
+def live_now() -> dict:
+    """Quem está online e em call neste instante (vem da memória do servidor, sem consulta ao banco)."""
+    clients = getattr(hub, "clients", {})
+    by_kind: dict[str, int] = {}
+    for uid in hub.sockets:
+        kinds = {clients.get(ws, "web") for ws in hub.sockets.get(uid, ())}
+        k = "desktop" if "desktop" in kinds else "web" if "web" in kinds else "mobile"
+        by_kind[k] = by_kind.get(k, 0) + 1
+    calls = [len(users) for users in hub.voice.values() if users]
+    sharing = sum(1 for users in hub.voice.values() for st in users.values() if st.get("stream") or st.get("video"))
+    return {
+        "online": sum(1 for uid in hub.sockets if hub.sockets.get(uid)),
+        "by_client": by_kind,
+        "in_call": sum(calls),
+        "calls": len(calls),
+        "biggest_call": max(calls, default=0),
+        "sharing": sharing,
+    }
+
+
+@router.get("/platform/overview")
+async def platform_overview(me: Auth = CurrentUser) -> dict:
+    """Painel geral para o admin da plataforma: uso de verdade, sem nada de conteúdo das conversas."""
+    await require_platform(me.id)
+    db = pool()
+    accounts = await db.fetchrow(
+        """SELECT count(*) AS total,
+                  count(*) FILTER (WHERE created_at > now() - interval '7 days') AS new7
+           FROM users"""
+    )
+    active = await db.fetchrow(
+        """SELECT count(DISTINCT user_id) FILTER (WHERE last_seen > now() - interval '1 day') AS d1,
+                  count(DISTINCT user_id) FILTER (WHERE last_seen > now() - interval '7 days') AS d7,
+                  count(DISTINCT user_id) FILTER (WHERE last_seen > now() - interval '30 days') AS d30
+           FROM sessions"""
+    )
+    msgs = await db.fetchrow(
+        """SELECT count(*) FILTER (WHERE created_at > now() - interval '1 day') AS d1,
+                  count(*) FILTER (WHERE created_at > now() - interval '7 days') AS d7
+           FROM messages WHERE created_at > now() - interval '7 days' AND kind = 'default'"""
+    )
+    month = datetime.now(BRT).strftime("%Y-%m")
+    call = await db.fetchrow(
+        "SELECT COALESCE(SUM(call_seconds), 0) AS secs, COALESCE(SUM(share_seconds), 0) AS share, count(DISTINCT user_id) AS people FROM stats_monthly WHERE month = $1",
+        month,
+    )
+    servers = await db.fetch(
+        """SELECT s.id, s.name, count(m.id) AS msgs,
+                  (SELECT COALESCE(SUM(sm.call_seconds), 0) FROM stats_monthly sm WHERE sm.server_id = s.id AND sm.month = $1) AS call_secs
+           FROM servers s JOIN channels c ON c.server_id = s.id
+           LEFT JOIN messages m ON m.channel_id = c.id AND m.created_at > now() - interval '7 days' AND m.kind = 'default'
+           GROUP BY s.id, s.name ORDER BY count(m.id) DESC, s.name LIMIT 8""",
+        month,
+    )
+    features = await db.fetch(
+        """SELECT CASE WHEN a ? 'sticker' THEN 'sticker' WHEN a ? 'gif' THEN 'gif'
+                       WHEN a->>'mime' LIKE 'image/%' THEN 'image' WHEN a->>'mime' LIKE 'video/%' THEN 'video'
+                       WHEN a->>'mime' LIKE 'audio/%' THEN 'audio' ELSE 'file' END AS kind, count(*) AS n
+           FROM messages m, jsonb_array_elements(m.attachments) a
+           WHERE m.created_at > now() - interval '7 days' GROUP BY 1 ORDER BY 2 DESC LIMIT 8"""
+    )
+    secs, people = int(call["secs"]), int(call["people"])
+    return {
+        "now": live_now(),
+        "accounts": {"total": int(accounts["total"]), "new_7d": int(accounts["new7"])},
+        "active": {"d1": int(active["d1"]), "d7": int(active["d7"]), "d30": int(active["d30"])},
+        "messages": {"d1": int(msgs["d1"]), "d7": int(msgs["d7"])},
+        "month": {"call_seconds": secs, "share_seconds": int(call["share"]), "people_in_call": people, "avg_per_person": secs // people if people else 0},
+        "servers": [{"id": sid(r["id"]), "name": r["name"], "messages_7d": int(r["msgs"]), "call_seconds_month": int(r["call_secs"])} for r in servers],
+        "attachments_7d": [{"kind": r["kind"], "count": int(r["n"])} for r in features],
+    }
+
+
 @router.put("/platform/usage/block/{user_id}")
 async def platform_block(user_id: str, body: BlockIn, me: Auth = CurrentUser) -> dict:
     await require_platform(me.id)

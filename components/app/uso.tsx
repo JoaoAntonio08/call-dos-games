@@ -341,6 +341,8 @@ export function PlatformTab() {
         Você é admin da plataforma: vê o uso de transmissão de todos os servidores e pode restringir alguém em todos de uma vez.
       </p>
       <FormError>{error}</FormError>
+      <Overview />
+      <h3 className="mb-3 mt-8 font-display text-[20px]">Transmissão</h3>
       <div className="mb-4">
         <Periods days={days} setDays={setDays} />
       </div>
@@ -390,6 +392,108 @@ export function PlatformTab() {
           </Section>
         </>
       )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* visão geral da plataforma: números de uso, sem conteúdo             */
+/* ------------------------------------------------------------------ */
+
+type Overview = {
+  now: { online: number; by_client: Record<string, number>; in_call: number; calls: number; biggest_call: number; sharing: number };
+  accounts: { total: number; new_7d: number };
+  active: { d1: number; d7: number; d30: number };
+  messages: { d1: number; d7: number };
+  month: { call_seconds: number; share_seconds: number; people_in_call: number; avg_per_person: number };
+  servers: { id: string; name: string; messages_7d: number; call_seconds_month: number }[];
+  attachments_7d: { kind: string; count: number }[];
+};
+
+const hours = (s: number) => (s >= 3600 ? `${(s / 3600).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h` : `${Math.round(s / 60)} min`);
+const KIND: Record<string, string> = { desktop: "app de PC", web: "site", mobile: "celular" };
+const ATTACH: Record<string, string> = { sticker: "Figurinhas", gif: "GIFs", image: "Imagens", video: "Vídeos", audio: "Áudios", clip: "Clipes", file: "Arquivos", arquivo: "Arquivos" };
+
+function Overview() {
+  const [data, setData] = useState<Overview | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    const get = () =>
+      api<Overview>("/platform/overview")
+        .then((d) => alive && (setData(d), setError("")))
+        .catch((e) => alive && setError(errorText(e)));
+    void get();
+    const t = window.setInterval(get, 30_000);
+    return () => {
+      alive = false;
+      window.clearInterval(t);
+    };
+  }, []);
+  if (error) return <FormError>{error}</FormError>;
+  if (!data) return <p className="text-[13.5px] text-oat/45">Carregando…</p>;
+  const n = data.now;
+  const clients = Object.entries(n.by_client)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `${v} pelo ${KIND[k] ?? k}`)
+    .join(", ");
+  const top = Math.max(1, ...data.servers.map((s) => s.messages_7d));
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="Online agora" value={n.online} hint={clients || undefined} />
+        <Stat label="Em call agora" value={n.in_call} hint={n.calls ? `${n.calls} ${n.calls === 1 ? "call" : "calls"}, a maior com ${n.biggest_call}` : "ninguém"} />
+        <Stat label="Transmitindo" value={n.sharing} />
+        <Stat label="Contas" value={data.accounts.total} hint={`${data.accounts.new_7d} novas em 7 dias`} />
+        <Stat label="Ativos hoje" value={data.active.d1} />
+        <Stat label="Ativos em 7 dias" value={data.active.d7} />
+        <Stat label="Ativos em 30 dias" value={data.active.d30} />
+        <Stat label="Mensagens hoje" value={data.messages.d1} hint={`${data.messages.d7} em 7 dias`} />
+      </div>
+      <div className="rounded-[14px] bg-cocoa-3 p-4 text-[14px] text-oat/75">
+        Neste mês: <b className="text-oat">{hours(data.month.call_seconds)}</b> em call, de {data.month.people_in_call}{" "}
+        {data.month.people_in_call === 1 ? "pessoa" : "pessoas"} (média de {hours(data.month.avg_per_person)} por pessoa), e{" "}
+        <b className="text-oat">{hours(data.month.share_seconds)}</b> de tela compartilhada.
+      </div>
+      {data.servers.length > 0 && (
+        <div>
+          <p className="mb-2 text-[13px] font-semibold text-oat/55">Servidores mais ativos (mensagens em 7 dias)</p>
+          <ul className="space-y-1.5">
+            {data.servers.map((s) => (
+              <li key={s.id} className="relative overflow-hidden rounded-[10px] bg-cocoa-3 px-3 py-2 text-[13.5px]">
+                <span className="absolute inset-y-0 left-0 bg-ember/15" style={{ width: `${(s.messages_7d / top) * 100}%` }} aria-hidden />
+                <span className="relative flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate font-semibold">{s.name}</span>
+                  <span className="text-oat/60">{s.messages_7d.toLocaleString("pt-BR")} msgs</span>
+                  <span className="w-[72px] text-right text-oat/45">{hours(s.call_seconds_month)}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {data.attachments_7d.length > 0 && (
+        <p className="text-[13.5px] text-oat/60">
+          O que mais mandaram em 7 dias:{" "}
+          {data.attachments_7d.map((a, i) => (
+            <span key={a.kind}>
+              {i > 0 && ", "}
+              {ATTACH[a.kind] ?? a.kind} ({a.count.toLocaleString("pt-BR")})
+            </span>
+          ))}
+          .
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: number; hint?: string }) {
+  return (
+    <div className="rounded-[14px] bg-cocoa-3 p-3">
+      <p className="text-[12px] font-semibold text-oat/50">{label}</p>
+      <p className="mt-0.5 font-display text-[26px] leading-none">{value.toLocaleString("pt-BR")}</p>
+      {hint && <p className="mt-1 truncate text-[11.5px] text-oat/45" title={hint}>{hint}</p>}
     </div>
   );
 }
