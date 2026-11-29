@@ -5,7 +5,7 @@ import Link from "next/link";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FileText, Hash, MessageSquare, Pencil, Phone, PhoneOff, Plus, Reply, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
-import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence } from "@/lib/store";
+import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { openProfile, toast, useUI } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
 import { dayOf, isSameDay, sizeOf, stampOf, timeOf } from "@/lib/format";
@@ -27,6 +27,7 @@ export function ChatView({ channelId, server, channel, dm }: { channelId: string
   const other = dm?.recipients[0];
   const otherUser = useUser(other?.id) ?? other;
   const otherStatus = usePresence(other?.id);
+  const otherClient = useClient(other?.id);
   const showMembers = useUI((s) => s.showMembers);
 
   return (
@@ -45,7 +46,7 @@ export function ChatView({ channelId, server, channel, dm }: { channelId: string
         )}
         {otherUser && (
           <button type="button" onClick={(e) => openProfile(otherUser.id, e.currentTarget)} className="group flex min-w-0 items-center gap-2.5" style={{ ["--dot-ring" as string]: "var(--color-cocoa-3)" }}>
-            <Avatar name={otherUser.display_name} avatar={otherUser.avatar} accent={otherUser.accent} size={28} status={otherStatus} />
+            <Avatar name={otherUser.display_name} avatar={otherUser.avatar} accent={otherUser.accent} size={28} status={otherStatus} client={otherClient} />
             <span className="truncate font-semibold">{otherUser.display_name}</span>
             {otherUser.custom_status && <span className="hidden truncate text-[13px] text-oat/45 sm:inline">{otherUser.custom_status}</span>}
           </button>

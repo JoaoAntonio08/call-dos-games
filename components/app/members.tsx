@@ -11,6 +11,7 @@ export function MemberList({ server }: { server: Server }) {
   const presence = useStore((s) => s.presence);
   const users = useStore((s) => s.users);
   const games = useStore((s) => s.games);
+  const clients = useStore((s) => s.clients);
   const status = (m: Member) => presence[m.user.id]?.status ?? m.user.status;
   const online = server.members.filter((m) => status(m) !== "offline");
   const offline = server.members.filter((m) => status(m) === "offline");
@@ -38,7 +39,7 @@ export function MemberList({ server }: { server: Server }) {
                   onContextMenu={(e) => openUserMenu(e, u.id, server.id)}
                   className={`group relative flex w-full items-center gap-2.5 overflow-hidden rounded-[10px] px-2 py-1.5 text-left hover:bg-cocoa-3 ${st === "offline" ? "opacity-45 hover:opacity-100" : ""}`}
                 >
-                  <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={34} status={st} deco={u.flair?.deco} />
+                  <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={34} status={st} client={clients[u.id]} deco={u.flair?.deco} />
                   <span className="relative min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className={`min-w-0 ${nameplateClass(u)}`}>
