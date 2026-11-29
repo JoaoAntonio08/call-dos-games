@@ -1,5 +1,6 @@
 "use client";
 
+import { comboOf, keysOf, matches } from "@/lib/shortcuts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Dices,
@@ -232,12 +233,12 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
 
   useEffect(() => setShare(loadJSON("share", DEFAULT_SHARE)), []);
 
-  // Alt+C: clipa o lance
+  // atalho de clipar (Alt+C, ou o que a pessoa escolheu)
   const clipSave = v.clip.available && !v.clip.busy ? v.clip.save : null;
   useEffect(() => {
     if (!clipSave) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && e.code === "KeyC" && !e.repeat) {
+      if (matches("clip", e)) {
         e.preventDefault();
         void clipSave();
       }
@@ -489,8 +490,8 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
               v.clip.busy
                 ? "Salvando clipe…"
                 : v.clip.kind === "audio"
-                  ? `Clipar o áudio dos últimos segundos (Alt+C)`
-                  : `Clipar os últimos segundos${v.clip.ownScreen ? " da sua tela" : ""} (Alt+C)`
+                  ? `Clipar o áudio dos últimos segundos (${keysOf(comboOf("clip")).join("+")})`
+                  : `Clipar os últimos segundos${v.clip.ownScreen ? " da sua tela" : ""} (${keysOf(comboOf("clip")).join("+")})`
             }
             active={v.clip.busy}
             onClick={() => !v.clip.busy && void v.clip.save()}

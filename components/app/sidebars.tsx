@@ -221,6 +221,7 @@ function TextRow({ server, channel, active, unread: rawUnread }: { server: Serve
   return (
     <Link
       href={`/app/s/${server.id}/${channel.id}`}
+      data-nav-channel
       onContextMenu={(e) =>
         openContextMenu(
           e,
@@ -260,6 +261,7 @@ function VoiceRow({ server, channel, active }: { server: Server; channel: Channe
     <div {...drop.props} className={`rounded-[10px] ${drop.over ? "bg-ember/20 outline-2 outline-dashed outline-ember" : ""}`}>
       <Link
         href={`/app/s/${server.id}/${channel.id}`}
+        data-nav-channel
         onDoubleClick={() => void v.join(channel.id)}
         className={`flex h-9 items-center gap-2 rounded-[9px] px-2 text-[15px] ${
           active ? "bg-cocoa-4 font-semibold text-oat" : here ? "text-oat" : "text-oat/55 hover:bg-cocoa-3 hover:text-oat/90"

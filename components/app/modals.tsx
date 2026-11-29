@@ -11,6 +11,7 @@ import type { AchievementTrack, Achievements, Flair, Me, Rarity, SecretAchieveme
 import { BADGES, bannerClass, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass, themeBgOf } from "@/lib/badges";
 import { BadgeRow, Plate } from "./badges";
 import { ProfileEffect, RarityTag, RewardPreview } from "./flair";
+import { ShortcutsTab } from "./shortcuts";
 import { AnimImg, Avatar, CloseButton, FormError, Modal, Section, ServerIcon, Toggle, Tip } from "./bits";
 import { keyName } from "./user-bar";
 import { BotsTab, DiscordTab, SteamSettings } from "./integracoes";
@@ -486,6 +487,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
         ["aparencia", "Aparência"],
         ["conquistas", "Conquistas"],
         ["conta", "Conta"],
+        ["atalhos", "Atalhos"],
         ["baixar", "Baixar o app"],
         ...(hasDesktopApp() ? ([["app", "App de Windows"]] as [string, string][]) : []),
         ...(platform ? ([["plataforma", "Plataforma"]] as [string, string][]) : []),
@@ -525,6 +527,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
         </div>
       )}
       {tab === "conta" && <AccountTab />}
+      {tab === "atalhos" && <ShortcutsTab />}
       {tab === "baixar" && <DownloadsTab />}
       {tab === "avisos" && <NotificationsTab />}
       {tab === "aparencia" && <LookTab />}
@@ -1416,7 +1419,7 @@ function VoiceTab() {
       </Section>
       <Section
         title="Clipes"
-        hint="Na call, o app guarda os últimos ~40 segundos e o botão de tesoura (ou Alt+C) salva o lance no canal de clipes. Com alguém em live, sai o vídeo da live; sem live, sai o áudio da call, ou a sua tela se você ligar “Só gravar minha tela para clipes” no botão de compartilhar (ninguém vê). No app de Windows, Alt+Shift+C clipa mesmo com o jogo na frente. Em PC mais fraco, desligue."
+        hint="Na call, o app guarda os últimos ~40 segundos e o botão de tesoura (ou o atalho de clipar, Alt+C se você não trocou) salva o lance no canal de clipes. Com alguém em live, sai o vídeo da live; sem live, sai o áudio da call, ou a sua tela se você ligar “Só gravar minha tela para clipes” no botão de compartilhar (ninguém vê). No app de Windows, Alt+Shift+C clipa mesmo com o jogo na frente. Em PC mais fraco, desligue."
       >
         <label className="flex items-center justify-between gap-4 py-1">
           <span className="text-[14.5px] font-medium">Guardar os últimos segundos para clipar</span>

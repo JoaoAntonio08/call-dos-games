@@ -2,6 +2,7 @@
 
 import { FirstSteps } from "@/components/app/first-steps";
 import { PersistentPlayer } from "./music-player";
+import { ShortcutsHost } from "./shortcuts";
 import { MessageAlerts } from "./avisos";
 import { ContextMenuHost } from "./context-menu";
 import { useEffect } from "react";
@@ -190,6 +191,7 @@ export function Shell() {
         <GameReporter />
         <Modals />
         <WhatsNew />
+        <ShortcutsHost />
         <FirstSteps />
         {/* conquista liberada: carta com a raridade e o que veio junto */}
         <UnlockCelebration />
