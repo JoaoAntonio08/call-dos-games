@@ -33,6 +33,42 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "2.7.0",
+    date: "2026-11-29",
+    title: "Seus dados, seu jeito",
+    summary: "Dá para baixar seus dados e apagar a conta, o app lembra do microfone e do fone que você escolheu, e a lista de membros mostra quem está pelo site ou pelo celular.",
+    scene: "cuidado",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Site ou celular no status", text: "Quem está pelo celular aparece com um celular no lugar da bolinha, e quem está pelo site, com um globo." },
+          { title: "Baixar o app", text: "Em Configurações tem a aba Baixar o app, com o instalador do Windows, o APK do Android e o link do site. Dá para copiar o link e mandar no WhatsApp." },
+          { title: "App para Linux", text: "O app de PC agora também sai para Linux, em AppImage e .deb." },
+          { title: "Seus dados", text: "Em Configurações › Conta você baixa um arquivo com seu perfil, servidores, amizades e mensagens, ou apaga a conta. A página de privacidade explica o que fica guardado." },
+          { title: "Convites que ainda valem", text: "Na hora de convidar, aparecem os convites antigos que ainda funcionam, para copiar de novo ou cancelar." },
+          { title: "Figurinhas do GIPHY", text: "A aba de figurinhas mostra as figurinhas animadas em alta no GIPHY, e a busca procura lá também." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { title: "Molduras e aros novos", text: "As molduras da foto ficaram mais grossas e caprichadas, e os aros giram colados na foto." },
+          { title: "Fundo do nome do tamanho do nome", text: "O fundo do nome na lista de membros fica só em volta do nome, e o nome neon não vira mais um retângulo." },
+          { title: "Confirmações do próprio app", text: "Apagar, sair ou tirar alguém pergunta numa janela do app, em vez do aviso do navegador lá em cima." },
+          { title: "Novidades aqui dentro", text: "As versões anteriores abrem no próprio aviso de novidades, sem abrir o navegador." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Microfone e fone escolhidos", text: "O app não volta mais para o padrão do Windows. Se o fone sai e volta, a call volta para ele sozinha." },
+          { title: "Borracha igual para todo mundo", text: "Num quadro muito cheio, a borracha cortava diferente em cada pessoa. Agora o resultado é o mesmo em todo mundo." },
+        ],
+      },
+    ],
+  },
+  {
     version: "2.6.0",
     date: "2026-11-28",
     title: "Conquistas de respeito",
@@ -441,7 +477,7 @@ export const SITE_URL = "https://call.zapeu.net";
 const LATEST_DOWNLOAD = "https://github.com/JoaoAntonio08/call-dos-games/releases/latest/download/";
 
 export interface Download {
-  id: "windows" | "android";
+  id: "windows" | "android" | "linux" | "linux-deb";
   label: string;
   version: string;
   file: string;
@@ -452,4 +488,6 @@ export interface Download {
 export const DOWNLOADS: Download[] = [
   { id: "windows", label: "Windows", version: "2.0.1", file: "Call-dos-Games-Windows-2.0.1.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
   { id: "android", label: "Android", version: "1.2.0", file: "Call-dos-Games-Android-1.2.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
+  { id: "linux", label: "Linux (AppImage)", version: "2.0.1", file: "Call-dos-Games-Linux-2.0.1.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
+  { id: "linux-deb", label: "Linux (.deb)", version: "2.0.1", file: "Call-dos-Games-Linux-2.0.1.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
 ].map((d) => ({ ...d, url: LATEST_DOWNLOAD + d.file })) as Download[];
