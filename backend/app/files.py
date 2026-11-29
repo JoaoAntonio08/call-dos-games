@@ -110,6 +110,13 @@ async def file_access_allowed(row: Any, me: Auth | None) -> bool:
         "SELECT 1 FROM stickers WHERE file_id = $1 AND user_id = $2", file_id, me.id
     ):
         return True
+    # figurinha (e o som dela) de uma coleção publicada na loja: quem tem conta vê, para escolher antes de adicionar
+    if row["kind"] in ("sticker", "sticker_sound") and await pool().fetchval(
+        """SELECT 1 FROM store_pack_stickers p JOIN store_items i ON i.id = p.item_id
+           WHERE NOT i.hidden AND (p.file_id = $1 OR p.sound_file_id = $1)""",
+        file_id,
+    ):
+        return True
     if row["kind"] == "sound" and await pool().fetchval(
         """SELECT 1
            WHERE EXISTS (

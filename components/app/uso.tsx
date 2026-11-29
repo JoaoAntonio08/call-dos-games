@@ -1,5 +1,6 @@
 "use client";
 
+import { StoreReports } from "./loja";
 import { useCallback, useEffect, useState } from "react";
 import { MonitorUp } from "lucide-react";
 import { api, errorText } from "@/lib/api";
@@ -342,6 +343,7 @@ export function PlatformTab() {
       </p>
       <FormError>{error}</FormError>
       <Overview />
+      <StoreReports />
       <h3 className="mb-3 mt-8 font-display text-[20px]">Transmissão</h3>
       <div className="mb-4">
         <Periods days={days} setDays={setDays} />

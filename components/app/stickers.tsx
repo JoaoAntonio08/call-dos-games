@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bookmark, Loader2, Pencil, Plus, Search, Star, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
 import { useStore } from "@/lib/store";
-import { toast } from "@/lib/ui";
+import { openModal, toast } from "@/lib/ui";
 import type { Attachment, Gif, Sticker } from "@/lib/types";
 
 /* ------------------------------------------------------------------ */
@@ -210,7 +210,13 @@ function MyStickers({ onPick, onGif }: { onPick: (s: Sticker) => void; onGif?: (
           ))}
         </div>
         {list && list.length === 0 && (
-          <p className="mt-4 text-center text-[13px] text-oat/50">Sua coleção está vazia. Clique no + para subir figurinhas (GIFs animados funcionam), ou salve as que a turma mandar.</p>
+          <p className="mt-4 text-center text-[13px] text-oat/50">
+            Sua coleção está vazia. Clique no + para subir figurinhas (GIFs animados funcionam), salve as que a turma mandar ou pegue coleções prontas na{" "}
+            <button type="button" onClick={() => openModal({ kind: "settings", tab: "loja" })} className="font-semibold text-ember-2 hover:underline">
+              Loja
+            </button>
+            .
+          </p>
         )}
         {list && list.length > 0 && shown.length === 0 && <p className="mt-4 text-center text-[13px] text-oat/50">Nenhuma figurinha aqui.</p>}
         {onGif && view === "" && <GiphyStickers q={q} onPick={onGif} />}
