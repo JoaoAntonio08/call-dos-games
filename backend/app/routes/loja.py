@@ -1,8 +1,9 @@
 """Loja da comunidade: coleções de figurinhas e temas que as pessoas publicam para os outros usarem.
 
-- Coleção: uma pasta das suas figurinhas, publicada como está naquele momento (até 40).
+- Coleção: figurinhas suas (escolhidas uma a uma ou uma pasta inteira), publicadas como estão naquele momento (até 40).
   Quem adiciona ganha uma pasta com o nome da coleção na própria coleção.
-- Tema: o estilo e a cor do vidro da Aparência, com nome. Aplicar é só no navegador de quem aplica.
+- Tema: o mesmo objeto da Aparência (estilo, cor do vidro, densidade, destaque e fundos), com nome.
+  Aplicar é só no navegador de quem aplica.
 
 Moderação: qualquer pessoa denuncia; com 3 denúncias o item some da loja até um admin da plataforma
 olhar. O dono e os admins da plataforma podem tirar o item.
@@ -15,7 +16,7 @@ import re
 from typing import Any, Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..core import Auth, CurrentUser, err, file_url, new_id, parse_id, pool, sid
 from .extras2 import MAX_STICKERS, stickers_of
@@ -34,12 +35,31 @@ def clean_name(raw: str, size: int) -> str:
     return re.sub(r"\s+", " ", raw).strip()[:size]
 
 
-def theme_data(style: str, tint: str) -> dict:
+# o mesmo objeto da Aparência (lib/aparencia.ts): quem aplica um tema da loja recebe exatamente isto
+DENSITIES = ("compacto", "padrao", "espacoso")
+# fundos prontos do chat (os desenhos ficam no app; aqui só os nomes, nada de URL de fora)
+WALLS = ("", "pontos", "ondas", "grade", "aurora", "estrelas", "listras", "bolhas", "noite")
+
+
+def theme_data(style: str, tint: str, density: str = "padrao", accent: str = "", wall_server: str = "", wall_dm: str = "") -> dict:
     if style not in ("estilizado", "normal"):
         raise err(400, "Estilo inválido.")
-    if not HEX.match(tint):
+    if tint not in ("servidor", "perfil") and not HEX.match(tint):
         raise err(400, "Escolha uma cor para o tema.")
-    return {"style": style, "tint": tint.lower()}
+    if density not in DENSITIES:
+        raise err(400, "Densidade inválida.")
+    if accent and not HEX.match(accent):
+        raise err(400, "Cor de destaque inválida.")
+    if wall_server not in WALLS or wall_dm not in WALLS:
+        raise err(400, "Fundo inválido.")
+    return {
+        "style": style,
+        "tint": tint.lower(),
+        "density": density,
+        "accent": accent.lower(),
+        "wall_server": wall_server,
+        "wall_dm": wall_dm,
+    }
 
 
 def should_hide(reports: int) -> bool:
@@ -126,7 +146,9 @@ async def _room_to_publish(uid: int) -> None:
 
 
 class PackIn(BaseModel):
-    folder: str
+    # escolhe as figurinhas uma a uma (sticker_ids) ou pega uma pasta inteira (folder)
+    folder: str = ""
+    sticker_ids: list[str] = Field(default_factory=list, max_length=PACK_MAX)
     name: str
     description: str = ""
 
@@ -138,14 +160,27 @@ async def publish_pack(body: PackIn, me: Auth = CurrentUser) -> dict:
     name = clean_name(body.name, 32)
     if len(name) < 2:
         raise err(400, "Dê um nome para a coleção.")
-    stickers = await pool().fetch(
-        "SELECT file_id, name, sound_file_id FROM stickers WHERE user_id = $1 AND folder = $2 ORDER BY created_at LIMIT $3",
-        me.id,
-        body.folder,
-        PACK_MAX,
-    )
-    if not body.folder or not stickers:
-        raise err(400, "Escolha uma pasta com pelo menos uma figurinha.")
+    if body.sticker_ids:
+        ids = list(dict.fromkeys(parse_id(x) for x in body.sticker_ids))
+        rows = await pool().fetch(
+            "SELECT id, file_id, name, sound_file_id FROM stickers WHERE user_id = $1 AND id = ANY($2::bigint[])",
+            me.id,
+            ids,
+        )
+        # na ordem em que a pessoa escolheu; o que não é dela fica de fora
+        by_id = {r["id"]: r for r in rows}
+        stickers = [by_id[i] for i in ids if i in by_id]
+    elif body.folder:
+        stickers = await pool().fetch(
+            "SELECT file_id, name, sound_file_id FROM stickers WHERE user_id = $1 AND folder = $2 ORDER BY created_at LIMIT $3",
+            me.id,
+            body.folder,
+            PACK_MAX,
+        )
+    else:
+        stickers = []
+    if not stickers:
+        raise err(400, "Escolha pelo menos uma figurinha.")
     iid = new_id()
     async with pool().acquire() as con, con.transaction():
         await con.execute(
@@ -164,6 +199,10 @@ class ThemeIn(BaseModel):
     description: str = ""
     style: str
     tint: str
+    density: str = "padrao"
+    accent: str = ""
+    wall_server: str = ""
+    wall_dm: str = ""
 
 
 @router.post("/store/themes")
@@ -172,7 +211,7 @@ async def publish_theme(body: ThemeIn, me: Auth = CurrentUser) -> dict:
     name = clean_name(body.name, 32)
     if len(name) < 2:
         raise err(400, "Dê um nome para o tema.")
-    data = theme_data(body.style, body.tint)
+    data = theme_data(body.style, body.tint, body.density, body.accent, body.wall_server, body.wall_dm)
     iid = new_id()
     await pool().execute(
         "INSERT INTO store_items (id, user_id, kind, name, description, data) VALUES ($1,$2,'theme',$3,$4,$5::jsonb)",

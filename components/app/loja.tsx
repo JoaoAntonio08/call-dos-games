@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Flag, Loader2, Search, Trash2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
-import { useLook, type LookStyle } from "@/lib/aparencia";
+import { WALLS, cleanTheme, tintColor, useLook, wallCss, type Theme } from "@/lib/aparencia";
 import type { Sticker } from "@/lib/types";
 import { ask, toast } from "@/lib/ui";
 import { FormError } from "./bits";
@@ -14,7 +14,7 @@ type Item = {
   kind: "pack" | "theme";
   name: string;
   description: string;
-  data: { style?: LookStyle; tint?: string };
+  data: Partial<Theme>;
   installs: number;
   count: number;
   author: { id: string | null; username: string; display_name: string };
@@ -27,6 +27,7 @@ type Item = {
 };
 
 type Kind = "pack" | "theme";
+const PACK_MAX = 40;
 
 export function LojaTab() {
   const [kind, setKind] = useState<Kind>("pack");
@@ -107,8 +108,9 @@ function ItemCard({ it, reload }: { it: Item; reload: () => void }) {
     setBusy(true);
     try {
       if (it.kind === "theme") {
-        const r = await api<{ theme: { style: LookStyle; tint: `#${string}` } }>(`/store/${it.id}/install`, { method: "POST" });
-        look.set({ style: r.theme.style, tint: r.theme.tint });
+        const r = await api<{ theme: Partial<Theme> }>(`/store/${it.id}/install`, { method: "POST" });
+        // o tema é o objeto inteiro da Aparência (os antigos, só com estilo e cor, ganham o resto padrão)
+        look.set(cleanTheme(r.theme));
         toast(`Tema "${it.name}" aplicado. Dá para voltar em Aparência.`);
       } else {
         const r = await api<{ added: number; skipped: number; folder: string }>(`/store/${it.id}/install`, { method: "POST" });
@@ -168,10 +170,7 @@ function ItemCard({ it, reload }: { it: Item; reload: () => void }) {
           ))}
         </button>
       ) : (
-        <div className="flex h-[88px] items-end gap-2 rounded-[12px] p-3" style={{ background: `linear-gradient(135deg, ${it.data.tint}66, #18191c 70%)` }}>
-          <span className="size-8 rounded-full ring-2 ring-oat/70" style={{ background: it.data.tint }} />
-          <span className="rounded-full bg-cocoa-0/70 px-2 py-0.5 text-[12px] font-semibold">{it.data.style === "normal" ? "Sólido" : "Vidro"}</span>
-        </div>
+        <ThemePreview theme={cleanTheme(it.data)} />
       )}
       <div className="mt-2.5 flex items-start gap-2">
         <div className="min-w-0 flex-1">
@@ -201,8 +200,8 @@ function ItemCard({ it, reload }: { it: Item; reload: () => void }) {
 }
 
 function PublishPack({ done }: { done: () => void }) {
-  const [folders, setFolders] = useState<[string, number][] | null>(null);
-  const [folder, setFolder] = useState("");
+  const [mine, setMine] = useState<Sticker[] | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -210,16 +209,25 @@ function PublishPack({ done }: { done: () => void }) {
 
   useEffect(() => {
     api<Sticker[]>("/me/stickers")
-      .then((list) => {
-        const count = new Map<string, number>();
-        for (const s of list) if (s.folder) count.set(s.folder, (count.get(s.folder) ?? 0) + 1);
-        setFolders([...count.entries()].sort((a, b) => a[0].localeCompare(b[0])));
-      })
+      .then(setMine)
       .catch((e) => setError(errorText(e)));
   }, []);
 
-  if (folders && folders.length === 0)
-    return <p className="mb-4 rounded-[14px] bg-cocoa-3 p-4 text-[14px] text-oat/65">Para publicar, junte as figurinhas numa pasta primeiro: no seletor de figurinhas, clique no lápis (ou com o botão direito) numa figurinha e escolha a pasta.</p>;
+  const folders = [...new Set((mine ?? []).map((s) => s.folder ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= PACK_MAX ? p : [...p, id]));
+
+  if (mine === null)
+    return (
+      <p className="mb-4 flex items-center gap-2 rounded-[14px] bg-cocoa-3 p-4 text-[14px] text-oat/65">
+        {error || (
+          <>
+            <Loader2 className="size-4 animate-spin" /> Abrindo suas figurinhas…
+          </>
+        )}
+      </p>
+    );
+  if (mine.length === 0)
+    return <p className="mb-4 rounded-[14px] bg-cocoa-3 p-4 text-[14px] text-oat/65">Você ainda não tem figurinhas. Adicione algumas pelo seletor de figurinhas do chat e volte aqui para publicar.</p>;
 
   return (
     <form
@@ -229,7 +237,7 @@ function PublishPack({ done }: { done: () => void }) {
         setBusy(true);
         setError("");
         try {
-          await api("/store/packs", { json: { folder, name: name.trim() || folder, description } });
+          await api("/store/packs", { json: { sticker_ids: picked, name: name.trim(), description } });
           toast("Coleção publicada.");
           done();
         } catch (x) {
@@ -239,33 +247,97 @@ function PublishPack({ done }: { done: () => void }) {
         }
       }}
     >
-      <p className="text-[13.5px] text-oat/60">A coleção sai com as figurinhas da pasta como estão agora (até 40). Todo mundo com conta vai poder ver e adicionar.</p>
-      <select value={folder} onChange={(e) => (setFolder(e.target.value), !name && setName(e.target.value))} className="field h-10" aria-label="Pasta">
-        <option value="">Escolha uma pasta</option>
-        {folders?.map(([f, n]) => (
-          <option key={f} value={f}>
-            {f} ({n})
-          </option>
-        ))}
-      </select>
+      <p className="text-[13.5px] text-oat/60">
+        Escolha as figurinhas (até {PACK_MAX}). A coleção sai como elas estão agora, e todo mundo com conta vai poder ver e adicionar.
+      </p>
+      {folders.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[12.5px]">
+          <span className="text-oat/50">Pegar uma pasta inteira:</span>
+          {folders.map((f) => (
+            <button
+              key={f}
+              type="button"
+              className="rounded-full bg-cocoa-4 px-2.5 py-1 hover:bg-cocoa-5"
+              onClick={() => {
+                setPicked(mine.filter((s) => s.folder === f).slice(0, PACK_MAX).map((s) => s.id));
+                if (!name) setName(f);
+              }}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="grid max-h-[260px] grid-cols-[repeat(auto-fill,minmax(64px,1fr))] gap-1.5 overflow-y-auto rounded-[10px] bg-cocoa-2 p-1.5">
+        {mine.map((s) => {
+          const on = picked.includes(s.id);
+          return (
+            <button
+              key={s.id}
+              type="button"
+              aria-pressed={on}
+              title={s.name}
+              onClick={() => toggle(s.id)}
+              className={`relative grid aspect-square place-items-center rounded-[8px] p-1 ${on ? "bg-ember/25 ring-2 ring-ember" : "hover:bg-cocoa-4"}`}
+            >
+              {/* figurinha já vem do nosso servidor de arquivos */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={s.url} alt={s.name} className="max-h-full max-w-full object-contain" loading="lazy" />
+              {on && <span className="absolute right-0.5 top-0.5 rounded-full bg-ember px-1 text-[10.5px] font-bold text-white">{picked.indexOf(s.id) + 1}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-[12.5px] text-oat/50">
+        {picked.length} de {PACK_MAX} escolhidas
+        {picked.length > 0 && (
+          <button type="button" className="ml-2 underline" onClick={() => setPicked([])}>
+            limpar
+          </button>
+        )}
+      </p>
       <input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder="Nome da coleção" className="field h-10" aria-label="Nome da coleção" />
       <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={140} placeholder="Uma frase sobre ela (opcional)" className="field h-10" aria-label="Descrição" />
       <FormError>{error}</FormError>
-      <button type="submit" disabled={busy || !folder} className="btn-ember h-10 px-4 text-[14px]">
+      <button type="submit" disabled={busy || !picked.length || name.trim().length < 2} className="btn-ember h-10 px-4 text-[14px]">
         {busy ? "Publicando…" : "Publicar"}
       </button>
     </form>
   );
 }
 
+/** A cor que representa o tema na vitrine (o vidro, se for cor fixa; senão o destaque). */
+function themeColor(t: Theme): string {
+  return t.tint.startsWith("#") ? t.tint : t.accent || tintColor(t.tint);
+}
+
+const DENSITY_NAME = { compacto: "Compacto", padrao: "Padrão", espacoso: "Espaçoso" } as const;
+
+function ThemePreview({ theme }: { theme: Theme }) {
+  const c = themeColor(theme);
+  const wall = wallCss(theme.wall_server);
+  return (
+    <div
+      className="flex h-[88px] items-end gap-2 rounded-[12px] p-3"
+      style={{ background: `${wall ? `${wall}, ` : ""}linear-gradient(135deg, ${c}66, #18191c 70%)`, ["--wall-tint" as string]: c }}
+    >
+      <span className="size-8 rounded-full ring-2 ring-oat/70" style={{ background: c }} />
+      {theme.accent && <span className="size-4 rounded-full ring-2 ring-oat/50" style={{ background: theme.accent }} title="Destaque" />}
+      <span className="rounded-full bg-cocoa-0/70 px-2 py-0.5 text-[12px] font-semibold">{theme.style === "normal" ? "Sólido" : "Vidro"}</span>
+      {theme.density !== "padrao" && <span className="rounded-full bg-cocoa-0/70 px-2 py-0.5 text-[12px]">{DENSITY_NAME[theme.density]}</span>}
+    </div>
+  );
+}
+
+/** Publica o visual que a pessoa montou em Aparência, do jeito que está. */
 function PublishTheme({ done }: { done: () => void }) {
   const look = useLook();
-  const [style, setStyle] = useState<LookStyle>(look.style);
-  const [tint, setTint] = useState<string>(look.tint.startsWith("#") ? look.tint : "#5865f2");
+  const theme = cleanTheme(look);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const walls = [theme.wall_server && `servidores: ${WALLS[theme.wall_server].name}`, theme.wall_dm && `conversas: ${WALLS[theme.wall_dm].name}`].filter(Boolean);
   return (
     <form
       className="mb-5 space-y-2.5 rounded-[14px] bg-cocoa-3 p-4"
@@ -274,7 +346,7 @@ function PublishTheme({ done }: { done: () => void }) {
         setBusy(true);
         setError("");
         try {
-          await api("/store/themes", { json: { name, description, style, tint } });
+          await api("/store/themes", { json: { name, description, ...theme } });
           toast("Tema publicado.");
           done();
         } catch (x) {
@@ -284,17 +356,14 @@ function PublishTheme({ done }: { done: () => void }) {
         }
       }}
     >
-      <p className="text-[13.5px] text-oat/60">Um tema é o estilo e a cor da Aparência. Começa com o que você usa agora.</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-[14px]">
-          Cor
-          <input type="color" value={tint} onChange={(e) => setTint(e.target.value)} className="h-9 w-12 cursor-pointer rounded-[8px] bg-transparent" aria-label="Cor do tema" />
-        </label>
-        <select value={style} onChange={(e) => setStyle(e.target.value as LookStyle)} className="h-9 rounded-[10px] bg-cocoa-0 px-2 text-[14px] text-oat outline-none" aria-label="Estilo">
-          <option value="estilizado">Vidro</option>
-          <option value="normal">Sólido</option>
-        </select>
-      </div>
+      <p className="text-[13.5px] text-oat/60">
+        O tema é o seu visual de agora em Aparência: estilo, cor do vidro, densidade, destaque e fundos do chat. Para mudar alguma coisa, ajuste em Aparência e volte aqui.
+      </p>
+      <ThemePreview theme={theme} />
+      <p className="text-[12.5px] text-oat/50">
+        Fundo do chat: {walls.length ? walls.join(" · ") : "nenhum"}
+        {theme.tint === "servidor" ? " · o vidro segue a cor de cada servidor" : theme.tint === "perfil" ? " · o vidro segue a cor do perfil de quem usar" : ""}
+      </p>
       <input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder="Nome do tema" className="field h-10" aria-label="Nome do tema" />
       <input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={140} placeholder="Uma frase sobre ele (opcional)" className="field h-10" aria-label="Descrição" />
       <FormError>{error}</FormError>
@@ -326,7 +395,7 @@ export function StoreReports() {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img key={p.url} src={p.url} alt={p.name} className="size-9 object-contain" />
               ))}
-              {it.kind === "theme" && <span className="size-9 rounded-full" style={{ background: it.data.tint }} />}
+              {it.kind === "theme" && <span className="size-9 rounded-full" style={{ background: themeColor(cleanTheme(it.data)) }} />}
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate font-semibold">

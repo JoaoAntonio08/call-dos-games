@@ -41,7 +41,11 @@ _last_act: dict[int, float] = {}
 COMMONS = os.environ.get("COMMONS_BASE", "https://commons.wikimedia.org").rstrip("/")
 # o Commons entrega as miniaturas por thumb.wikimedia.org (antes, upload.wikimedia.org)
 UPLOADS = ("https://upload.wikimedia.org/", "https://thumb.wikimedia.org/")
-USER_AGENT = "CallDosGames/2.5 (jogo entre amigos)"
+# a Wikimedia recusa (403) quem não diz quem é: a política pede nome, versão e um contato (site ou repositório)
+USER_AGENT = os.environ.get(
+    "COMMONS_USER_AGENT",
+    "CallDosGames/2.8 (https://call.zapeu.net; https://github.com/JoaoAntonio08/call-dos-games) httpx",
+)
 PHOTO_MAX = 4 * 1024 * 1024
 # memória: cada partida de fotos guarda até 10 fotos de 4 MB; e no máximo 2 preparações ao mesmo tempo
 MAX_PHOTO_GAMES = 4
@@ -910,9 +914,13 @@ class Mundo(Game):
         def fail(reason: str) -> None:
             why[reason] = why.get(reason, 0) + 1
 
+        refused = 0
         async with httpx.AsyncClient(timeout=8, headers={"User-Agent": USER_AGENT}, follow_redirects=False) as c:
             for _ in range(self.rounds * 6):
                 if len(self.photos) >= self.rounds:
+                    break
+                # recusa seguida (403/429) é bloqueio, não azar: insistir 30 vezes só piora
+                if refused >= 3:
                     break
                 lat, lon = random.choice(SEEDS)
                 try:
@@ -926,7 +934,13 @@ class Mundo(Game):
                     )
                     if r.status_code != 200:
                         fail(f"busca HTTP {r.status_code}")
+                        if r.status_code in (403, 429):
+                            refused += 1
+                            if refused == 1:
+                                # o corpo da recusa diz o motivo (user-agent, IP bloqueado, limite)
+                                fail("resposta: " + " ".join(r.text.split())[:160])
                         continue
+                    refused = 0
                     photo = pick_photo(r.json(), self.with_year, used)
                     if not photo:
                         fail("nenhuma foto boa na busca")

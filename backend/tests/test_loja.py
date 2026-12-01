@@ -13,11 +13,18 @@ def me(uid=7):
 
 
 def test_theme_needs_known_style_and_hex_color():
-    assert loja.theme_data("normal", "#5865F2") == {"style": "normal", "tint": "#5865f2"}
+    assert loja.theme_data("normal", "#5865F2") == {
+        "style": "normal", "tint": "#5865f2", "density": "padrao", "accent": "", "wall_server": "", "wall_dm": ""
+    }
+    assert loja.theme_data("estilizado", "servidor", "compacto", "#FF0000", "aurora", "pontos")["accent"] == "#ff0000"
     with pytest.raises(HTTPException):
         loja.theme_data("neon", "#5865f2")
     with pytest.raises(HTTPException):
-        loja.theme_data("normal", "servidor")
+        loja.theme_data("normal", "azul")
+    with pytest.raises(HTTPException):
+        loja.theme_data("normal", "#5865f2", "apertado")
+    with pytest.raises(HTTPException):
+        loja.theme_data("normal", "#5865f2", "padrao", "", "https://x/y.png")
     with pytest.raises(HTTPException):
         loja.theme_data("normal", "#5865f2; background:url(x)")
 
@@ -111,3 +118,70 @@ async def test_hidden_pack_cannot_be_installed_by_others(patch_db):
     with pytest.raises(HTTPException) as e:
         await loja.install_item("10", me(7))
     assert e.value.status_code == 404
+
+
+class PublishDb:
+    """Figurinhas 1 e 2 são da pessoa; a 3 é de outra (não vem no SELECT)."""
+
+    def __init__(self):
+        self.inserted: list = []
+        self.asked: list = []
+
+    async def fetch(self, query, *args):
+        if "id = ANY" in query:
+            self.asked = list(args[1])
+            return [{"id": i, "file_id": 500 + i, "name": f"f{i}", "sound_file_id": None} for i in args[1] if i in (1, 2)]
+        return []
+
+    def acquire(self):
+        db = self
+
+        class Con:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            def transaction(self):
+                return self
+
+            async def execute(self, *a):
+                return None
+
+            async def executemany(self, q, rows):
+                db.inserted.extend(rows)
+
+        return Con()
+
+
+@pytest.mark.asyncio
+async def test_publish_by_picking_stickers_keeps_order_and_skips_others(monkeypatch):
+    db = PublishDb()
+    monkeypatch.setattr(loja, "pool", lambda: db)
+
+    async def room(uid):
+        return None
+
+    async def item(iid, me_):
+        return {"id": iid}
+
+    monkeypatch.setattr(loja, "_room_to_publish", room)
+    monkeypatch.setattr(loja, "store_item", item)
+    monkeypatch.setattr(loja, "new_id", lambda: 77)
+    await loja.publish_pack(loja.PackIn(name="Minhas", sticker_ids=["2", "3", "1", "2"]), me())
+    assert db.asked == [2, 3, 1]
+    assert [r[1] for r in db.inserted] == [502, 501]
+
+
+@pytest.mark.asyncio
+async def test_publish_without_stickers_is_refused(monkeypatch):
+    db = PublishDb()
+    monkeypatch.setattr(loja, "pool", lambda: db)
+
+    async def room(uid):
+        return None
+
+    monkeypatch.setattr(loja, "_room_to_publish", room)
+    with pytest.raises(HTTPException):
+        await loja.publish_pack(loja.PackIn(name="Nada"), me())

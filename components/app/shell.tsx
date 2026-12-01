@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { useRoute, useUI } from "@/lib/ui";
 import { accentVars } from "@/lib/theme";
-import { tintColor, useLook } from "@/lib/aparencia";
+import { lighter, tintColor, useLook } from "@/lib/aparencia";
 import { ServerRail } from "./rail";
 import { HomeSidebar, ServerSidebar } from "./sidebars";
 import { UserBar, VoiceBar } from "./user-bar";
@@ -23,7 +23,7 @@ import { MemberList } from "./members";
 import { ProfilePopover } from "./profile";
 import { UserMenu } from "./user-menu";
 import { UpdateBanner } from "./update-banner";
-import { GameInviteAlert, HypeAlert } from "./hype";
+import { GameInviteAlert, HypeAlert, StreamInviteAlert } from "./hype";
 import { NoiteAlert, NoitesView } from "./noites";
 import { RetroView } from "./retro";
 import { GameReporter } from "./jogo-app";
@@ -103,12 +103,26 @@ export function Shell() {
   // aparência: estilizado (vidro tingido) ou normal; a cor do vidro é a escolhida, a do perfil ou a do servidor
   const lookStyle = useLook((s) => s.style);
   const lookTint = useLook((s) => s.tint);
+  const density = useLook((s) => s.density);
+  const accent = useLook((s) => s.accent);
   const myAccent = useStore((s) => s.me?.accent);
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.look = lookStyle === "estilizado" ? "glass" : "plain";
     root.style.setProperty("--glass-tint", tintColor(lookTint, tint, myAccent));
   }, [lookStyle, lookTint, tint, myAccent]);
+  // densidade e cor de destaque do tema (Aparência); sem destaque, volta a cor padrão do app
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.density = density;
+    if (accent) {
+      root.style.setProperty("--color-ember", accent);
+      root.style.setProperty("--color-ember-2", lighter(accent));
+    } else {
+      root.style.removeProperty("--color-ember");
+      root.style.removeProperty("--color-ember-2");
+    }
+  }, [density, accent]);
 
   // título da aba
   useEffect(() => {
@@ -180,6 +194,7 @@ export function Shell() {
         <UserMenu />
         <HypeAlert />
         <GameInviteAlert />
+        <StreamInviteAlert />
         <NoiteAlert />
       </ScreenGuard>
       <ScreenGuard compact>

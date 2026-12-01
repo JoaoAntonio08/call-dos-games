@@ -41,11 +41,10 @@ export function MemberList({ server }: { server: Server }) {
                 >
                   <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={34} status={st} client={clients[u.id]} deco={u.flair?.deco} />
                   <span className="relative min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5">
-                      <span className={`min-w-0 ${nameplateClass(u)}`}>
-                        <span className={`block truncate text-[14.5px] font-medium ${nameStyle(u, 60).className}`} style={nameStyle(u, 60).style}>
-                          {m.nickname || u.display_name}
-                        </span>
+                    {/* com fundo de nome, o fundo ocupa a linha toda (nome e ícones juntos) */}
+                    <span className={`flex items-center gap-1.5 ${nameplateClass(u) ? `${nameplateClass(u)} np-full` : ""}`}>
+                      <span className={`block min-w-0 truncate text-[14.5px] font-medium ${nameStyle(u, 60).className}`} style={nameStyle(u, 60).style}>
+                        {m.nickname || u.display_name}
                       </span>
                       {m.role === "owner" && <Crown className="size-3.5 shrink-0 text-honey" aria-label="Dono" />}
                       {m.role === "admin" && <Shield className="size-3.5 shrink-0 text-oat/50" aria-label="Admin" />}

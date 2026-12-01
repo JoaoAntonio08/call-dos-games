@@ -83,3 +83,57 @@ def test_only_the_invited_answers_and_only_once(clean):
     assert users == [1] and event == "jogo_resposta" and data["yes"] is True and data["game"] == "Minecraft"
     with pytest.raises(Exception):
         call(voz.game_invite_reply(inv, voz.GameInviteReply(yes=False), Auth(2, "s")))
+
+
+# ------------------------------------------------------------------ convite para transmitir
+
+
+class StatusDb:
+    def __init__(self, status="online"):
+        self.status = status
+
+    async def fetchval(self, q, *a):
+        return self.status
+
+    async def fetch(self, q, *a):
+        return []
+
+
+@pytest.fixture
+def tela(clean, monkeypatch):
+    async def can_access_channel(uid, cid):
+        return {"id": 900, "type": "voice", "name": "Geral", "server_id": 50} if cid == 900 else None
+
+    monkeypatch.setattr(voz, "can_access_channel", can_access_channel)
+    monkeypatch.setattr(voz.hub, "sockets", {2: {object()}})
+    db = StatusDb()
+    monkeypatch.setattr(voz, "pool", lambda: db)
+    return clean, db
+
+
+def test_stream_invite_takes_both_to_my_call_and_answer_brings_the_channel(tela):
+    sent, _ = tela
+    out = call(voz.stream_invite("2", Auth(1, "s")))
+    assert out["channel_name"] == "Geral"
+    users, event, data = sent[-1]
+    assert users == [2] and event == "tela_convite" and data["channel_id"] == "900"
+    call(voz.game_invite_reply(data["id"], voz.GameInviteReply(yes=True), Auth(2, "s")))
+    users, event, data = sent[-1]
+    assert users == [1] and event == "tela_resposta" and data["yes"] and data["channel_id"] == "900"
+
+
+def test_stream_invite_respects_do_not_disturb_offline_and_no_common_call(tela, monkeypatch):
+    _, db = tela
+    db.status = "dnd"
+    with pytest.raises(Exception) as e:
+        call(voz.stream_invite("2", Auth(1, "s")))
+    assert getattr(e.value, "status_code", 0) == 409
+    db.status = "invisible"
+    with pytest.raises(Exception) as e:
+        call(voz.stream_invite("2", Auth(1, "s")))
+    assert getattr(e.value, "status_code", 0) == 409, "invisível conta como fora: não revela que está on"
+    db.status = "online"
+    monkeypatch.setattr(voz.hub, "user_voice", {})
+    with pytest.raises(Exception) as e:
+        call(voz.stream_invite("2", Auth(1, "s")))
+    assert getattr(e.value, "status_code", 0) == 400, "sem call aberta e sem canal de voz em comum"

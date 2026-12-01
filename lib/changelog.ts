@@ -33,6 +33,41 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "2.8.5",
+    date: "2026-12-01",
+    title: "Mostra a tela?",
+    summary: "Dá para pedir para alguém transmitir a tela, a Aparência virou o tema inteiro (densidade, destaque e fundo do chat), e o Onde foi isso? voltou a ter fotos.",
+    scene: "servidor",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Pedir pra transmitir", text: "No perfil ou no clique direito em alguém: a pessoa recebe o pedido e, se topar, vocês dois vão para a mesma call e a janela de compartilhar tela já abre para ela." },
+          { title: "Densidade", text: "Em Aparência: compacto, padrão ou espaçoso, para mensagens, canais e membros." },
+          { title: "Cor de destaque", text: "A cor dos botões e links, do seu jeito. Padrão volta a de sempre." },
+          { title: "Fundo do chat", text: "Um fundo para os servidores e outro para as conversas privadas, na cor do vidro." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { title: "Tema é a Aparência", text: "O tema da Loja agora é o visual inteiro que você monta em Aparência. Publicar é um clique, e aplicar traz tudo junto." },
+          { title: "Publicar coleção", text: "Escolha as figurinhas uma a uma na própria Loja, ou pegue uma pasta inteira. Não precisa mais organizar antes." },
+          { title: "Fundo do nome", text: "Na lista de membros, o fundo vai até o fim da linha e só esfuma do lado do avatar." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Onde foi isso?", text: "As fotos voltaram: o banco de imagens recusava o servidor porque ele não se apresentava direito. Sem fotos, o jogo agora avisa em vez de mostrar Foto 0 de 5." },
+          { title: "Mapa por cima de tudo", text: "O mapa do jogo não passa mais por cima da janela de compartilhar tela e de outras janelas." },
+          { title: "Login do Google no Linux", text: "Fechar a janela do Google sem terminar não trava mais o login com e-mail e senha." },
+          { title: "Call no Linux", text: "O app de Linux leva junto o que faltava para a call conectar. Em sistemas onde ainda não dá, ele avisa e abre a call no navegador." },
+        ],
+      },
+    ],
+  },
+  {
     version: "2.8.0",
     date: "2026-11-29",
     title: "Loja da turma",
@@ -520,6 +555,6 @@ export interface Download {
 export const DOWNLOADS: Download[] = [
   { id: "windows", label: "Windows", version: "2.0.1", file: "Call-dos-Games-Windows-2.0.1.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
   { id: "android", label: "Android", version: "1.2.0", file: "Call-dos-Games-Android-1.2.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
-  { id: "linux", label: "Linux (AppImage)", version: "2.0.1", file: "Call-dos-Games-Linux-2.0.1.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
-  { id: "linux-deb", label: "Linux (.deb)", version: "2.0.1", file: "Call-dos-Games-Linux-2.0.1.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
+  { id: "linux", label: "Linux (AppImage)", version: "2.0.2", file: "Call-dos-Games-Linux-2.0.2.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
+  { id: "linux-deb", label: "Linux (.deb)", version: "2.0.2", file: "Call-dos-Games-Linux-2.0.2.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
 ].map((d) => ({ ...d, url: LATEST_DOWNLOAD + d.file })) as Download[];

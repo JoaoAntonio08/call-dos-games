@@ -8,7 +8,7 @@ import { OWN_AUDIO_OFF, RESOLUTIONS, useCall, type Call, type PeerMeta, type Res
 import { useYouTubeSync } from "./use-youtube-sync";
 import { useClipper } from "./clipper";
 import { useLaughDetector } from "./laugh";
-import { toast } from "./ui";
+import { ask, toast } from "./ui";
 import { applyBoardMsg, leadsBoard, type BoardMsg, type Stroke } from "./board";
 import type { Attachment, NowPlaying, QueueItem, Sound } from "./types";
 import { TrackAudio } from "@/components/room/media";
@@ -312,6 +312,20 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const join = useCallback(
     async (cid: string) => {
       if (channelId === cid || joining) return;
+      // o WebKit de algumas distribuições Linux vem sem WebRTC: a call não conectaria; oferece o navegador
+      if (typeof RTCPeerConnection === "undefined") {
+        const go = await ask({
+          title: "Call não funciona neste app",
+          text: "O motor de páginas deste computador veio sem suporte a chamadas de voz e vídeo. O chat continua funcionando aqui; para a call, abra o Call dos Games no navegador.",
+          ok: "Abrir no navegador",
+        });
+        if (go) {
+          const u = new URL(location.href);
+          u.searchParams.set("navegador", "1");
+          window.open(u.toString(), "_blank", "noopener");
+        }
+        return;
+      }
       if (channelId) {
         await call.leave();
         setStrokes([]);

@@ -366,5 +366,79 @@ async def game_invite_reply(invite_id: str, body: GameInviteReply, me: Auth = Cu
     _invites.pop(invite_id, None)
     user = await fetch_user(me.id)
     assert user
+    if inv.get("kind") == "tela":
+        # topou transmitir: quem pediu recebe o canal para entrar junto
+        out: dict[str, Any] = {"by": user_out(user), "yes": body.yes}
+        if body.yes:
+            out.update({k: inv[k] for k in ("channel_id", "channel_name", "server_id")})
+        await hub.send([inv["from"]], "tela_resposta", out)
+        return {"ok": True}
     await hub.send([inv["from"]], "jogo_resposta", {"by": user_out(user), "game": inv["game"], "yes": body.yes})
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ convite para transmitir a tela
+# "Mostra a tela?": pede para a pessoa transmitir, para assistir. Se ela topa, os dois vão para a mesma call
+# (a que um de vocês já está, se o outro puder entrar; senão o primeiro canal de voz de um servidor em comum)
+# e ela já cai na janela de compartilhar tela. Mesmos limites do convite de jogo.
+
+
+async def stream_channel(me_id: int, target: int) -> dict | None:
+    for cid in (hub.user_voice.get(target), hub.user_voice.get(me_id)):
+        if not cid:
+            continue
+        a = await can_access_channel(me_id, cid)
+        b = await can_access_channel(target, cid)
+        if a and b and a["type"] == "voice" and a.get("server_id") is not None:
+            return a
+    rows = await pool().fetch(
+        """
+        SELECT c.id FROM channels c
+        JOIN members a ON a.server_id = c.server_id AND a.user_id = $1
+        JOIN members b ON b.server_id = c.server_id AND b.user_id = $2
+        WHERE c.type = 'voice'
+        ORDER BY c.server_id, c.position, c.id
+        LIMIT 30
+        """,
+        me_id,
+        target,
+    )
+    for r in rows:
+        a = await can_access_channel(me_id, r["id"])
+        if a and await can_access_channel(target, r["id"]):
+            return a
+    return None
+
+
+@router.post("/users/{user_id}/stream-invite")
+async def stream_invite(user_id: str, me: Auth = CurrentUser) -> dict:
+    target = parse_id(user_id)
+    if target == me.id:
+        raise err(400, "Não dá para se convidar.")
+    if me.id not in await hub.audience_of(target):
+        raise err(404, "Pessoa não encontrada.")
+    status = await pool().fetchval("SELECT status FROM users WHERE id = $1", target)
+    if not hub.sockets.get(target) or status == "invisible":
+        raise err(409, "Essa pessoa não está online agora.")
+    if status == "dnd":
+        raise err(409, "Essa pessoa está em não perturbe.")
+    now = time.monotonic()
+    wait = invite_wait(me.id, target, now)
+    if wait:
+        raise err(429, f"Calma: dá para chamar de novo em {wait} s.")
+    ch = await stream_channel(me.id, target)
+    if not ch:
+        raise err(400, "Vocês não têm um canal de voz em comum.")
+    _note_invite(me.id, target, now)
+    user = await fetch_user(me.id)
+    assert user
+    data: dict[str, Any] = {
+        "id": sid(me.id) + "-t" + str(int(now * 1000)),
+        "by": user_out(user),
+        "channel_id": sid(ch["id"]),
+        "channel_name": ch["name"],
+        "server_id": sid(ch["server_id"]),
+    }
+    _invites[data["id"]] = {"from": me.id, "to": target, "game": "", "at": now, "kind": "tela", **{k: data[k] for k in ("channel_id", "channel_name", "server_id")}}
+    await hub.send([target], "tela_convite", data)
+    return {"ok": True, "channel_name": ch["name"]}

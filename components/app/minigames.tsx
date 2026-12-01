@@ -744,11 +744,15 @@ function MundoView({ channelId, g, me, name }: { channelId: string; g: GameView;
           // eslint-disable-next-line @next/next/no-img-element
           <img src={photo} alt="Foto da rodada" className="absolute inset-0 size-full object-contain" />
         ) : (
-          <p className="grid h-full place-items-center text-oat/50">Carregando foto…</p>
+          <p className="grid h-full place-items-center px-6 text-center text-oat/50">
+            {g.phase === "end" && !round ? "Sem fotos desta vez." : g.phase === "loading" ? "Separando as fotos…" : "Carregando foto…"}
+          </p>
         )}
-        <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[12px]">
-          Foto {round} de {String(g.rounds)}
-        </span>
+        {round > 0 && (
+          <span className="absolute left-2 top-2 rounded-full bg-black/60 px-2 py-0.5 text-[12px]">
+            Foto {round} de {String(g.rounds)}
+          </span>
+        )}
       </div>
       <div className="flex min-h-[260px] flex-col gap-2">
         <WorldMap className="min-h-[220px] flex-1" pin={shown} onPick={g.phase === "play" ? (lat, lon) => setPicked({ round, at: [lat, lon] }) : undefined} answer={answer} others={others} />
@@ -807,7 +811,7 @@ function MundoView({ channelId, g, me, name }: { channelId: string; g: GameView;
             )}
           </div>
         )}
-        {g.phase === "end" && <p className="font-display text-[22px] font-bold">Fim de jogo! 🏁</p>}
+        {g.phase === "end" && round > 0 && <p className="font-display text-[22px] font-bold">Fim de jogo! 🏁</p>}
       </div>
     </div>
   );
@@ -890,5 +894,6 @@ function WorldMap({
     }
   }, [ready, pin, answer, others]);
 
-  return <div ref={box} className={`overflow-hidden rounded-[14px] bg-cocoa-3 ${className ?? ""}`} style={{ cursor: onPick ? "crosshair" : undefined }} />;
+  // isolate: as camadas do Leaflet (z-index 400 a 1000) ficam presas aqui dentro e não passam por cima das janelas do app
+  return <div ref={box} className={`relative isolate z-0 overflow-hidden rounded-[14px] bg-cocoa-3 ${className ?? ""}`} style={{ cursor: onPick ? "crosshair" : undefined }} />;
 }

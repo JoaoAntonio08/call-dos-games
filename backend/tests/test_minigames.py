@@ -477,3 +477,25 @@ async def test_style_game_does_not_repeat_the_last_games(call, monkeypatch):
         await g.prepare()
         seen.append({mg.song_id(t, a) for _, t, a in g.songs})
     assert seen[0].isdisjoint(seen[1]) and seen[1].isdisjoint(seen[2]) and seen[0].isdisjoint(seen[2])
+
+
+@pytest.mark.asyncio
+async def test_mundo_stops_on_refusal_and_says_who_it_is(call, monkeypatch, caplog):
+    """403 seguido é bloqueio: para em 3 tentativas, guarda o motivo e se identifica com um contato."""
+    import httpx
+
+    seen_agents: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen_agents.append(req.headers.get("user-agent", ""))
+        return httpx.Response(403, text="Please set a user-agent and respect our robot policy")
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(mg.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    g = mg.Mundo(9, 1, [1, 2], None)
+    g.setup({"rounds": 5})
+    with caplog.at_level("WARNING", logger="minigames"), pytest.raises(RuntimeError):
+        await g.prepare()
+    assert len(seen_agents) == 3
+    assert "https://" in seen_agents[0]
+    assert "robot policy" in caplog.text

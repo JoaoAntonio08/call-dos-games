@@ -45,7 +45,7 @@ import { DevicesPanel, SharePanel } from "@/components/room/panels";
 import { Avatar } from "./bits";
 import { QueuePanel } from "./queue-panel";
 import { CallChat } from "./chat";
-import { HypeButton } from "./hype";
+import { HypeButton, takeShareAsk } from "./hype";
 import { GamePicker, GameStage, GAME_TITLES, useMinigame } from "./minigames";
 import { RecadoRecorder, RecadosInbox } from "./recados";
 
@@ -232,6 +232,22 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
   });
 
   useEffect(() => setShare(loadJSON("share", DEFAULT_SHARE)), []);
+
+  // topou o pedido para transmitir: quando a call conecta, a janela de compartilhar tela já abre
+  const [asked, setAsked] = useState(0);
+  useEffect(() => {
+    const on = () => setAsked((n) => n + 1);
+    window.addEventListener("cdg:pedir-tela", on);
+    return () => window.removeEventListener("cdg:pedir-tela", on);
+  }, []);
+  useEffect(() => {
+    if (call.status !== "connected" || call.sharing || v.noShare) return;
+    const cid = v.channelId;
+    const t = window.setTimeout(() => {
+      if (takeShareAsk(cid)) setDock("share");
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [call.status, call.sharing, v.noShare, v.channelId, asked]);
 
   // atalho de clipar (Alt+C, ou o que a pessoa escolheu)
   const clipSave = v.clip.available && !v.clip.busy ? v.clip.save : null;
