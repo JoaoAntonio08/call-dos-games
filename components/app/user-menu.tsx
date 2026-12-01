@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowRightLeft, Gamepad2, Tag, HeadphoneOff, MessageCircle, MicOff, PhoneOff, UserRound, Volume2, VolumeX } from "lucide-react";
+import { ArrowRightLeft, Gamepad2, MonitorUp, Tag, HeadphoneOff, MessageCircle, MicOff, PhoneOff, UserRound, Volume2, VolumeX } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore, useUser } from "@/lib/store";
 import { closeUserMenu, toast, useUI } from "@/lib/ui";
@@ -9,7 +9,7 @@ import { useVoice } from "@/lib/voice";
 import type { Server } from "@/lib/types";
 import { Avatar } from "./bits";
 import { useOpenDm } from "./friends";
-import { inviteToPlay } from "./hype";
+import { inviteToPlay, inviteToStream } from "./hype";
 
 const RANK = { member: 0, admin: 1, owner: 2 } as const;
 
@@ -254,6 +254,18 @@ function MenuBody({ id, x, y, serverId }: { id: string; x: number; y: number; se
           }}
         >
           Chamar pra jogar
+        </Item>
+      )}
+      {!isMe && !user.bot && (
+        <Item
+          icon={<MonitorUp />}
+          hotkey="t"
+          onClick={() => {
+            closeUserMenu();
+            void inviteToStream(id, user.display_name);
+          }}
+        >
+          Pedir pra transmitir
         </Item>
       )}
 

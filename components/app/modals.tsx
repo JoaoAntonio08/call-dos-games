@@ -21,7 +21,7 @@ import { ChannelAccess, MemberRoles, RolesTab } from "./cargos";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
 import { PlatformTab, UsageTab } from "./uso";
-import { tintColor, useLook, type LookStyle, type LookTint } from "@/lib/aparencia";
+import { DEFAULT_THEME, WALLS, tintColor, useLook, wallCss, type LookDensity, type LookStyle, type LookTint, type LookWall } from "@/lib/aparencia";
 import { LogoMark } from "./intro";
 import { Room } from "livekit-client";
 import { DOWNLOADS, SITE_URL } from "@/lib/changelog";
@@ -533,7 +533,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
       {tab === "atalhos" && <ShortcutsTab />}
       {tab === "baixar" && <DownloadsTab />}
       {tab === "avisos" && <NotificationsTab />}
-      {tab === "aparencia" && <LookTab />}
+      {tab === "aparencia" && <LookTab goTo={setTab} />}
       {tab === "conquistas" && <AchievementsTab />}
       {tab === "app" && (
         <div className="max-w-xl">
@@ -547,7 +547,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
 }
 
 /** Tema (vidro ou sólido), cor do vidro e animação de abertura. Fica neste aparelho. */
-function LookTab() {
+function LookTab({ goTo }: { goTo: (tab: string) => void }) {
   const look = useLook();
   const me = useStore((s) => s.me);
   // "do servidor": a cor que o app já aplicou (depende do servidor aberto)
@@ -559,6 +559,11 @@ function LookTab() {
   const tints: [LookTint, string][] = [
     ["servidor", "Do servidor"],
     ["perfil", "Do meu perfil"],
+  ];
+  const densities: [LookDensity, string][] = [
+    ["compacto", "Compacto"],
+    ["padrao", "Padrão"],
+    ["espacoso", "Espaçoso"],
   ];
   const pill = (on: boolean) => `press h-8 rounded-[6px] px-3 text-[13.5px] ${on ? "bg-cocoa-5 text-oat" : "bg-cocoa-3 text-oat/65 hover:text-oat"}`;
   return (
@@ -597,6 +602,60 @@ function LookTab() {
           ))}
         </div>
         <Swatches value={look.tint.startsWith("#") ? look.tint : ""} colors={ACCENTS} onPick={(c) => look.set({ tint: c as `#${string}` })} />
+      </Section>
+      <Section title="Densidade" hint="Quanto espaço entre mensagens, canais e membros.">
+        <div className="flex flex-wrap gap-1.5">
+          {densities.map(([id, name]) => (
+            <button key={id} type="button" aria-pressed={look.density === id} onClick={() => look.set({ density: id })} className={pill(look.density === id)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      </Section>
+      <Section title="Cor de destaque" hint="Botões, links e marcações.">
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          <button type="button" aria-pressed={!look.accent} onClick={() => look.set({ accent: "" })} className={pill(!look.accent)}>
+            Padrão
+          </button>
+        </div>
+        <Swatches value={look.accent} colors={ACCENTS} onPick={(c) => look.set({ accent: c as `#${string}` })} />
+      </Section>
+      <Section title="Fundo do chat" hint="Um para os servidores e outro para as conversas privadas. A cor segue a do vidro.">
+        {(
+          [
+            ["wall_server", "Servidores"],
+            ["wall_dm", "Conversas privadas"],
+          ] as const
+        ).map(([key, label]) => (
+          <div key={key} className="mb-3">
+            <p className="mb-1.5 text-[13px] text-oat/60">{label}</p>
+            <div className="flex flex-wrap gap-2">
+              {(Object.keys(WALLS) as LookWall[]).map((w) => (
+                <button
+                  key={w || "nenhum"}
+                  type="button"
+                  aria-pressed={look[key] === w}
+                  onClick={() => look.set({ [key]: w })}
+                  title={WALLS[w].name}
+                  className={`press w-[88px] overflow-hidden rounded-[8px] border-2 text-left ${look[key] === w ? "border-ember" : "border-transparent hover:border-oat/15"}`}
+                >
+                  <span className="block h-12 bg-cocoa-3" style={{ background: wallCss(w) ? `${wallCss(w)}, var(--color-cocoa-3)` : undefined, ["--wall-tint" as string]: color }} aria-hidden />
+                  <span className="block truncate bg-cocoa-2 px-2 py-1 text-[12px]">{WALLS[w].name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </Section>
+      <Section title="Compartilhar" hint="O tema da Loja é exatamente isto: estilo, cores, densidade e fundos.">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={pill(false)} onClick={() => goTo("loja")}>
+            Publicar este visual na Loja
+          </button>
+          <button type="button" className={pill(false)} onClick={() => look.set({ ...DEFAULT_THEME })}>
+            Voltar ao padrão
+          </button>
+        </div>
       </Section>
       <Section title="Abertura">
         <label className="flex items-center justify-between gap-4 py-1">
@@ -1276,6 +1335,12 @@ function GoogleLinkControl() {
   const [clientId, setClientId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // a senha vai por ref: o botão do Google é montado uma vez só, e não a cada letra digitada
+  const pass = useRef("");
+  useEffect(() => {
+    pass.current = password;
+  }, [password]);
+  const typed = password.length > 0;
 
   useEffect(() => {
     api<{ google_client_id: string | null }>("/auth/config")
@@ -1284,7 +1349,7 @@ function GoogleLinkControl() {
   }, []);
 
   useEffect(() => {
-    if (!clientId || !password || !ref.current) return;
+    if (!clientId || !typed || !ref.current) return;
     const el = ref.current;
     el.replaceChildren();
     const render = () => {
@@ -1294,7 +1359,7 @@ function GoogleLinkControl() {
           setBusy(true);
           setError("");
           try {
-            await api("/auth/google/link", { json: { credential, password } });
+            await api("/auth/google/link", { json: { credential, password: pass.current } });
             useStore.setState((s) => ({ me: s.me ? { ...s.me, has_google: true } : s.me }));
             toast("Conta ligada ao Google.");
           } catch (err) {
@@ -1316,7 +1381,7 @@ function GoogleLinkControl() {
     }
     script.addEventListener("load", render, { once: true });
     return () => script?.removeEventListener("load", render);
-  }, [clientId, password]);
+  }, [clientId, typed]);
 
   if (!clientId) return <Tip>O login com Google não está configurado neste servidor.</Tip>;
   return (

@@ -81,7 +81,7 @@ export function RewardPreview({ reward, user }: { reward: string; user: User }) 
     return (
       <span className="relative flex items-center gap-2.5 rounded-[10px] px-2 py-1.5">
         <Avatar name={user.display_name} avatar={user.avatar} accent={user.accent} size={30} />
-        <span className={`min-w-0 ${nameplateClass(as)}`}>
+        <span className={`min-w-0 ${nameplateClass(as)} ${nameplateClass(as) ? "np-full" : ""}`}>
           <span className={`block truncate text-[14px] font-medium ${nameStyle(user, 60).className}`} style={nameStyle(user, 60).style}>
             {user.display_name}
           </span>

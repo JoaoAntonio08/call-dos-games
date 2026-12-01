@@ -8,6 +8,7 @@ import { api, errorText, upload } from "@/lib/api";
 import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openProfile, toast, useUI } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
+import { useLook, wallCss } from "@/lib/aparencia";
 import { dayOf, isSameDay, sizeOf, stampOf, timeOf } from "@/lib/format";
 import type { Attachment, Channel, CustomEmoji, Dm, Embed, Member, Message, Server, User } from "@/lib/types";
 import { useTicker } from "@/components/room/media";
@@ -180,8 +181,15 @@ function MessageList({ channelId, server, channel, dm }: { channelId: string; se
   const members = server?.members;
   const firstUnread = readMark ? items.find((m) => idGt(m.id, readMark) && m.author?.id !== me.id)?.id : null;
 
+  // fundo do chat (Aparência): um para servidores, outro para conversas privadas; fica parado enquanto rola
+  const wall = wallCss(useLook((s) => (dm ? s.wall_dm : s.wall_server)));
   return (
-    <div ref={ref} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+    <div
+      ref={ref}
+      onScroll={onScroll}
+      className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+      style={wall ? { background: wall, backgroundAttachment: "local", ["--wall-tint" as string]: "var(--glass-tint, #5865f2)" } : undefined}
+    >
       <div className="flex min-h-full flex-col justify-end pb-4">
         {state?.loaded && !state.hasMore && <Welcome channel={channel} dm={dm} server={server} />}
         {state?.loading && <p className="py-4 text-center text-[13px] text-oat/40">Carregando conversa…</p>}
@@ -377,7 +385,7 @@ const MessageItem = memo(function MessageItem({
   return (
     <div
       id={`m-${msg.id}`}
-      className={`group relative px-4 transition-colors hover:bg-cocoa-2/45 ${grouped ? "py-0.5" : "mt-3 pt-1 pb-0.5"} ${msg.pending ? "opacity-55" : ""} ${msg.ephemeral ? "bg-ember/[0.04]" : ""} ${
+      className={`msg group relative px-4 transition-colors hover:bg-cocoa-2/45 ${grouped ? "msg-grouped py-0.5" : "msg-first mt-3 pt-1 pb-0.5"} ${msg.pending ? "opacity-55" : ""} ${msg.ephemeral ? "bg-ember/[0.04]" : ""} ${
         mentionsMe ? "border-l-2 border-ember bg-ember/[0.07] hover:bg-ember/[0.1]" : ""
       }`}
     >

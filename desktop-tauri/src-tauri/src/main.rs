@@ -16,7 +16,7 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::webview::{NewWindowResponse, PermissionKind, PermissionResponse};
+use tauri::webview::{NewWindowFeatures, NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_autostart::ManagerExt as _;
@@ -35,6 +35,27 @@ mod updater_channel_tests {
     #[test]
     fn desktop_uses_its_own_release_channel() {
         assert!(UPDATE_MANIFEST.ends_with("/releases/download/desktop-latest/latest.json"));
+    }
+}
+
+#[cfg(test)]
+mod iframe_tests {
+    use super::iframe_liberado;
+    use tauri::Url;
+
+    fn ok(u: &str) -> bool {
+        iframe_liberado(&Url::parse(u).unwrap())
+    }
+
+    #[test]
+    fn so_https_porta_padrao_e_caminhos_do_site() {
+        assert!(ok("https://accounts.google.com/gsi/button?x=1"));
+        assert!(ok("https://www.youtube-nocookie.com/embed/abc"));
+        assert!(!ok("http://accounts.google.com/gsi/button"));
+        assert!(!ok("https://accounts.google.com:8443/gsi/button"));
+        assert!(!ok("https://accounts.google.com/o/oauth2/auth"));
+        assert!(!ok("https://www.youtube.com/watch?v=abc"));
+        assert!(!ok("https://evil.example/embed/abc"));
     }
 }
 
@@ -226,20 +247,43 @@ fn navegar(app: &AppHandle, url: &Url) -> bool {
         if cfg!(target_os = "linux") {
             // aqui não dá para saber se é a janela ou um iframe (anúncio dentro do player, por exemplo):
             // libera os iframes do site e nega o resto sem abrir o navegador; links de fora vão pelo nova_janela
-            return url.host_str().is_some_and(|h| EMBED_HOSTS.contains(&h));
+            return iframe_liberado(url);
         }
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
     false
 }
 
+/// Iframe que o site pode carregar no Linux: só HTTPS na porta padrão, e só os caminhos que o site usa
+/// (o botão do Google em /gsi/ e o player do YouTube em /embed/).
+fn iframe_liberado(url: &Url) -> bool {
+    if url.scheme() != "https" || url.port().is_some_and(|p| p != 443) {
+        return false;
+    }
+    let Some(host) = url.host_str() else { return false };
+    if !EMBED_HOSTS.contains(&host) {
+        return false;
+    }
+    let caminho = url.path();
+    if host == "accounts.google.com" {
+        caminho.starts_with("/gsi/")
+    } else {
+        caminho.starts_with("/embed/")
+    }
+}
+
 /// window.open e links em nova aba.
-fn nova_janela(app: &AppHandle, url: Url) -> NewWindowResponse<Wry> {
+fn nova_janela(app: &AppHandle, url: Url, recursos: NewWindowFeatures) -> NewWindowResponse<Wry> {
     // login do Google (a janelinha começa em branco e depois vai para o Google)
     if url.as_str() == "about:blank" || url.host_str().is_some_and(|h| POPUP_HOSTS.contains(&h)) {
-        return NewWindowResponse::Allow;
+        return janela_do_google(app, url, recursos);
     }
     if app.state::<Estado>().do_site(&url) {
+        // o site pede o navegador de propósito (call no Linux sem WebRTC, por exemplo)
+        if url.query_pairs().any(|(k, v)| k == "navegador" && v == "1") {
+            let _ = app.opener().open_url(url.as_str(), None::<&str>);
+            return NewWindowResponse::Deny;
+        }
         if url.path() == "/app" || url.path().starts_with("/app/") {
             // navega dentro do site já aberto: recarregar a janela derrubaria a call
             let mut caminho = url.path().to_string();
@@ -268,6 +312,47 @@ fn nova_janela(app: &AppHandle, url: Url) -> NewWindowResponse<Wry> {
     NewWindowResponse::Deny
 }
 
+/// No Windows e no macOS a janelinha do Google abre pelo caminho padrão do sistema.
+#[cfg(not(target_os = "linux"))]
+fn janela_do_google(_app: &AppHandle, _url: Url, _recursos: NewWindowFeatures) -> NewWindowResponse<Wry> {
+    NewWindowResponse::Allow
+}
+
+/// No Linux o caminho padrão cria uma janela GTK solta: ao fechar sem terminar o login, o foco do teclado
+/// não voltava para a janela principal e os campos de e-mail e senha paravam de responder. Aqui o próprio app
+/// cria a janelinha, deixa ela navegar só pelo Google e, quando ela fecha, devolve o foco à janela principal.
+#[cfg(target_os = "linux")]
+fn janela_do_google(app: &AppHandle, url: Url, recursos: NewWindowFeatures) -> NewWindowResponse<Wry> {
+    use std::sync::atomic::AtomicU32;
+    static CONTADOR: AtomicU32 = AtomicU32::new(0);
+    let nome = format!("google-{}", CONTADOR.fetch_add(1, SeqCst));
+    let h = app.clone();
+    let janela = WebviewWindowBuilder::new(app, &nome, WebviewUrl::External(url))
+        .window_features(recursos)
+        .title("Entrar com o Google")
+        .inner_size(480.0, 640.0)
+        .on_navigation(|u| {
+            u.as_str() == "about:blank"
+                || (u.scheme() == "https"
+                    && u.host_str().is_some_and(|h| h == "google.com" || h.ends_with(".google.com") || h.ends_with(".gstatic.com")))
+        })
+        .build();
+    match janela {
+        Ok(w) => {
+            w.on_window_event(move |e| {
+                if let WindowEvent::Destroyed = e {
+                    if let Some(m) = h.get_webview_window("main") {
+                        let _ = m.set_focus();
+                        let _ = m.eval("window.dispatchEvent(new Event('cdg-google-fechou'))");
+                    }
+                }
+            });
+            NewWindowResponse::Create { window: w }
+        }
+        Err(_) => NewWindowResponse::Deny,
+    }
+}
+
 fn criar_janela(app: &AppHandle, mostrar_agora: bool) -> tauri::Result<WebviewWindow> {
     let e = app.state::<Estado>();
     let j: Janela = ler(&e.arquivo("janela.json"));
@@ -285,7 +370,7 @@ fn criar_janela(app: &AppHandle, mostrar_agora: bool) -> tauri::Result<WebviewWi
         .visible(false)
         .initialization_script(ponte)
         .on_navigation(move |url| navegar(&h_nav, url))
-        .on_new_window(move |url, _| nova_janela(&h_nova, url))
+        .on_new_window(move |url, recursos| nova_janela(&h_nova, url, recursos))
         // microfone, câmera, tela e notificações só para o site do app
         .on_permission_request(move |wv, tipo| {
             let do_site = wv.url().is_ok_and(|u| u.origin().ascii_serialization() == origem);

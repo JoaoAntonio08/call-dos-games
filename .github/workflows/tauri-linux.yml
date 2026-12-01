@@ -38,28 +38,55 @@ jobs:
         run: |
           # bundleMediaFramework: o AppImage leva o GStreamer junto (áudio, vídeo e WebRTC da call);
           # no .deb, os mesmos plugins entram como dependência do sistema
-          cat > "$RUNNER_TEMP/linux.conf.json" <<'JSON'
-          {
-            "bundle": {
-              "targets": ["appimage", "deb"],
-              "createUpdaterArtifacts": false,
-              "shortDescription": "App de PC do Call dos Games",
-              "linux": {
-                "appimage": { "bundleMediaFramework": true },
-                "deb": {
-                  "depends": [
+          # NSS: o libnss3 vai junto no AppImage, mas os módulos que ele carrega em tempo de execução
+          # (softokn, freebl, nssdbm, ckbi) não aparecem no ldd e ficavam de fora; aí o sistema (Arch, por
+          # exemplo) entrava com versões mais novas, dava NSSUTIL_3.108 e o SRTP da call falhava.
+          # Vão para usr/lib (ao lado do libnss3) e para usr/lib/nss (onde o NSS do Debian procura).
+          node - <<'JS'
+          const fs = require("fs");
+          const dir = "/usr/lib/x86_64-linux-gnu";
+          const files = {};
+          const add = (src, name) => {
+            files[`/usr/lib/${name}`] = src;
+            files[`/usr/lib/nss/${name}`] = src;
+          };
+          for (const d of [dir, `${dir}/nss`]) {
+            if (!fs.existsSync(d)) continue;
+            for (const f of fs.readdirSync(d)) {
+              if (/^lib(softokn3|freebl3|freeblpriv3|nssdbm3|nssckbi)\.(so|chk)$/.test(f)) add(`${d}/${f}`, f);
+            }
+          }
+          if (!Object.keys(files).some((k) => k.endsWith("/libsoftokn3.so"))) throw new Error("libsoftokn3.so não achado no runner");
+          console.log("módulos NSS no AppImage:", Object.keys(files).filter((k) => !k.includes("/nss/")).join(", "));
+          const conf = {
+            bundle: {
+              targets: ["appimage", "deb"],
+              createUpdaterArtifacts: false,
+              shortDescription: "App de PC do Call dos Games",
+              linux: {
+                appimage: { bundleMediaFramework: true, files },
+                deb: {
+                  depends: [
                     "gstreamer1.0-plugins-base",
                     "gstreamer1.0-plugins-good",
                     "gstreamer1.0-plugins-bad",
                     "gstreamer1.0-libav",
                     "gstreamer1.0-nice",
-                    "gstreamer1.0-pulseaudio"
-                  ]
-                }
-              }
-            }
-          }
-          JSON
+                    "gstreamer1.0-pulseaudio",
+                  ],
+                },
+              },
+            },
+          };
+          fs.writeFileSync(`${process.env.RUNNER_TEMP}/linux.conf.json`, JSON.stringify(conf, null, 2));
+          JS
+      - name: WebRTC no WebKit do build
+        # diagnóstico: o WebKitGTK sem WebRTC compilado deixa RTCPeerConnection indefinido e a call não sai
+        run: |
+          echo "WebKitGTK $(pkg-config --modversion webkit2gtk-4.1)"
+          n=$(strings /usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0 /usr/lib/x86_64-linux-gnu/libjavascriptcoregtk-4.1.so.0 2>/dev/null | grep -c "RTCPeerConnection" || true)
+          echo "referências a RTCPeerConnection: $n"
+          if [ "$n" -eq 0 ]; then echo "::warning::o WebKitGTK deste build parece não ter WebRTC; no app de Linux a call abre no navegador"; fi
       - name: Install desktop dependencies
         run: npm ci
         working-directory: desktop-tauri

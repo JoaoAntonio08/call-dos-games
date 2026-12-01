@@ -954,6 +954,19 @@ html[data-look="glass"] .toast-glass {
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent);
   mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent);
 }
+/* na lista de membros o fundo vai até o fim da linha: esfuma só a ponta da esquerda, junto do avatar */
+.np-full {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  border-radius: 9999px 8px 8px 9999px;
+  margin-right: -8px;
+}
+.np-full::before {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px);
+  mask-image: linear-gradient(90deg, transparent 0, #000 14px);
+}
 .np-cinema::before {
   background: repeating-linear-gradient(90deg, #6b0f1a 0 10px, #8e1a28 10px 16px, #5a0c15 16px 22px),
     linear-gradient(180deg, #000 0 4px, transparent 4px calc(100% - 4px), #000 calc(100% - 4px));
@@ -1494,4 +1507,32 @@ html[data-look="glass"] .toast-glass {
   .loop-in {
     animation: none;
   }
+}
+
+/* densidade (Aparência): mensagens, canais e membros mais juntos ou mais soltos */
+html[data-density="compacto"] .msg-first {
+  margin-top: 6px;
+  padding-top: 0;
+}
+html[data-density="compacto"] .msg-grouped {
+  padding-block: 0;
+}
+html[data-density="compacto"] a[data-nav-channel] {
+  padding-block: 2px;
+}
+html[data-density="compacto"] aside[aria-label="Membros"] button {
+  padding-block: 2px;
+}
+html[data-density="espacoso"] .msg-first {
+  margin-top: 22px;
+  padding-top: 6px;
+}
+html[data-density="espacoso"] .msg-grouped {
+  padding-block: 4px;
+}
+html[data-density="espacoso"] a[data-nav-channel] {
+  padding-block: 8px;
+}
+html[data-density="espacoso"] aside[aria-label="Membros"] button {
+  padding-block: 9px;
 }
