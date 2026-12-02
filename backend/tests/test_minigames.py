@@ -184,12 +184,13 @@ async def test_quina_hides_word_and_checks_guesses(call):
 
 
 # ------------------------------------------------------------------ Onde foi isso?
-def _commons(url="https://upload.wikimedia.org/x.jpg", mime="image/jpeg", date="2014-05-01 10:00", title="File:Rua.jpg"):
+def _commons(url="https://upload.wikimedia.org/x.jpg", mime="image/jpeg", date="2014-05-01 10:00", title="File:Rua.jpg", cats=()):
     return {
         "query": {
             "pages": {
                 "1": {
                     "title": title,
+                    "categories": [{"title": f"Category:{c}"} for c in cats],
                     "coordinates": [{"lat": -22.9, "lon": -43.2}],
                     "imageinfo": [
                         {"thumburl": url, "mime": mime, "width": 1280, "descriptionurl": "https://commons.wikimedia.org/wiki/File:Rua.jpg",
@@ -210,6 +211,15 @@ def test_photo_only_from_wikimedia_uploads_and_with_year_when_needed():
     assert mg.pick_photo(_commons(date="sem data"), True, set()) is None
     assert mg.pick_photo(_commons(date="sem data"), False, set()) is not None
     assert mg.pick_photo(_commons(title="File:Mapa do Rio.jpg"), False, set()) is None
+
+
+def test_close_ups_never_and_strict_wants_a_recognizable_place():
+    assert mg.pick_photo(_commons(title="File:Nerium oleander flowers.jpg"), False, set()) is None
+    assert mg.pick_photo(_commons(cats=("Nerium oleander", "Flowers of Paraguay")), False, set()) is None
+    assert mg.pick_photo(_commons(cats=("Macro photographs",)), False, set()) is None
+    assert mg.pick_photo(_commons(), False, set(), strict=True) is None, "sem categoria de lugar"
+    assert mg.pick_photo(_commons(cats=("Streets in Asunción",)), False, set(), strict=True) is not None
+    assert mg.pick_photo(_commons(cats=("Views of Rio de Janeiro",)), False, set(), strict=True) is not None
 
 
 def test_photo_from_the_new_commons_thumbnail_host():
