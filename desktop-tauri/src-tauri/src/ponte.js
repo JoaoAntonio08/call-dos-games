@@ -40,6 +40,11 @@
       appPrefs: (patch) => inv("cdg_app_prefs", { patch: patch === undefined ? null : patch }),
       onTray: (cb) => on("cdg:tray", cb),
       onClip: (cb) => on("cdg:clip", () => cb()),
+      // passar o controle: quem transmite libera (o app confirma numa janela do Windows) e repassa os comandos
+      controleIniciar: (quem) => inv("cdg_controle_iniciar", { quem: String(quem ?? "") }),
+      controleEvento: (ev) => inv("cdg_controle_evento", { ev }),
+      controleParar: (motivo) => inv("cdg_controle_parar", { motivo: motivo ?? null }),
+      onControleParou: (cb) => on("cdg:controle-parou", cb),
     }),
   });
 
@@ -75,6 +80,8 @@
   window.addEventListener(
     "keydown",
     (e) => {
+      // jogando no PC de outra pessoa: F5/F11 vão para o jogo, não para esta janela
+      if (document.documentElement.dataset.cdgControle === "1") return;
       if (e.key === "F5") {
         e.preventDefault();
         location.reload();

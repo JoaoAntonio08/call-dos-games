@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cdg-controle-iniciar"
+description = "Enables the cdg_controle_iniciar command without any pre-configured scope."
+commands.allow = ["cdg_controle_iniciar"]
+
+[[permission]]
+identifier = "deny-cdg-controle-iniciar"
+description = "Denies the cdg_controle_iniciar command without any pre-configured scope."
+commands.deny = ["cdg_controle_iniciar"]

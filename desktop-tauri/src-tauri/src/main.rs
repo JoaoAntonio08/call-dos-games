@@ -3,13 +3,14 @@
 // Só esta casca (bandeja, jogos abertos, abrir com o Windows) precisa de instalador novo.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod controle;
 mod jogos;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::Duration;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
@@ -20,7 +21,7 @@ use tauri::webview::{NewWindowFeatures, NewWindowResponse, PermissionKind, Permi
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_autostart::ManagerExt as _;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
@@ -723,6 +724,262 @@ async fn cdg_update(app: AppHandle, webview: Webview) -> Result<String, String> 
     instalar_atualizacao(&app).await
 }
 
+/* ------------------------------------------------------------------ passar o controle */
+// Quem assiste à transmissão joga no PC de quem transmite. O site só pede e repassa os comandos;
+// as travas (confirmação no Windows, só com o jogo na frente, atalho para retomar, prazo) ficam aqui.
+
+#[derive(Default)]
+struct Controle(Mutex<Option<Sessao>>);
+
+struct Sessao {
+    id: u64,
+    pids: Vec<u32>,
+    hwnd: isize,
+    ate: std::time::Instant,
+    teclas: HashSet<String>,
+    botoes: HashSet<u8>,
+    /// jogo fora da frente: tudo já foi solto
+    fora: bool,
+    #[cfg(windows)]
+    pad: Option<std::sync::mpsc::Sender<vigem_client::XGamepad>>,
+}
+
+static SESSAO_ID: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(windows)]
+fn soltar_tudo(s: &mut Sessao) {
+    use controle::win;
+    for c in s.teclas.drain() {
+        if let Some((sc, ext)) = controle::scancode(&c) {
+            win::tecla(sc, ext, false);
+        }
+    }
+    for b in s.botoes.drain() {
+        win::botao(b, false);
+    }
+    if let Some(p) = &s.pad {
+        let _ = p.send(vigem_client::XGamepad::default());
+    }
+    win::soltar_ponteiro();
+}
+
+#[cfg(not(windows))]
+fn soltar_tudo(s: &mut Sessao) {
+    s.teclas.clear();
+    s.botoes.clear();
+}
+
+/// Acaba a sessão (atalho, prazo, jogo fechado, quem joga devolveu ou quem transmite parou).
+fn parar_controle(app: &AppHandle, motivo: &str) {
+    let tirada = app.state::<Controle>().0.lock().unwrap().take();
+    let Some(mut s) = tirada else { return };
+    soltar_tudo(&mut s);
+    drop(s); // fecha o canal: o controle virtual é desligado
+    let _ = app.global_shortcut().unregister(controle::ATALHO_PANICO);
+    let _ = app.emit("cdg:controle-parou", motivo);
+    if motivo == "atalho" {
+        avisar(app, "Você retomou o controle", "Ninguém mais mexe no seu jogo.");
+    }
+}
+
+#[cfg(windows)]
+fn vigiar_controle(app: AppHandle, id: u64) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(400));
+        let motivo = {
+            let ctl = app.state::<Controle>();
+            let mut g = ctl.0.lock().unwrap();
+            let Some(s) = g.as_mut().filter(|s| s.id == id) else { return };
+            if std::time::Instant::now() >= s.ate {
+                Some("prazo")
+            } else if !controle::win::janela_existe(s.hwnd) {
+                Some("jogo-fechou")
+            } else {
+                if !controle::win::jogo_na_frente(&s.pids) && !s.fora {
+                    soltar_tudo(s);
+                    s.fora = true;
+                }
+                None
+            }
+        };
+        if let Some(m) = motivo {
+            parar_controle(&app, m);
+            return;
+        }
+    });
+}
+
+#[derive(Serialize)]
+struct Liberado {
+    jogo: String,
+    pad: bool,
+}
+
+/// Quem transmite libera o controle do jogo aberto para `quem` (com confirmação do próprio Windows).
+#[tauri::command]
+async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) -> Result<Liberado, String> {
+    so_do_site(&webview, &app.state::<Estado>())?;
+    #[cfg(not(windows))]
+    {
+        let _ = quem;
+        Err("Passar o controle só funciona no app de Windows por enquanto.".into())
+    }
+    #[cfg(windows)]
+    {
+        use controle::win;
+        if app.state::<Controle>().0.lock().unwrap().is_some() {
+            return Err("O controle já está com alguém. Retome antes (Ctrl+Shift+F12).".into());
+        }
+        let quem = controle::nome_limpo(&quem);
+        // qual jogo está aberto: os que a pessoa adicionou primeiro, depois a lista pronta
+        let Ok(mut sys) = System::new() else { return Err("Não deu para ver os programas abertos.".into()) };
+        let abertos = nomes_abertos(&mut sys);
+        let achado = {
+            let e = app.state::<Estado>();
+            let meus = e.meus.lock().unwrap();
+            meus.iter().find(|(exe, _)| abertos.contains(*exe)).map(|(x, n)| (x.clone(), n.clone()))
+        }
+        .or_else(|| jogos::CONHECIDOS.iter().find(|(exe, _)| abertos.contains(*exe)).map(|(x, n)| (x.to_string(), n.to_string())));
+        let Some((exe, jogo)) = achado else {
+            return Err("Abra o jogo primeiro: o app só libera o controle de um jogo que ele reconhece.".into());
+        };
+        if controle::BLOQUEADOS.contains(&exe.as_str()) {
+            return Err(format!("{jogo} tem anti-cheat que pode banir a conta por comando vindo de outro PC. Esse não dá."));
+        }
+        let pids: Vec<u32> = sys
+            .processes()
+            .iter()
+            .filter(|(_, p)| p.name().to_string_lossy().to_lowercase() == exe)
+            .map(|(pid, _)| pid.as_u32())
+            .collect();
+        let Some(hwnd) = win::janela_do_jogo(&pids) else {
+            return Err(format!("Não achei a janela do {jogo}. Deixe ele aberto, sem minimizar."));
+        };
+        let (j, q) = (jogo.clone(), quem.clone());
+        let sim = tauri::async_runtime::spawn_blocking(move || win::confirmar(&j, &q)).await.unwrap_or(false);
+        if !sim {
+            return Err("recusado".into());
+        }
+        let pad = if win::tem_driver_de_controle() { win::ligar_controle().ok() } else { None };
+        let id = SESSAO_ID.fetch_add(1, SeqCst) + 1;
+        let tem_pad = pad.is_some();
+        {
+            let ctl = app.state::<Controle>();
+            let mut g = ctl.0.lock().unwrap();
+            if g.is_some() {
+                return Err("O controle já está com alguém.".into());
+            }
+            *g = Some(Sessao {
+                id,
+                pids,
+                hwnd,
+                ate: std::time::Instant::now() + controle::DURACAO_MAX,
+                teclas: HashSet::new(),
+                botoes: HashSet::new(),
+                fora: false,
+                pad,
+            });
+        }
+        let _ = app.global_shortcut().register(controle::ATALHO_PANICO);
+        vigiar_controle(app.clone(), id);
+        avisar(
+            &app,
+            &format!("{quem} está com o controle"),
+            "Deixe o jogo na frente: os comandos só chegam com ele na tela. Para retomar a qualquer hora: Ctrl+Shift+F12.",
+        );
+        Ok(Liberado { jogo, pad: tem_pad })
+    }
+}
+
+/// Um comando de quem está jogando. Devolve false quando não chegou no jogo (janela dele fora da frente).
+#[tauri::command]
+fn cdg_controle_evento(app: AppHandle, webview: Webview, ev: controle::Evento) -> Result<bool, String> {
+    so_do_site(&webview, &app.state::<Estado>())?;
+    #[cfg(not(windows))]
+    {
+        let _ = ev;
+        Err("sem-controle".into())
+    }
+    #[cfg(windows)]
+    {
+        use controle::{win, Evento};
+        let ctl = app.state::<Controle>();
+        let mut g = ctl.0.lock().unwrap();
+        let Some(s) = g.as_mut() else { return Err("sem-controle".into()) };
+        if !win::jogo_na_frente(&s.pids) {
+            if !s.fora {
+                soltar_tudo(s);
+                s.fora = true;
+            }
+            return Ok(false);
+        }
+        s.fora = false;
+        match ev {
+            Evento::Tecla { c, d: true } => {
+                if s.teclas.len() < 16 && !s.teclas.contains(&c) && controle::permitido(&c, &s.teclas) {
+                    if let Some((sc, ext)) = controle::scancode(&c) {
+                        win::tecla(sc, ext, true);
+                        s.teclas.insert(c);
+                    }
+                }
+            }
+            Evento::Tecla { c, d: false } => {
+                if s.teclas.remove(&c) {
+                    if let Some((sc, ext)) = controle::scancode(&c) {
+                        win::tecla(sc, ext, false);
+                    }
+                }
+            }
+            Evento::Mouse { x, y } => {
+                if x.is_finite() && y.is_finite() {
+                    win::mover(s.hwnd, x, y);
+                }
+            }
+            Evento::Rel { dx, dy } => win::mover_rel(s.hwnd, dx, dy),
+            Evento::Botao { b, d } if b <= 2 => {
+                win::prender(s.hwnd);
+                if d {
+                    if s.botoes.insert(b) {
+                        win::botao(b, true);
+                    }
+                } else if s.botoes.remove(&b) {
+                    win::botao(b, false);
+                }
+            }
+            Evento::Botao { .. } => {}
+            Evento::Roda { dy } => win::roda(dy),
+            Evento::Pad { b, lt, rt, lx, ly, rx, ry } => {
+                if let Some(p) = &s.pad {
+                    let _ = p.send(vigem_client::XGamepad {
+                        // sem o botão Guide (abre a Game Bar do Windows)
+                        buttons: vigem_client::XButtons { raw: b & !0x0C00 },
+                        left_trigger: lt,
+                        right_trigger: rt,
+                        thumb_lx: lx,
+                        thumb_ly: ly,
+                        thumb_rx: rx,
+                        thumb_ry: ry,
+                    });
+                }
+            }
+            Evento::Solta => soltar_tudo(s),
+        }
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn cdg_controle_parar(app: AppHandle, webview: Webview, motivo: Option<String>) -> Result<(), String> {
+    so_do_site(&webview, &app.state::<Estado>())?;
+    let m = match motivo.as_deref() {
+        Some("devolveu") => "devolveu",
+        Some("saiu") => "saiu",
+        _ => "parou",
+    };
+    parar_controle(&app, m);
+    Ok(())
+}
+
 /* ------------------------------------------------------------------ início */
 
 fn main() {
@@ -741,8 +998,15 @@ fn main() {
         .plugin(
             // Alt+Shift+C clipa o lance mesmo com o jogo na frente (o site decide se dá para clipar agora)
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _atalho, ev| {
-                    if ev.state == ShortcutState::Pressed {
+                .with_handler(|app, atalho, ev| {
+                    if ev.state != ShortcutState::Pressed {
+                        return;
+                    }
+                    if atalho.matches(Modifiers::CONTROL | Modifiers::SHIFT, Code::F12) {
+                        // retomar o controle; numa linha à parte porque desregistrar o atalho daqui de dentro trava
+                        let a = app.clone();
+                        std::thread::spawn(move || parar_controle(&a, "atalho"));
+                    } else {
                         let _ = app.emit("cdg:clip", ());
                     }
                 })
@@ -764,7 +1028,10 @@ fn main() {
             cdg_fullscreen,
             cdg_devtools,
             cdg_update,
-            cdg_check_update
+            cdg_check_update,
+            cdg_controle_iniciar,
+            cdg_controle_evento,
+            cdg_controle_parar
         ])
         .on_window_event(|w, ev| {
             if w.label() != "main" {
@@ -811,6 +1078,7 @@ fn main() {
                 avisou_bandeja: AtomicBool::new(false),
                 atualizando: AtomicBool::new(false),
             });
+            app.manage(Controle::default());
             // o site (de fora do app) pode chamar os comandos acima e ouvir os eventos do app
             app.add_capability(
                 CapabilityBuilder::new("site")
@@ -825,7 +1093,10 @@ fn main() {
                     .permission("allow-cdg-fullscreen")
                     .permission("allow-cdg-devtools")
                     .permission("allow-cdg-update")
-                    .permission("allow-cdg-check-update"),
+                    .permission("allow-cdg-check-update")
+                    .permission("allow-cdg-controle-iniciar")
+                    .permission("allow-cdg-controle-evento")
+                    .permission("allow-cdg-controle-parar"),
             )?;
             let h = app.handle().clone();
             aplicar_inicio(&h, prefs.startup);
