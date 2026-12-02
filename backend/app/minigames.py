@@ -786,6 +786,22 @@ SEEDS: list[tuple[float, float]] = [
     (-0.18, -78.47), (10.49, -66.88), (18.47, -69.90), (9.93, -84.08), (36.17, -115.14), (36.11, -112.11),
 ]
 _SKIP = re.compile(r"\b(map|mapa|logo|flag|bandeira|diagram|coat of arms|bras[aã]o|chart|plan|plano|seal|selo|scan)\b", re.I)
+# foto de perto (flor, bicho, prato, pessoa, placa) não tem como adivinhar o lugar: fica de fora pelo título
+# ou pelas categorias do Commons
+_CLOSEUP = re.compile(
+    r"(flower|flor|fleur|blume|blossom|plant|planta|flora|fauna|insect|inset|butterfl|borboleta|bird|p[aá]ssaro|"
+    r"animal|dog|cachorro|\bcat\b|gato|macro|close-?up|detail|detalhe|portrait|retrato|people|pessoas|food|comida|"
+    r"\bdish|prato|mushroom|fung|cogumelo|leaf|leaves|folha|\bsign|placa|interior|museum objects|specimen)",
+    re.I,
+)
+# o que dá para reconhecer: rua, prédio, paisagem, vista, praça, igreja, ponte, praia, montanha...
+_SCENE = re.compile(
+    r"\b(streets?|roads?|avenues?|buildings?|views?|landscapes?|skylines?|cityscapes?|panoramas?|squares?|plazas?|"
+    r"churches|cathedrals|bridges|beaches|harbou?rs?|ports?|railway stations?|markets?|mountains?|rivers?|lakes?|"
+    r"monuments?|towers?|castles?|temples?|mosques?|palaces?|neighbou?rhoods?|districts?|aerial|coast(lines?)?|"
+    r"waterfronts?|parks?|villages?|towns?|old town|historic centre|historic center)\b",
+    re.I,
+)
 
 
 def _year_of(meta: dict[str, Any]) -> int | None:
@@ -802,8 +818,9 @@ def _text(meta: dict[str, Any], key: str, limit: int = 120) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", raw)).split())[:limit]
 
 
-def pick_photo(data: dict[str, Any], want_year: bool, used: set[str]) -> dict[str, Any] | None:
-    """Escolhe uma foto boa da resposta da API do Commons (com lugar, e com ano se o modo pedir)."""
+def pick_photo(data: dict[str, Any], want_year: bool, used: set[str], strict: bool = False) -> dict[str, Any] | None:
+    """Escolhe uma foto boa da resposta da API do Commons (com lugar, e com ano se o modo pedir).
+    Foto de perto nunca entra; com strict, só entra foto cuja categoria diz que é um lugar (rua, vista, prédio...)."""
     pages = list(((data or {}).get("query") or {}).get("pages", {}).values())
     random.shuffle(pages)
     for p in pages:
@@ -816,6 +833,11 @@ def pick_photo(data: dict[str, Any], want_year: bool, used: set[str]) -> dict[st
         if url.startswith("https://thumb.wikimedia.org/"):
             url = "https://upload.wikimedia.org/" + url[len("https://thumb.wikimedia.org/") :]
         if title in used or _SKIP.search(title) or info.get("mime") != "image/jpeg":
+            continue
+        cats = " | ".join(str(c.get("title") or "") for c in (p.get("categories") or []))
+        if _CLOSEUP.search(title) or _CLOSEUP.search(cats):
+            continue
+        if strict and not _SCENE.search(cats):
             continue
         if not url.startswith(UPLOADS) or int(info.get("width") or 0) < 900:
             continue
@@ -915,8 +937,9 @@ class Mundo(Game):
             why[reason] = why.get(reason, 0) + 1
 
         refused = 0
+        tries = self.rounds * 6
         async with httpx.AsyncClient(timeout=8, headers={"User-Agent": USER_AGENT}, follow_redirects=False) as c:
-            for _ in range(self.rounds * 6):
+            for n in range(tries):
                 if len(self.photos) >= self.rounds:
                     break
                 # recusa seguida (403/429) é bloqueio, não azar: insistir 30 vezes só piora
@@ -929,7 +952,8 @@ class Mundo(Game):
                         params={
                             "action": "query", "format": "json", "generator": "geosearch",
                             "ggscoord": f"{lat}|{lon}", "ggsradius": "10000", "ggslimit": "40", "ggsnamespace": "6",
-                            "prop": "imageinfo|coordinates", "iiprop": "url|extmetadata|mime|size", "iiurlwidth": "1280",
+                            "prop": "imageinfo|coordinates|categories", "iiprop": "url|extmetadata|mime|size", "iiurlwidth": "1280",
+                            "clshow": "!hidden", "cllimit": "max",
                         },
                     )
                     if r.status_code != 200:
@@ -941,7 +965,9 @@ class Mundo(Game):
                                 fail("resposta: " + " ".join(r.text.split())[:160])
                         continue
                     refused = 0
-                    photo = pick_photo(r.json(), self.with_year, used)
+                    # nos primeiros dois terços das tentativas, só foto de lugar reconhecível; depois aceita o resto
+                    # (nunca as de perto), para não ficar sem jogo em região com pouca foto
+                    photo = pick_photo(r.json(), self.with_year, used, strict=n < tries * 2 // 3)
                     if not photo:
                         fail("nenhuma foto boa na busca")
                         continue
