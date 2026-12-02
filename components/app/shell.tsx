@@ -24,6 +24,7 @@ import { ProfilePopover } from "./profile";
 import { UserMenu } from "./user-menu";
 import { UpdateBanner } from "./update-banner";
 import { GameInviteAlert, HypeAlert, StreamInviteAlert } from "./hype";
+import { ControleHost } from "./controle";
 import { NoiteAlert, NoitesView } from "./noites";
 import { RetroView } from "./retro";
 import { GameReporter } from "./jogo-app";
@@ -195,6 +196,7 @@ export function Shell() {
         <HypeAlert />
         <GameInviteAlert />
         <StreamInviteAlert />
+        <ControleHost />
         <NoiteAlert />
       </ScreenGuard>
       <ScreenGuard compact>

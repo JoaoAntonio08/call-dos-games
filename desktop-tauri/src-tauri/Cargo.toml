@@ -22,7 +22,9 @@ tauri-plugin-updater = "2"
 ureq = "3.5.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi"] }
+# Passar o controle: controle de Xbox virtual pelo driver ViGEmBus (só funciona se a pessoa tiver o driver instalado)
+vigem-client = "0.1"
 
 [dev-dependencies]
 minisign-verify = "0.3"

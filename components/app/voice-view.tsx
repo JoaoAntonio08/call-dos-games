@@ -40,6 +40,7 @@ import { durationOf } from "@/lib/format";
 import type { Channel, Server, Sound } from "@/lib/types";
 import { TrackVideo, useTicker } from "@/components/room/media";
 import { ScreenStage } from "@/components/room/screen-stage";
+import { ControleOverlay } from "./controle";
 import { useCallViewMounted, YtSlot } from "./music-player";
 import { DevicesPanel, SharePanel } from "@/components/room/panels";
 import { Avatar } from "./bits";
@@ -345,6 +346,7 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
                   <div className="absolute inset-0">
                     <ScreenStage peer={stagePeer} volume={v.screenVol[stagePeer.identity] ?? 1} onVolume={(x) => v.setScreenVol(stagePeer.identity, x)} />
                     <PipButton />
+                    <ControleOverlay peer={stagePeer} />
                   </div>
                 )}
                 {stage === "game" && game && v.channelId && <GameStage channelId={v.channelId} game={game} onClose={() => setPinned(null)} />}

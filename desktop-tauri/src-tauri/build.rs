@@ -11,6 +11,9 @@ const COMANDOS: &[&str] = &[
     "cdg_devtools",
     "cdg_update",
     "cdg_check_update",
+    "cdg_controle_iniciar",
+    "cdg_controle_evento",
+    "cdg_controle_parar",
 ];
 
 /// O plugin de atualização lê plugins.updater.pubkey do config ao abrir e derruba o app se faltar.
