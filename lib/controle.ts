@@ -60,3 +60,8 @@ export function padState(g: { buttons: readonly { pressed: boolean; value: numbe
 }
 
 export const NEUTRAL_PAD: PadEvent = { t: "g", b: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
+
+/** O pedido do controle ainda vale depois da confirmação do Windows? Qualquer "não" desfaz a liberação. */
+export function grantStillValid(c: { gen: number; genNow: number; sameRoom: boolean; sharing: boolean; present: boolean; stillAsked: boolean }): boolean {
+  return c.gen === c.genNow && c.sameRoom && c.sharing && c.present && c.stillAsked;
+}

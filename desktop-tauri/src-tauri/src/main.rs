@@ -860,6 +860,11 @@ async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) ->
         if !sim {
             return Err("recusado".into());
         }
+        // sem o atalho de retomar funcionando, não libera (outro programa pode ter pegado Ctrl+Shift+F12)
+        let atalhos = app.global_shortcut();
+        if atalhos.register(controle::ATALHO_PANICO).is_err() && !atalhos.is_registered(controle::ATALHO_PANICO) {
+            return Err("O atalho de retomar (Ctrl+Shift+F12) está sendo usado por outro programa. Feche-o e tente de novo.".into());
+        }
         let pad = if win::tem_driver_de_controle() { win::ligar_controle().ok() } else { None };
         let id = SESSAO_ID.fetch_add(1, SeqCst) + 1;
         let tem_pad = pad.is_some();
@@ -880,7 +885,6 @@ async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) ->
                 pad,
             });
         }
-        let _ = app.global_shortcut().register(controle::ATALHO_PANICO);
         vigiar_controle(app.clone(), id);
         avisar(
             &app,

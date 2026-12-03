@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { NEUTRAL_PAD, padState, pointInVideo } from "../lib/controle.ts";
+import { NEUTRAL_PAD, grantStillValid, padState, pointInVideo } from "../lib/controle.ts";
+
+test("liberação que chega depois do pedido perder a validade é desfeita", () => {
+  const ok = { gen: 3, genNow: 3, sameRoom: true, sharing: true, present: true, stillAsked: true };
+  assert.equal(grantStillValid(ok), true);
+  assert.equal(grantStillValid({ ...ok, genNow: 4 }), false, "cancelou, saiu ou parou durante a confirmação");
+  assert.equal(grantStillValid({ ...ok, sharing: false }), false, "transmissão acabou");
+  assert.equal(grantStillValid({ ...ok, present: false }), false, "a pessoa saiu da call");
+  assert.equal(grantStillValid({ ...ok, sameRoom: false }), false, "trocou de call");
+  assert.equal(grantStillValid({ ...ok, stillAsked: false }), false, "pedido cancelado");
+});
 
 const video = (w: number, h: number, vw: number, vh: number) => ({
   getBoundingClientRect: () => ({ left: 100, top: 50, width: w, height: h }),

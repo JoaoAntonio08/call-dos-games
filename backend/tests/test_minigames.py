@@ -220,6 +220,20 @@ def test_close_ups_never_and_strict_wants_a_recognizable_place():
     assert mg.pick_photo(_commons(), False, set(), strict=True) is None, "sem categoria de lugar"
     assert mg.pick_photo(_commons(cats=("Streets in Asunción",)), False, set(), strict=True) is not None
     assert mg.pick_photo(_commons(cats=("Views of Rio de Janeiro",)), False, set(), strict=True) is not None
+    assert mg.pick_photo(_commons(title="File:IMG_flower_2.jpg"), False, set()) is None, "_ separa palavra"
+
+
+def test_place_names_that_contain_a_close_up_word_still_count():
+    # "flor", "plant", "sign"... dentro de nome de lugar não é foto de perto
+    for title, cat in [
+        ("File:Florence skyline.jpg", "Skylines of Florence"),
+        ("File:Florida coastline.jpg", "Coastlines of Florida"),
+        ("File:Florianópolis beach.jpg", "Beaches of Florianópolis"),
+        ("File:Plantation street.jpg", "Streets in Plantation, Florida"),
+        ("File:Signal tower view.jpg", "Views of Catford"),
+        ("File:Catania old town.jpg", "Old town of Catania"),
+    ]:
+        assert mg.pick_photo(_commons(title=title, cats=(cat,)), False, set(), strict=True) is not None, title
 
 
 def test_photo_from_the_new_commons_thumbnail_host():
