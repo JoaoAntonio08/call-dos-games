@@ -16,7 +16,7 @@ import { nameInChannel } from "@/lib/store";
 import { toast } from "@/lib/ui";
 import { chime, useVoice } from "@/lib/voice";
 import type { Peer } from "@/lib/use-call";
-import { NEUTRAL_PAD, padState, pointInVideo, type ControlEvent } from "@/lib/controle";
+import { NEUTRAL_PAD, grantStillValid, padState, pointInVideo, type ControlEvent } from "@/lib/controle";
 
 interface Desk {
   controleIniciar?: (quem: string) => Promise<{ jogo: string; pad: boolean }>;
@@ -47,6 +47,12 @@ export const useControl = create<ControlState>(() => ({ asks: [], giving: null, 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 let roomNow: Room | null = null;
+// Cada coisa que invalida um pedido (cancelou, saiu, parou de transmitir, trocou de call) muda o número.
+// Quem libera guarda o número de antes da confirmação do Windows e confere de novo depois dela.
+let grantGen = 0;
+const invalidateGrants = () => {
+  grantGen++;
+};
 
 function send(to: string, msg: Record<string, unknown>, reliable = true) {
   if (!roomNow) return;
@@ -101,6 +107,9 @@ export function ControleHost() {
           return;
         }
         case "cancela":
+          invalidateGrants();
+          // desistiu bem na hora em que foi liberado: o controle volta
+          if (s.giving?.identity === p.identity) void desk()?.controleParar?.("saiu").catch(() => {});
           useControl.setState({ asks: s.asks.filter((a) => a.identity !== p.identity) });
           return;
         case "ev":
@@ -147,6 +156,7 @@ export function ControleHost() {
     // quem estava jogando saiu da call, ou quem transmitia saiu
     const onLeft = (p: RemoteParticipant) => {
       const s = useControl.getState();
+      invalidateGrants();
       if (s.giving?.identity === p.identity) void desk()?.controleParar?.("saiu").catch(() => {});
       useControl.setState({
         asks: s.asks.filter((a) => a.identity !== p.identity),
@@ -157,6 +167,7 @@ export function ControleHost() {
     // parou de transmitir: o controle volta na hora
     const onUnpub = (pub: TrackPublication) => {
       if (pub.source !== Track.Source.ScreenShare) return;
+      invalidateGrants();
       if (useControl.getState().giving) void desk()?.controleParar?.("parou").catch(() => {});
       useControl.setState({ asks: [] });
     };
@@ -168,6 +179,7 @@ export function ControleHost() {
       room.off(RoomEvent.ParticipantDisconnected, onLeft);
       room.off(RoomEvent.LocalTrackUnpublished, onUnpub);
       // saiu da call: ninguém fica com o controle
+      invalidateGrants();
       if (useControl.getState().giving) void desk()?.controleParar?.("saiu").catch(() => {});
       useControl.setState({ asks: [], playing: null, asking: null });
       if (roomNow === room) roomNow = null;
@@ -205,9 +217,26 @@ function AskCard({ who }: { who: Who }) {
     const d = desk();
     if (!d?.controleIniciar) return;
     setBusy(true);
+    const gen = ++grantGen;
+    const roomAt = roomNow;
     try {
       // o app mostra a confirmação do Windows; só segue se a pessoa apertar "Sim" lá
       const r = await d.controleIniciar(who.name);
+      // a confirmação pode demorar: confere se o pedido ainda vale (mesma call, ainda transmitindo, a pessoa ainda lá e pedindo)
+      const valid = grantStillValid({
+        gen,
+        genNow: grantGen,
+        sameRoom: !!roomAt && roomNow === roomAt,
+        sharing: !!roomAt?.localParticipant.isScreenShareEnabled,
+        present: !!roomAt?.remoteParticipants.has(who.identity),
+        stillAsked: useControl.getState().asks.some((a) => a.identity === who.identity),
+      });
+      if (!valid) {
+        void d.controleParar?.("parou").catch(() => {});
+        send(who.identity, { type: "negado", motivo: "O pedido não vale mais." });
+        drop();
+        return;
+      }
       useControl.setState((s) => ({ giving: { ...who, game: r.jogo }, asks: s.asks.filter((a) => a.identity !== who.identity) }));
       send(who.identity, { type: "liberado", jogo: r.jogo, pad: r.pad });
       for (const other of useControl.getState().asks) send(other.identity, { type: "negado", motivo: `O controle ficou com ${who.name}.` });

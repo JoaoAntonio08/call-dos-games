@@ -788,10 +788,14 @@ SEEDS: list[tuple[float, float]] = [
 _SKIP = re.compile(r"\b(map|mapa|logo|flag|bandeira|diagram|coat of arms|bras[aã]o|chart|plan|plano|seal|selo|scan)\b", re.I)
 # foto de perto (flor, bicho, prato, pessoa, placa) não tem como adivinhar o lugar: fica de fora pelo título
 # ou pelas categorias do Commons
+# Palavra inteira (sem letra antes nem depois; "_" e número contam como separador): "flor" não pode pegar
+# Florença, Florida ou Florianópolis.
 _CLOSEUP = re.compile(
-    r"(flower|flor|fleur|blume|blossom|plant|planta|flora|fauna|insect|inset|butterfl|borboleta|bird|p[aá]ssaro|"
-    r"animal|dog|cachorro|\bcat\b|gato|macro|close-?up|detail|detalhe|portrait|retrato|people|pessoas|food|comida|"
-    r"\bdish|prato|mushroom|fung|cogumelo|leaf|leaves|folha|\bsign|placa|interior|museum objects|specimen)",
+    r"(?<![^\W\d_])(?:flowers?|flor(?:es)?|fleurs?|blumen?|blossoms?|plants?|plantas?|flora|fauna|insects?|insetos?|"
+    r"butterfl(?:y|ies)|borboletas?|birds?|p[aá]ssaros?|animals?|animais|dogs?|cachorros?|cats?|gatos?|macro|"
+    r"close-?ups?|details?|detalhes?|portraits?|retratos?|people|pessoas|food|comidas?|dish(?:es)?|pratos?|"
+    r"mushrooms?|fung(?:i|us)|cogumelos?|leaf|leaves|folhas?|signs?|placas?|interiors?|museum objects|specimens?)"
+    r"(?![^\W\d_])",
     re.I,
 )
 # o que dá para reconhecer: rua, prédio, paisagem, vista, praça, igreja, ponte, praia, montanha...

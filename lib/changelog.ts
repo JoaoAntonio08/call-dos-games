@@ -33,6 +33,35 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "2.9.0",
+    date: "2026-12-03",
+    title: "Passa o controle",
+    summary: "Quem assiste a uma transmissão pode pedir o controle e jogar no PC de quem transmite, com travas para ninguém mexer onde não deve. E o Onde foi isso? parou de mostrar flor.",
+    scene: "jogos",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          {
+            title: "Passar o controle",
+            text: "Assistindo a tela de alguém, clique em “Pedir o controle”. Quem transmite libera e confirma numa janela do Windows; aí você joga pelo teclado, mouse (com modo Mira para jogo de tiro) ou controle. Precisa de quem transmite no app de Windows 2.1.0.",
+          },
+          {
+            title: "Travas do controle",
+            text: "Só o jogo aberto, só com ele na frente, mouse preso na janela, sem Alt+Tab, Alt+F4 ou tecla Windows. Jogos com anti-cheat ficam de fora. Ctrl+Shift+F12 retoma na hora e tudo acaba sozinho em 30 minutos.",
+          },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Fotos reconhecíveis", text: "O Onde foi isso? deixa de fora flor, bicho, prato e outras fotos de perto, e prefere rua, vista e prédio, sem confundir Florença ou Florida com flor." },
+          { title: "Liberação do controle", text: "Se o pedido for cancelado, a pessoa sair ou a transmissão acabar enquanto a confirmação está aberta, o controle não é liberado." },
+        ],
+      },
+    ],
+  },
+  {
     version: "2.8.5",
     date: "2026-12-01",
     title: "Mostra a tela?",
@@ -553,8 +582,8 @@ export interface Download {
 }
 
 export const DOWNLOADS: Download[] = [
-  { id: "windows", label: "Windows", version: "2.0.1", file: "Call-dos-Games-Windows-2.0.1.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
+  { id: "windows", label: "Windows", version: "2.1.0", file: "Call-dos-Games-Windows-2.1.0.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
   { id: "android", label: "Android", version: "1.2.0", file: "Call-dos-Games-Android-1.2.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
-  { id: "linux", label: "Linux (AppImage)", version: "2.0.2", file: "Call-dos-Games-Linux-2.0.2.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
-  { id: "linux-deb", label: "Linux (.deb)", version: "2.0.2", file: "Call-dos-Games-Linux-2.0.2.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
+  { id: "linux", label: "Linux (AppImage)", version: "2.1.0", file: "Call-dos-Games-Linux-2.1.0.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
+  { id: "linux-deb", label: "Linux (.deb)", version: "2.1.0", file: "Call-dos-Games-Linux-2.1.0.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
 ].map((d) => ({ ...d, url: LATEST_DOWNLOAD + d.file })) as Download[];

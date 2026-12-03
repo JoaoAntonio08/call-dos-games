@@ -109,17 +109,10 @@ pub fn scancode(code: &str) -> Option<(u16, bool)> {
             _ => None,
         };
     }
-    if let Some(n) = code.strip_prefix('F') {
-        if let Ok(n) = n.parse::<u16>() {
-            return match n {
-                1..=10 => s(0x3A + n),
-                11 => s(0x57),
-                12 => s(0x58),
-                _ => None,
-            };
-        }
-    }
+    // só a grafia exata do navegador: "F04", "f4" ou "F4 " não podem virar F4 e escapar do corte de Alt+F4
     match code {
+        "F1" => s(0x3B), "F2" => s(0x3C), "F3" => s(0x3D), "F4" => s(0x3E), "F5" => s(0x3F), "F6" => s(0x40),
+        "F7" => s(0x41), "F8" => s(0x42), "F9" => s(0x43), "F10" => s(0x44), "F11" => s(0x57), "F12" => s(0x58),
         "Escape" => s(0x01), "Minus" => s(0x0C), "Equal" => s(0x0D), "Backspace" => s(0x0E), "Tab" => s(0x0F),
         "BracketLeft" => s(0x1A), "BracketRight" => s(0x1B), "Enter" => s(0x1C), "ControlLeft" => s(0x1D),
         "Semicolon" => s(0x27), "Quote" => s(0x28), "Backquote" => s(0x29), "ShiftLeft" => s(0x2A), "Backslash" => s(0x2B),
@@ -406,6 +399,9 @@ mod testes {
         assert_eq!(scancode("F1"), Some((0x3B, false)));
         assert_eq!(scancode("F10"), Some((0x44, false)));
         assert_eq!(scancode("F12"), Some((0x58, false)));
+        for apelido in ["F04", "f4", "F4 ", "F+4", "F13", "Digit00", "keyW", "Keyw"] {
+            assert_eq!(scancode(apelido), None, "{apelido}");
+        }
         assert_eq!(scancode("ArrowUp"), Some((0x48, true)));
         assert_eq!(scancode("ControlRight"), Some((0x1D, true)));
         assert_eq!(scancode("MetaLeft"), None);
@@ -422,6 +418,7 @@ mod testes {
         let alt: HashSet<String> = ["AltLeft".to_string()].into();
         assert!(!permitido("Tab", &alt));
         assert!(!permitido("F4", &alt));
+        assert!(!permitido("F04", &alt), "apelido de F4 não escapa do corte");
         assert!(permitido("KeyW", &alt));
         let ctrl: HashSet<String> = ["ControlLeft".to_string()].into();
         assert!(!permitido("Escape", &ctrl));
