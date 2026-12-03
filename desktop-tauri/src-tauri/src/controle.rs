@@ -137,7 +137,9 @@ pub fn permitido(code: &str, apertadas: &HashSet<String>) -> bool {
     match code {
         "Tab" | "F4" | "Escape" | "Space" if alt => false,
         "Escape" if ctrl => false,
-        "Delete" | "End" if ctrl && alt => false,
+        "Delete" | "End" | "Backspace" if ctrl && alt => false,
+        // Ctrl+Alt+F1..F12 troca de terminal no Linux (sai da sessão gráfica)
+        c if ctrl && alt && c.starts_with('F') => false,
         _ => scancode(code).is_some(),
     }
 }
@@ -159,6 +161,121 @@ pub fn absoluto(x: f64, y: f64, janela: (i32, i32, i32, i32), area: (i32, i32, i
     let ny = ((py - ay as f64) * 65535.0 / (ah.max(2) - 1) as f64).round() as i32;
     (nx.clamp(0, 65535), ny.clamp(0, 65535))
 }
+
+/// Estado inteiro do controle, no formato do XInput (o mesmo que o site manda).
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Pad {
+    pub b: u16,
+    pub lt: u8,
+    pub rt: u8,
+    pub lx: i16,
+    pub ly: i16,
+    pub rx: i16,
+    pub ry: i16,
+}
+
+/// Sem o botão Guide (0x0400) e o bit sem uso (0x0800): o Guide abre a Game Bar do Windows ou o Steam.
+pub const BOTOES_PERMITIDOS: u16 = !0x0C00;
+
+/// Texto da confirmação (igual nos dois sistemas).
+pub fn texto_confirmacao(jogo: &str, quem: &str) -> String {
+    format!(
+        "Liberar o controle de {jogo} para {quem}?\n\n\
+         {quem} vai mexer só no jogo, e só enquanto a janela dele estiver na frente: teclado, mouse e controle.\n\n\
+         Para retomar a qualquer hora: Ctrl+Shift+F12. A liberação acaba sozinha em 30 minutos."
+    )
+}
+
+/// Scancode (o mesmo de `scancode`) → código de tecla do Linux (evdev). No bloco principal os dois são iguais;
+/// as teclas "estendidas" (setas, Home, Ctrl/Alt da direita...) têm código próprio.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn tecla_linux(sc: u16, estendida: bool) -> Option<u16> {
+    if !estendida {
+        return match sc {
+            0x01..=0x58 => Some(sc),
+            0x73 => Some(89), // KEY_RO (ABNT /?)
+            _ => None,
+        };
+    }
+    match sc {
+        0x1C => Some(96),  // KEY_KPENTER
+        0x1D => Some(97),  // KEY_RIGHTCTRL
+        0x35 => Some(98),  // KEY_KPSLASH
+        0x38 => Some(100), // KEY_RIGHTALT
+        0x47 => Some(102), // KEY_HOME
+        0x48 => Some(103), // KEY_UP
+        0x49 => Some(104), // KEY_PAGEUP
+        0x4B => Some(105), // KEY_LEFT
+        0x4D => Some(106), // KEY_RIGHT
+        0x4F => Some(107), // KEY_END
+        0x50 => Some(108), // KEY_DOWN
+        0x51 => Some(109), // KEY_PAGEDOWN
+        0x52 => Some(110), // KEY_INSERT
+        0x53 => Some(111), // KEY_DELETE
+        _ => None,
+    }
+}
+
+/// O nome do processo bate com o executável do jogo? No Linux o nome vem cortado em 15 letras
+/// ("eldenring-win64" para "eldenring-win64-shipping.exe"), então vale o começo.
+pub fn mesmo_programa(processo: &str, exe: &str) -> bool {
+    processo == exe || (processo.chars().count() == 15 && exe.starts_with(processo))
+}
+
+/// O controle no formato do Linux (evdev, como o driver xpad do controle de Xbox): (tipo, código, valor).
+/// Tipo 1 = botão, 3 = eixo. O Y dos analógicos é invertido (no XInput, para cima é positivo).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn pad_linux(p: &Pad) -> Vec<(u16, u16, i32)> {
+    const BOTOES: [(u16, u16); 10] = [
+        (0x1000, 0x130), // A → BTN_SOUTH
+        (0x2000, 0x131), // B → BTN_EAST
+        (0x4000, 0x133), // X → BTN_NORTH (como o xpad)
+        (0x8000, 0x134), // Y → BTN_WEST
+        (0x0100, 0x136), // LB → BTN_TL
+        (0x0200, 0x137), // RB → BTN_TR
+        (0x0020, 0x13a), // Back → BTN_SELECT
+        (0x0010, 0x13b), // Start → BTN_START
+        (0x0040, 0x13d), // L3 → BTN_THUMBL
+        (0x0080, 0x13e), // R3 → BTN_THUMBR
+    ];
+    let b = p.b & BOTOES_PERMITIDOS;
+    let mut v: Vec<(u16, u16, i32)> = BOTOES.iter().map(|(bit, code)| (1, *code, i32::from(b & bit != 0))).collect();
+    let inv = |y: i16| (-(y as i32)).clamp(-32768, 32767);
+    let hat = |menos: u16, mais: u16| i32::from(b & mais != 0) - i32::from(b & menos != 0);
+    v.extend([
+        (3, 0x00, p.lx as i32),         // ABS_X
+        (3, 0x01, inv(p.ly)),           // ABS_Y
+        (3, 0x03, p.rx as i32),         // ABS_RX
+        (3, 0x04, inv(p.ry)),           // ABS_RY
+        (3, 0x02, p.lt as i32),         // ABS_Z (gatilho esquerdo)
+        (3, 0x05, p.rt as i32),         // ABS_RZ (gatilho direito)
+        (3, 0x10, hat(0x0004, 0x0008)), // ABS_HAT0X: esquerda -1, direita 1
+        (3, 0x11, hat(0x0001, 0x0002)), // ABS_HAT0Y: cima -1, baixo 1
+    ]);
+    v
+}
+
+/// Quanto mexer o mouse (relativo) para chegar no ponto: o Linux não tem "mover para", então o app vê onde
+/// o ponteiro está e anda a diferença (até 400 por vez; o próximo movimento corrige o resto).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn passo_ate(alvo: (i32, i32), agora: (i32, i32)) -> (i32, i32) {
+    ((alvo.0 - agora.0).clamp(-400, 400), (alvo.1 - agora.1).clamp(-400, 400))
+}
+
+/// O ponto (0 a 1) dentro da área do jogo, em pixels da tela.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn ponto_na_area(x: f64, y: f64, area: (i32, i32, i32, i32)) -> (i32, i32) {
+    let (ax, ay, w, h) = area;
+    (
+        ax + (x.clamp(0.0, 1.0) * (w.max(1) - 1) as f64).round() as i32,
+        ay + (y.clamp(0.0, 1.0) * (h.max(1) - 1) as f64).round() as i32,
+    )
+}
+
+#[cfg(windows)]
+pub use win as plat;
+#[cfg(target_os = "linux")]
+pub use lin as plat;
 
 /* ------------------------------------------------------------------ Windows */
 
@@ -257,7 +374,15 @@ pub mod win {
         mouse(dx.clamp(-400, 400), dy.clamp(-400, 400), 0, MOUSEEVENTF_MOVE);
     }
 
-    pub fn botao(b: u8, apertar: bool) {
+    /// Nada a preparar no Windows (o SendInput já existe); no Linux é aqui que nascem os dispositivos virtuais.
+    pub fn abrir() -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn fechar() {}
+
+    pub fn botao(hwnd: isize, b: u8, apertar: bool) {
+        prender(hwnd);
         let f = match (b, apertar) {
             (0, true) => MOUSEEVENTF_LEFTDOWN,
             (0, false) => MOUSEEVENTF_LEFTUP,
@@ -330,14 +455,7 @@ pub mod win {
     /// Confirmação no próprio Windows (o site não consegue apertar "Sim" por ninguém).
     pub fn confirmar(jogo: &str, quem: &str) -> bool {
         let titulo: Vec<u16> = "Call dos Games — passar o controle\0".encode_utf16().collect();
-        let texto: Vec<u16> = format!(
-            "Liberar o controle de {jogo} para {quem}?\n\n\
-             {quem} vai mexer só no jogo, e só enquanto a janela dele estiver na frente: teclado, mouse e controle. \
-             O mouse fica preso na janela do jogo.\n\n\
-             Para retomar a qualquer hora: Ctrl+Shift+F12. A liberação acaba sozinha em 30 minutos.\0"
-        )
-        .encode_utf16()
-        .collect();
+        let texto: Vec<u16> = format!("{}\0", super::texto_confirmacao(jogo, quem)).encode_utf16().collect();
         unsafe {
             MessageBoxW(
                 std::ptr::null_mut(),
@@ -354,8 +472,8 @@ pub mod win {
     }
 
     /// Controle de Xbox virtual numa linha só dele: recebe o estado; quando o canal fecha, o controle é desligado.
-    pub fn ligar_controle() -> Result<Sender<vigem_client::XGamepad>, String> {
-        let (tx, rx) = mpsc::channel::<vigem_client::XGamepad>();
+    pub fn ligar_controle() -> Result<Sender<super::Pad>, String> {
+        let (tx, rx) = mpsc::channel::<super::Pad>();
         let (pronto_tx, pronto_rx) = mpsc::channel::<Result<(), String>>();
         std::thread::spawn(move || {
             let cliente = match vigem_client::Client::connect() {
@@ -371,7 +489,16 @@ pub mod win {
                 return;
             }
             let _ = pronto_tx.send(Ok(()));
-            while let Ok(estado) = rx.recv() {
+            while let Ok(p) = rx.recv() {
+                let estado = vigem_client::XGamepad {
+                    buttons: vigem_client::XButtons { raw: p.b & super::BOTOES_PERMITIDOS },
+                    left_trigger: p.lt,
+                    right_trigger: p.rt,
+                    thumb_lx: p.lx,
+                    thumb_ly: p.ly,
+                    thumb_rx: p.rx,
+                    thumb_ry: p.ry,
+                };
                 if alvo.update(&estado).is_err() {
                     break;
                 }
@@ -385,6 +512,283 @@ pub mod win {
             Ok(Err(e)) => Err(e),
             Err(_) => Err("O controle virtual demorou para ligar.".into()),
         }
+    }
+}
+
+
+/* ------------------------------------------------------------------ Linux */
+// Teclado, mouse e controle virtuais pelo uinput do kernel (vale no X11 e no Wayland, como o Steam faz).
+// "Jogo na frente" e a área dele vêm do X11; no Wayland, pelo XWayland, onde rodam os jogos do Proton/Wine.
+// Jogo nativo de Wayland nunca conta como "na frente", então ali o controle não chega (de propósito).
+
+#[cfg(target_os = "linux")]
+pub mod lin {
+    use super::Pad;
+    use evdev::uinput::VirtualDevice;
+    use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, BusType, InputEvent, InputId, KeyCode, RelativeAxisCode, UinputAbsSetup};
+    use std::sync::mpsc::{self, Sender};
+    use std::sync::Mutex;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, Window};
+    use x11rb::rust_connection::RustConnection;
+
+    pub const SEM_UINPUT: &str = "No Linux, o app precisa de acesso ao /dev/uinput para passar o controle (o mesmo que o Steam usa para controles). \
+Rode uma vez no terminal e tente de novo: echo 'KERNEL==\"uinput\", SUBSYSTEM==\"misc\", TAG+=\"uaccess\", OPTIONS+=\"static_node=uinput\"' | \
+sudo tee /etc/udev/rules.d/60-calldosgames-uinput.rules && sudo modprobe uinput && sudo udevadm control --reload && sudo udevadm trigger";
+
+    struct X {
+        c: RustConnection,
+        raiz: Window,
+        ativa: u32,
+        pid: u32,
+        lista: u32,
+    }
+
+    struct Disp {
+        teclado: VirtualDevice,
+        mouse: VirtualDevice,
+    }
+
+    static XC: Mutex<Option<X>> = Mutex::new(None);
+    static DISP: Mutex<Option<Disp>> = Mutex::new(None);
+
+    fn conectar() -> Option<X> {
+        let (c, n) = x11rb::connect(None).ok()?;
+        let raiz = c.setup().roots.get(n)?.root;
+        let atomo = |nome: &[u8]| -> Option<u32> { Some(c.intern_atom(false, nome).ok()?.reply().ok()?.atom) };
+        let ativa = atomo(b"_NET_ACTIVE_WINDOW")?;
+        let pid = atomo(b"_NET_WM_PID")?;
+        let lista = atomo(b"_NET_CLIENT_LIST")?;
+        Some(X { c, raiz, ativa, pid, lista })
+    }
+
+    fn com_x<T>(f: impl FnOnce(&X) -> Option<T>) -> Option<T> {
+        let mut g = XC.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_none() {
+            *g = conectar();
+        }
+        let r = g.as_ref().and_then(f);
+        if r.is_none() {
+            // a conexão pode ter caído (XWayland reiniciou): na próxima tenta de novo
+            *g = None;
+        }
+        r
+    }
+
+    fn prop32(x: &X, w: Window, atomo: u32, tipo: AtomEnum, n: u32) -> Vec<u32> {
+        x.c.get_property(false, w, atomo, tipo, 0, n)
+            .ok()
+            .and_then(|r| r.reply().ok())
+            .and_then(|r| r.value32().map(|v| v.collect()))
+            .unwrap_or_default()
+    }
+
+    fn pid_da(x: &X, w: Window) -> Option<u32> {
+        prop32(x, w, x.pid, AtomEnum::CARDINAL, 1).first().copied()
+    }
+
+    pub fn jogo_na_frente(pids: &[u32]) -> bool {
+        com_x(|x| {
+            let w = prop32(x, x.raiz, x.ativa, AtomEnum::WINDOW, 1).first().copied().unwrap_or(0);
+            Some(w != 0 && pid_da(x, w).is_some_and(|p| pids.contains(&p)))
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn janela_do_jogo(pids: &[u32]) -> Option<isize> {
+        com_x(|x| {
+            let mut melhor: Option<(Window, i64)> = None;
+            for w in prop32(x, x.raiz, x.lista, AtomEnum::WINDOW, 4096) {
+                if !pid_da(x, w).is_some_and(|p| pids.contains(&p)) {
+                    continue;
+                }
+                let Some(g) = x.c.get_geometry(w).ok().and_then(|r| r.reply().ok()) else { continue };
+                let area = g.width as i64 * g.height as i64;
+                if area > 0 && melhor.is_none_or(|(_, a)| area > a) {
+                    melhor = Some((w, area));
+                }
+            }
+            Some(melhor.map(|(w, _)| w as isize))
+        })
+        .flatten()
+    }
+
+    pub fn janela_existe(h: isize) -> bool {
+        com_x(|x| Some(x.c.get_geometry(h as Window).ok()?.reply().is_ok())).unwrap_or(false)
+    }
+
+    /// Área do jogo na tela (x, y, largura, altura).
+    pub fn area_do_jogo(h: isize) -> Option<(i32, i32, i32, i32)> {
+        com_x(|x| {
+            let w = h as Window;
+            let g = x.c.get_geometry(w).ok()?.reply().ok()?;
+            let t = x.c.translate_coordinates(w, x.raiz, 0, 0).ok()?.reply().ok()?;
+            Some((t.dst_x as i32, t.dst_y as i32, g.width as i32, g.height as i32))
+        })
+    }
+
+    fn ponteiro() -> Option<(i32, i32)> {
+        com_x(|x| {
+            let p = x.c.query_pointer(x.raiz).ok()?.reply().ok()?;
+            Some((p.root_x as i32, p.root_y as i32))
+        })
+    }
+
+    fn dentro(h: isize) -> bool {
+        match (area_do_jogo(h), ponteiro()) {
+            (Some((ax, ay, w, hh)), Some((px, py))) => px >= ax && py >= ay && px < ax + w && py < ay + hh,
+            _ => false,
+        }
+    }
+
+    fn erro(e: std::io::Error) -> String {
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound => SEM_UINPUT.to_string(),
+            _ => format!("Não deu para criar o teclado virtual: {e}"),
+        }
+    }
+
+    /// Cria o teclado e o mouse virtuais (somem no `fechar`, e o kernel solta tudo o que estava apertado).
+    pub fn abrir() -> Result<(), String> {
+        let mut g = DISP.lock().unwrap_or_else(|e| e.into_inner());
+        if g.is_some() {
+            return Ok(());
+        }
+        let mut teclas = AttributeSet::<KeyCode>::new();
+        for c in 1..=111u16 {
+            teclas.insert(KeyCode(c));
+        }
+        let teclado = VirtualDevice::builder().map_err(erro)?.name("Call dos Games - teclado").with_keys(&teclas).map_err(erro)?.build().map_err(erro)?;
+        let mut botoes = AttributeSet::<KeyCode>::new();
+        for b in [KeyCode::BTN_LEFT, KeyCode::BTN_RIGHT, KeyCode::BTN_MIDDLE] {
+            botoes.insert(b);
+        }
+        let mut eixos = AttributeSet::<RelativeAxisCode>::new();
+        for e in [RelativeAxisCode::REL_X, RelativeAxisCode::REL_Y, RelativeAxisCode::REL_WHEEL] {
+            eixos.insert(e);
+        }
+        let mouse = VirtualDevice::builder()
+            .map_err(erro)?
+            .name("Call dos Games - mouse")
+            .with_keys(&botoes)
+            .map_err(erro)?
+            .with_relative_axes(&eixos)
+            .map_err(erro)?
+            .build()
+            .map_err(erro)?;
+        *g = Some(Disp { teclado, mouse });
+        Ok(())
+    }
+
+    pub fn fechar() {
+        DISP.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
+    fn emitir(mouse: bool, ev: &[InputEvent]) {
+        if let Some(d) = DISP.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            let _ = if mouse { d.mouse.emit(ev) } else { d.teclado.emit(ev) };
+        }
+    }
+
+    pub fn tecla(sc: u16, estendida: bool, apertar: bool) {
+        if let Some(k) = super::tecla_linux(sc, estendida) {
+            emitir(false, &[InputEvent::new(1, k, i32::from(apertar))]);
+        }
+    }
+
+    fn rel(dx: i32, dy: i32) {
+        let mut ev = Vec::with_capacity(2);
+        if dx != 0 {
+            ev.push(InputEvent::new(2, RelativeAxisCode::REL_X.0, dx));
+        }
+        if dy != 0 {
+            ev.push(InputEvent::new(2, RelativeAxisCode::REL_Y.0, dy));
+        }
+        if !ev.is_empty() {
+            emitir(true, &ev);
+        }
+    }
+
+    pub fn mover(h: isize, x: f64, y: f64) {
+        let (Some(area), Some(agora)) = (area_do_jogo(h), ponteiro()) else { return };
+        let (dx, dy) = super::passo_ate(super::ponto_na_area(x, y, area), agora);
+        rel(dx, dy);
+    }
+
+    pub fn mover_rel(_h: isize, dx: i32, dy: i32) {
+        rel(dx.clamp(-400, 400), dy.clamp(-400, 400));
+    }
+
+    /// Sem como prender o ponteiro no Wayland: o clique só sai com o ponteiro em cima do jogo.
+    pub fn botao(h: isize, b: u8, apertar: bool) {
+        if apertar && !dentro(h) {
+            return;
+        }
+        let code = match b {
+            0 => KeyCode::BTN_LEFT,
+            1 => KeyCode::BTN_MIDDLE,
+            2 => KeyCode::BTN_RIGHT,
+            _ => return,
+        };
+        emitir(true, &[InputEvent::new(1, code.0, i32::from(apertar))]);
+    }
+
+    pub fn roda(dy: i32) {
+        emitir(true, &[InputEvent::new(2, RelativeAxisCode::REL_WHEEL.0, dy.clamp(-5, 5))]);
+    }
+
+    pub fn prender(_h: isize) {}
+
+    pub fn soltar_ponteiro() {}
+
+    /// No Linux o controle virtual não precisa de driver: se o teclado nasceu, o controle também nasce.
+    pub fn tem_driver_de_controle() -> bool {
+        true
+    }
+
+    /// Controle de Xbox virtual (mesmo fabricante e modelo, para o Steam/SDL reconhecerem os botões).
+    pub fn ligar_controle() -> Result<Sender<Pad>, String> {
+        let mut botoes = AttributeSet::<KeyCode>::new();
+        for (_, code, _) in super::pad_linux(&Pad::default()).iter().filter(|(t, _, _)| *t == 1) {
+            botoes.insert(KeyCode(*code));
+        }
+        let eixo = |code: AbsoluteAxisCode, min: i32, max: i32, fuzz: i32, flat: i32| UinputAbsSetup::new(code, AbsInfo::new(0, min, max, fuzz, flat, 0));
+        let mut dev = VirtualDevice::builder()
+            .map_err(erro)?
+            .name("Microsoft X-Box 360 pad (Call dos Games)")
+            .input_id(InputId::new(BusType::BUS_USB, 0x045e, 0x028e, 0x0110))
+            .with_keys(&botoes)
+            .map_err(erro)?
+            .with_absolute_axis(&eixo(AbsoluteAxisCode::ABS_X, -32768, 32767, 16, 128))
+            .map_err(erro)?
+            .with_absolute_axis(&eixo(AbsoluteAxisCode::ABS_Y, -32768, 32767, 16, 128))
+            .map_err(erro)?
+            .with_absolute_axis(&eixo(AbsoluteAxisCode::ABS_RX, -32768, 32767, 16, 128))
+            .map_err(erro)?
+            .with_absolute_axis(&eixo(AbsoluteAxisCode::ABS_RY, -32768, 32767, 16, 128))
+            .map_err(erro)?
+            .with_absolute_axis(&eixo(AbsoluteAxisCode::ABS_Z, 0, 255, 0, 0))
+            .map_err(erro)?
+            .with_absolute_axis(&eixo(AbsoluteAxisCode::ABS_RZ, 0, 255, 0, 0))
+            .map_err(erro)?
+            .with_absolute_axis(&eixo(AbsoluteAxisCode::ABS_HAT0X, -1, 1, 0, 0))
+            .map_err(erro)?
+            .with_absolute_axis(&eixo(AbsoluteAxisCode::ABS_HAT0Y, -1, 1, 0, 0))
+            .map_err(erro)?
+            .build()
+            .map_err(erro)?;
+        let (tx, rx) = mpsc::channel::<Pad>();
+        std::thread::spawn(move || {
+            let ev = |p: &Pad| super::pad_linux(p).into_iter().map(|(t, c, v)| InputEvent::new(t, c, v)).collect::<Vec<_>>();
+            while let Ok(p) = rx.recv() {
+                if dev.emit(&ev(&p)).is_err() {
+                    break;
+                }
+            }
+            // solta tudo antes de o controle sumir
+            let _ = dev.emit(&ev(&Pad::default()));
+        });
+        Ok(tx)
     }
 }
 
@@ -450,6 +854,40 @@ mod testes {
         assert_eq!(nome_limpo("  Pedro\n\u{7}  "), "Pedro");
         assert_eq!(nome_limpo(""), "Alguém");
         assert_eq!(nome_limpo(&"a".repeat(80)).len(), 40);
+    }
+
+    #[test]
+    fn linux_teclas_controle_e_nome_de_processo() {
+        assert_eq!(tecla_linux(0x1E, false), Some(30), "A");
+        assert_eq!(tecla_linux(0x58, false), Some(88), "F12");
+        assert_eq!(tecla_linux(0x48, true), Some(103), "seta para cima");
+        assert_eq!(tecla_linux(0x1D, true), Some(97), "Ctrl da direita");
+        assert_eq!(tecla_linux(0x5B, true), None, "Windows/Super nunca");
+        // toda tecla que o site manda tem código no Linux
+        for c in ["KeyQ", "Digit5", "F11", "Space", "ArrowLeft", "NumpadEnter", "Delete", "IntlRo", "ShiftRight"] {
+            let (sc, ext) = scancode(c).unwrap();
+            assert!(tecla_linux(sc, ext).is_some(), "{c}");
+        }
+        let ctrl_alt: HashSet<String> = ["ControlLeft".to_string(), "AltLeft".to_string()].into();
+        assert!(!permitido("F2", &ctrl_alt), "Ctrl+Alt+F2 troca de terminal");
+        assert!(!permitido("Backspace", &ctrl_alt));
+        assert!(permitido("KeyW", &ctrl_alt));
+
+        assert!(mesmo_programa("eldenring.exe", "eldenring.exe"));
+        assert!(mesmo_programa("hollow_knight.e", "hollow_knight.exe"), "cortado em 15 letras");
+        assert!(!mesmo_programa("hollow", "hollow_knight.exe"), "começo curto não vale");
+
+        let p = Pad { b: 0x1000 | 0x0001 | 0x0400, lt: 255, ly: 32767, ry: -32768, ..Pad::default() };
+        let v = pad_linux(&p);
+        assert!(v.contains(&(1, 0x130, 1)), "A");
+        assert!(v.contains(&(3, 0x11, -1)), "cruz para cima");
+        assert!(v.contains(&(3, 0x01, -32767)), "analógico para cima vira negativo");
+        assert!(v.contains(&(3, 0x04, 32767)), "sem estourar o i16");
+        assert!(v.contains(&(3, 0x02, 255)), "gatilho");
+        assert!(!v.iter().any(|(t, c, _)| *t == 1 && *c == 0x13c), "Guide nunca");
+
+        assert_eq!(ponto_na_area(0.5, 1.0, (100, 50, 801, 601)), (500, 650));
+        assert_eq!(passo_ate((1000, 10), (0, 0)), (400, 10));
     }
 
     #[test]

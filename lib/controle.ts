@@ -65,3 +65,8 @@ export const NEUTRAL_PAD: PadEvent = { t: "g", b: 0, lt: 0, rt: 0, lx: 0, ly: 0,
 export function grantStillValid(c: { gen: number; genNow: number; sameRoom: boolean; sharing: boolean; present: boolean; stillAsked: boolean }): boolean {
   return c.gen === c.genNow && c.sameRoom && c.sharing && c.present && c.stillAsked;
 }
+
+/** Um "cancela" só vale de quem pediu ou de quem está jogando: os outros não atrapalham o pedido alheio. */
+export function cancelApplies(sender: string, askers: readonly string[], playing: string | null): boolean {
+  return askers.includes(sender) || playing === sender;
+}

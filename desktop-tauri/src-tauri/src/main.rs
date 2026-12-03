@@ -725,8 +725,8 @@ async fn cdg_update(app: AppHandle, webview: Webview) -> Result<String, String> 
 }
 
 /* ------------------------------------------------------------------ passar o controle */
-// Quem assiste à transmissão joga no PC de quem transmite. O site só pede e repassa os comandos;
-// as travas (confirmação no Windows, só com o jogo na frente, atalho para retomar, prazo) ficam aqui.
+// Quem assiste à transmissão joga no PC de quem transmite (Windows ou Linux). O site só pede e repassa os
+// comandos; as travas (confirmação do sistema, só com o jogo na frente, atalho para retomar, prazo) ficam aqui.
 
 #[derive(Default)]
 struct Controle(Mutex<Option<Sessao>>);
@@ -740,30 +740,29 @@ struct Sessao {
     botoes: HashSet<u8>,
     /// jogo fora da frente: tudo já foi solto
     fora: bool,
-    #[cfg(windows)]
-    pad: Option<std::sync::mpsc::Sender<vigem_client::XGamepad>>,
+    pad: Option<std::sync::mpsc::Sender<controle::Pad>>,
 }
 
 static SESSAO_ID: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn soltar_tudo(s: &mut Sessao) {
-    use controle::win;
+    use controle::plat;
     for c in s.teclas.drain() {
         if let Some((sc, ext)) = controle::scancode(&c) {
-            win::tecla(sc, ext, false);
+            plat::tecla(sc, ext, false);
         }
     }
     for b in s.botoes.drain() {
-        win::botao(b, false);
+        plat::botao(s.hwnd, b, false);
     }
     if let Some(p) = &s.pad {
-        let _ = p.send(vigem_client::XGamepad::default());
+        let _ = p.send(controle::Pad::default());
     }
-    win::soltar_ponteiro();
+    plat::soltar_ponteiro();
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn soltar_tudo(s: &mut Sessao) {
     s.teclas.clear();
     s.botoes.clear();
@@ -775,6 +774,8 @@ fn parar_controle(app: &AppHandle, motivo: &str) {
     let Some(mut s) = tirada else { return };
     soltar_tudo(&mut s);
     drop(s); // fecha o canal: o controle virtual é desligado
+    #[cfg(any(windows, target_os = "linux"))]
+    controle::plat::fechar();
     let _ = app.global_shortcut().unregister(controle::ATALHO_PANICO);
     let _ = app.emit("cdg:controle-parou", motivo);
     if motivo == "atalho" {
@@ -782,8 +783,9 @@ fn parar_controle(app: &AppHandle, motivo: &str) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn vigiar_controle(app: AppHandle, id: u64) {
+    use controle::plat;
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(400));
         let motivo = {
@@ -792,10 +794,10 @@ fn vigiar_controle(app: AppHandle, id: u64) {
             let Some(s) = g.as_mut().filter(|s| s.id == id) else { return };
             if std::time::Instant::now() >= s.ate {
                 Some("prazo")
-            } else if !controle::win::janela_existe(s.hwnd) {
+            } else if !plat::janela_existe(s.hwnd) {
                 Some("jogo-fechou")
             } else {
-                if !controle::win::jogo_na_frente(&s.pids) && !s.fora {
+                if !plat::jogo_na_frente(&s.pids) && !s.fora {
                     soltar_tudo(s);
                     s.fora = true;
                 }
@@ -809,24 +811,41 @@ fn vigiar_controle(app: AppHandle, id: u64) {
     });
 }
 
+/// A confirmação numa janela do próprio sistema (o site não consegue apertar "Sim" por ninguém).
+#[cfg(windows)]
+fn confirmar_controle(_app: &AppHandle, jogo: &str, quem: &str) -> bool {
+    controle::win::confirmar(jogo, quem)
+}
+
+#[cfg(target_os = "linux")]
+fn confirmar_controle(app: &AppHandle, jogo: &str, quem: &str) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    app.dialog()
+        .message(controle::texto_confirmacao(jogo, quem))
+        .title("Call dos Games — passar o controle")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("Liberar".into(), "Agora não".into()))
+        .blocking_show()
+}
+
 #[derive(Serialize)]
 struct Liberado {
     jogo: String,
     pad: bool,
 }
 
-/// Quem transmite libera o controle do jogo aberto para `quem` (com confirmação do próprio Windows).
+/// Quem transmite libera o controle do jogo aberto para `quem` (com confirmação do próprio sistema).
 #[tauri::command]
 async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) -> Result<Liberado, String> {
     so_do_site(&webview, &app.state::<Estado>())?;
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = quem;
-        Err("Passar o controle só funciona no app de Windows por enquanto.".into())
+        Err("Passar o controle só funciona no app de Windows ou de Linux.".into())
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        use controle::win;
+        use controle::plat;
         if app.state::<Controle>().0.lock().unwrap().is_some() {
             return Err("O controle já está com alguém. Retome antes (Ctrl+Shift+F12).".into());
         }
@@ -834,12 +853,13 @@ async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) ->
         // qual jogo está aberto: os que a pessoa adicionou primeiro, depois a lista pronta
         let Ok(mut sys) = System::new() else { return Err("Não deu para ver os programas abertos.".into()) };
         let abertos = nomes_abertos(&mut sys);
+        let aberto = |exe: &str| abertos.iter().any(|n| controle::mesmo_programa(n, exe));
         let achado = {
             let e = app.state::<Estado>();
             let meus = e.meus.lock().unwrap();
-            meus.iter().find(|(exe, _)| abertos.contains(*exe)).map(|(x, n)| (x.clone(), n.clone()))
+            meus.iter().find(|(exe, _)| aberto(exe)).map(|(x, n)| (x.clone(), n.clone()))
         }
-        .or_else(|| jogos::CONHECIDOS.iter().find(|(exe, _)| abertos.contains(*exe)).map(|(x, n)| (x.to_string(), n.to_string())));
+        .or_else(|| jogos::CONHECIDOS.iter().find(|(exe, _)| aberto(exe)).map(|(x, n)| (x.to_string(), n.to_string())));
         let Some((exe, jogo)) = achado else {
             return Err("Abra o jogo primeiro: o app só libera o controle de um jogo que ele reconhece.".into());
         };
@@ -849,23 +869,27 @@ async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) ->
         let pids: Vec<u32> = sys
             .processes()
             .iter()
-            .filter(|(_, p)| p.name().to_string_lossy().to_lowercase() == exe)
+            .filter(|(_, p)| controle::mesmo_programa(&p.name().to_string_lossy().to_lowercase(), &exe))
             .map(|(pid, _)| pid.as_u32())
             .collect();
-        let Some(hwnd) = win::janela_do_jogo(&pids) else {
+        let Some(hwnd) = plat::janela_do_jogo(&pids) else {
             return Err(format!("Não achei a janela do {jogo}. Deixe ele aberto, sem minimizar."));
         };
-        let (j, q) = (jogo.clone(), quem.clone());
-        let sim = tauri::async_runtime::spawn_blocking(move || win::confirmar(&j, &q)).await.unwrap_or(false);
+        // teclado e mouse virtuais antes da confirmação: no Linux, sem acesso ao uinput, já avisa como liberar
+        plat::abrir()?;
+        let (a, j, q) = (app.clone(), jogo.clone(), quem.clone());
+        let sim = tauri::async_runtime::spawn_blocking(move || confirmar_controle(&a, &j, &q)).await.unwrap_or(false);
         if !sim {
+            plat::fechar();
             return Err("recusado".into());
         }
         // sem o atalho de retomar funcionando, não libera (outro programa pode ter pegado Ctrl+Shift+F12)
         let atalhos = app.global_shortcut();
         if atalhos.register(controle::ATALHO_PANICO).is_err() && !atalhos.is_registered(controle::ATALHO_PANICO) {
+            plat::fechar();
             return Err("O atalho de retomar (Ctrl+Shift+F12) está sendo usado por outro programa. Feche-o e tente de novo.".into());
         }
-        let pad = if win::tem_driver_de_controle() { win::ligar_controle().ok() } else { None };
+        let pad = if plat::tem_driver_de_controle() { plat::ligar_controle().ok() } else { None };
         let id = SESSAO_ID.fetch_add(1, SeqCst) + 1;
         let tem_pad = pad.is_some();
         {
@@ -899,18 +923,18 @@ async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) ->
 #[tauri::command]
 fn cdg_controle_evento(app: AppHandle, webview: Webview, ev: controle::Evento) -> Result<bool, String> {
     so_do_site(&webview, &app.state::<Estado>())?;
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = ev;
         Err("sem-controle".into())
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        use controle::{win, Evento};
+        use controle::{plat, Evento};
         let ctl = app.state::<Controle>();
         let mut g = ctl.0.lock().unwrap();
         let Some(s) = g.as_mut() else { return Err("sem-controle".into()) };
-        if !win::jogo_na_frente(&s.pids) {
+        if !plat::jogo_na_frente(&s.pids) {
             if !s.fora {
                 soltar_tudo(s);
                 s.fora = true;
@@ -922,7 +946,7 @@ fn cdg_controle_evento(app: AppHandle, webview: Webview, ev: controle::Evento) -
             Evento::Tecla { c, d: true } => {
                 if s.teclas.len() < 16 && !s.teclas.contains(&c) && controle::permitido(&c, &s.teclas) {
                     if let Some((sc, ext)) = controle::scancode(&c) {
-                        win::tecla(sc, ext, true);
+                        plat::tecla(sc, ext, true);
                         s.teclas.insert(c);
                     }
                 }
@@ -930,40 +954,30 @@ fn cdg_controle_evento(app: AppHandle, webview: Webview, ev: controle::Evento) -
             Evento::Tecla { c, d: false } => {
                 if s.teclas.remove(&c) {
                     if let Some((sc, ext)) = controle::scancode(&c) {
-                        win::tecla(sc, ext, false);
+                        plat::tecla(sc, ext, false);
                     }
                 }
             }
             Evento::Mouse { x, y } => {
                 if x.is_finite() && y.is_finite() {
-                    win::mover(s.hwnd, x, y);
+                    plat::mover(s.hwnd, x, y);
                 }
             }
-            Evento::Rel { dx, dy } => win::mover_rel(s.hwnd, dx, dy),
+            Evento::Rel { dx, dy } => plat::mover_rel(s.hwnd, dx, dy),
             Evento::Botao { b, d } if b <= 2 => {
-                win::prender(s.hwnd);
                 if d {
                     if s.botoes.insert(b) {
-                        win::botao(b, true);
+                        plat::botao(s.hwnd, b, true);
                     }
                 } else if s.botoes.remove(&b) {
-                    win::botao(b, false);
+                    plat::botao(s.hwnd, b, false);
                 }
             }
             Evento::Botao { .. } => {}
-            Evento::Roda { dy } => win::roda(dy),
+            Evento::Roda { dy } => plat::roda(dy),
             Evento::Pad { b, lt, rt, lx, ly, rx, ry } => {
                 if let Some(p) = &s.pad {
-                    let _ = p.send(vigem_client::XGamepad {
-                        // sem o botão Guide (abre a Game Bar do Windows)
-                        buttons: vigem_client::XButtons { raw: b & !0x0C00 },
-                        left_trigger: lt,
-                        right_trigger: rt,
-                        thumb_lx: lx,
-                        thumb_ly: ly,
-                        thumb_rx: rx,
-                        thumb_ry: ry,
-                    });
+                    let _ = p.send(controle::Pad { b, lt, rt, lx, ly, rx, ry });
                 }
             }
             Evento::Solta => soltar_tudo(s),
@@ -1021,6 +1035,10 @@ fn main() {
     // O plugin de atualização só entra quando o build tem a chave pública (o do Windows tem).
     // Sem ela (Linux, build local) o plugin derrubaria o app na abertura por falta de plugins.updater.pubkey.
     let builder = if updater_ready() { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
+    // a confirmação do passar o controle no Linux (no Windows é a MessageBox do próprio sistema); o site não ganha
+    // permissão de usar este plugin, só o app chama
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
     builder
         .invoke_handler(tauri::generate_handler![
             cdg_site,

@@ -1,6 +1,6 @@
 "use client";
 
-// Passar o controle: quem assiste à transmissão pede, quem transmite libera (o app de Windows confirma numa
+// Passar o controle: quem assiste à transmissão pede, quem transmite libera (o app de PC, Windows ou Linux, confirma numa
 // janela dele) e aí os comandos de teclado, mouse e controle de quem assiste chegam no jogo de quem transmite.
 // O site só leva e traz; as travas de verdade (só com o jogo na frente, sem teclas de sistema, Ctrl+Shift+F12,
 // prazo de 30 min, jogos com anti-cheat de fora) ficam no app (desktop-tauri/src-tauri/src/controle.rs).
@@ -16,7 +16,7 @@ import { nameInChannel } from "@/lib/store";
 import { toast } from "@/lib/ui";
 import { chime, useVoice } from "@/lib/voice";
 import type { Peer } from "@/lib/use-call";
-import { NEUTRAL_PAD, grantStillValid, padState, pointInVideo, type ControlEvent } from "@/lib/controle";
+import { NEUTRAL_PAD, cancelApplies, grantStillValid, padState, pointInVideo, type ControlEvent } from "@/lib/controle";
 
 interface Desk {
   controleIniciar?: (quem: string) => Promise<{ jogo: string; pad: boolean }>;
@@ -48,11 +48,13 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 let roomNow: Room | null = null;
 // Cada coisa que invalida um pedido (cancelou, saiu, parou de transmitir, trocou de call) muda o número.
-// Quem libera guarda o número de antes da confirmação do Windows e confere de novo depois dela.
+// Quem libera guarda o número de antes da confirmação do sistema e confere de novo depois dela.
 let grantGen = 0;
 const invalidateGrants = () => {
   grantGen++;
 };
+// de quem é a confirmação aberta agora: só o cancelamento ou a saída dessa pessoa a invalidam
+let pendingFor: string | null = null;
 
 function send(to: string, msg: Record<string, unknown>, reliable = true) {
   if (!roomNow) return;
@@ -99,7 +101,7 @@ export function ControleHost() {
         case "pedido": {
           const d = desk();
           if (!room.localParticipant.isScreenShareEnabled) return send(p.identity, { type: "negado", motivo: "A transmissão já acabou." });
-          if (!d?.controleIniciar) return send(p.identity, { type: "negado", motivo: "Passar o controle só funciona com quem transmite no app de Windows." });
+          if (!d?.controleIniciar) return send(p.identity, { type: "negado", motivo: "Passar o controle só funciona com quem transmite no app de PC (Windows ou Linux)." });
           if (s.giving) return send(p.identity, { type: "negado", motivo: `O controle já está com ${s.giving.name}.` });
           if (s.asks.some((a) => a.identity === p.identity)) return;
           useControl.setState({ asks: [...s.asks, { identity: p.identity, name: nameOf(p) }].slice(-4) });
@@ -107,7 +109,9 @@ export function ControleHost() {
           return;
         }
         case "cancela":
-          invalidateGrants();
+          // quem não pediu nem está jogando não cancela nada (nem o pedido dos outros)
+          if (!cancelApplies(p.identity, s.asks.map((a) => a.identity), s.giving?.identity ?? null)) return;
+          if (pendingFor === p.identity) invalidateGrants();
           // desistiu bem na hora em que foi liberado: o controle volta
           if (s.giving?.identity === p.identity) void desk()?.controleParar?.("saiu").catch(() => {});
           useControl.setState({ asks: s.asks.filter((a) => a.identity !== p.identity) });
@@ -156,7 +160,7 @@ export function ControleHost() {
     // quem estava jogando saiu da call, ou quem transmitia saiu
     const onLeft = (p: RemoteParticipant) => {
       const s = useControl.getState();
-      invalidateGrants();
+      if (pendingFor === p.identity) invalidateGrants();
       if (s.giving?.identity === p.identity) void desk()?.controleParar?.("saiu").catch(() => {});
       useControl.setState({
         asks: s.asks.filter((a) => a.identity !== p.identity),
@@ -219,8 +223,9 @@ function AskCard({ who }: { who: Who }) {
     setBusy(true);
     const gen = ++grantGen;
     const roomAt = roomNow;
+    pendingFor = who.identity;
     try {
-      // o app mostra a confirmação do Windows; só segue se a pessoa apertar "Sim" lá
+      // o app mostra a confirmação do sistema (Windows ou Linux); só segue se a pessoa apertar "Sim" lá
       const r = await d.controleIniciar(who.name);
       // a confirmação pode demorar: confere se o pedido ainda vale (mesma call, ainda transmitindo, a pessoa ainda lá e pedindo)
       const valid = grantStillValid({
@@ -247,6 +252,7 @@ function AskCard({ who }: { who: Who }) {
       send(who.identity, { type: "negado", motivo: m === "recusado" ? "Não liberou o controle agora." : m });
       drop();
     } finally {
+      if (pendingFor === who.identity) pendingFor = null;
       setBusy(false);
     }
   };
@@ -263,7 +269,7 @@ function AskCard({ who }: { who: Who }) {
           <p className="mt-1 text-[12.5px] leading-snug text-oat/55">Só o jogo aberto, só com ele na frente. Ctrl+Shift+F12 retoma a qualquer hora.</p>
           <div className="mt-3 flex gap-2">
             <button type="button" disabled={busy} className="btn-ember inline-flex h-9 items-center gap-1.5 px-4 text-[13.5px] disabled:opacity-60" onClick={() => void answer(true)}>
-              <Gamepad2 className="size-4" /> {busy ? "Confirme no Windows…" : "Liberar"}
+              <Gamepad2 className="size-4" /> {busy ? "Confirme na janela do app…" : "Liberar"}
             </button>
             <button type="button" disabled={busy} className="btn-quiet h-9 px-3 text-[13.5px]" onClick={() => void answer(false)}>
               Agora não
@@ -515,7 +521,7 @@ function PlayLayer() {
           <span className="rounded-full bg-ember/90 px-3 py-1.5 text-[12px] font-semibold text-cocoa-0">⏸ O jogo saiu da frente no PC de {playing.name}</span>
         )}
         {padSeen && !playing.pad && (
-          <span className="rounded-full bg-cocoa-0/80 px-3 py-1.5 text-[12px] text-oat/70" title="Quem transmite precisa instalar o driver ViGEmBus para o controle funcionar">
+          <span className="rounded-full bg-cocoa-0/80 px-3 py-1.5 text-[12px] text-oat/70" title="No Windows, quem transmite precisa instalar o driver ViGEmBus para o controle funcionar">
             Controle não chega neste PC: use teclado e mouse
           </span>
         )}

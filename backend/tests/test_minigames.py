@@ -232,6 +232,8 @@ def test_place_names_that_contain_a_close_up_word_still_count():
         ("File:Plantation street.jpg", "Streets in Plantation, Florida"),
         ("File:Signal tower view.jpg", "Views of Catford"),
         ("File:Catania old town.jpg", "Old town of Catania"),
+        ("File:Florida keys.jpg", "Coasts of Florida"),
+        ("File:Cabo Frio.jpg", "Coast of Rio de Janeiro (state)"),
     ]:
         assert mg.pick_photo(_commons(title=title, cats=(cat,)), False, set(), strict=True) is not None, title
 

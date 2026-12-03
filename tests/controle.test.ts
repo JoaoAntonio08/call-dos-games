@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { NEUTRAL_PAD, grantStillValid, padState, pointInVideo } from "../lib/controle.ts";
+import { NEUTRAL_PAD, cancelApplies, grantStillValid, padState, pointInVideo } from "../lib/controle.ts";
+
+test("cancelamento de quem não pediu não atrapalha o pedido dos outros", () => {
+  assert.equal(cancelApplies("ana", ["ana"], null), true);
+  assert.equal(cancelApplies("beto", ["ana"], null), false);
+  assert.equal(cancelApplies("beto", [], "beto"), true, "quem está jogando pode desistir");
+  assert.equal(cancelApplies("beto", [], "ana"), false);
+});
 
 test("liberação que chega depois do pedido perder a validade é desfeita", () => {
   const ok = { gen: 3, genNow: 3, sameRoom: true, sharing: true, present: true, stillAsked: true };
