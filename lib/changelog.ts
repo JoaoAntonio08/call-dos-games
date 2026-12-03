@@ -56,6 +56,7 @@ export const RELEASES: Release[] = [
         tag: "corrigido",
         items: [
           { title: "Fotos reconhecíveis", text: "O Onde foi isso? deixa de fora flor, bicho, prato e outras fotos de perto, e prefere rua, vista e prédio, sem confundir Florença ou Florida com flor." },
+          { title: "Uma abertura só no celular", text: "O celular já abre o app com o ícone, então a animação de entrada não toca mais em seguida. Dá para ver em Aparência › Rever a animação." },
           { title: "Liberação do controle", text: "Se o pedido for cancelado, a pessoa sair ou a transmissão acabar enquanto a confirmação está aberta, o controle não é liberado." },
         ],
       },

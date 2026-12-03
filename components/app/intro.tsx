@@ -3,9 +3,10 @@
 // Animação de entrada do app, uma vez por sessão.
 // Estilizado: uma gota de vidro tingida cresce, aumenta o logo com franja colorida na borda (como lente),
 // solta o logo e some, revelando o app. Normal: o logo aparece e some, rápido.
-// Clique ou qualquer tecla pula. Quem pediu "menos movimento" no sistema não vê.
+// Clique ou qualquer tecla pula. Quem pediu "menos movimento" no sistema não vê, e no celular ela não toca
+// sozinha (o sistema já abre o app com o ícone); "Tocar" nas configurações continua funcionando.
 import { useEffect, useState } from "react";
-import { prefersReducedMotion, tintColor, useLook } from "@/lib/aparencia";
+import { isPhone, prefersReducedMotion, tintColor, useLook } from "@/lib/aparencia";
 import { useStore } from "@/lib/store";
 
 const SEEN = "cdg:intro-vista";
@@ -39,7 +40,7 @@ export function Intro() {
   const [run, setRun] = useState<null | { mode: "estilizado" | "normal"; key: number }>(null);
   // primeira abertura da sessão (depois de montar: o HTML do servidor não tem a animação)
   useEffect(() => {
-    if (!intro || alreadySeen() || prefersReducedMotion()) return;
+    if (!intro || alreadySeen() || prefersReducedMotion() || isPhone()) return;
     const f = requestAnimationFrame(() => setRun({ mode: style, key: 0 }));
     return () => cancelAnimationFrame(f);
     // eslint-disable-next-line react-hooks/exhaustive-deps

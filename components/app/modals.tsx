@@ -661,7 +661,7 @@ function LookTab({ goTo }: { goTo: (tab: string) => void }) {
         <label className="flex items-center justify-between gap-4 py-1">
           <span>
             <span className="block text-[14.5px]">Animação ao abrir o app</span>
-            <span className="text-[12.5px] text-oat/50">Clique ou aperte uma tecla para pular</span>
+            <span className="text-[12.5px] text-oat/50">Clique ou aperte uma tecla para pular. No celular não toca sozinha: o sistema já abre com o ícone.</span>
           </span>
           <Toggle checked={look.intro} onChange={(x) => look.set({ intro: x })} label="Animação ao abrir o app" />
         </label>
