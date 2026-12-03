@@ -135,6 +135,16 @@ export function lighter(hex: string, amount = 0.18): string {
   return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, "0")}`;
 }
 
+/** Celular (tela de toque, sem mouse): o próprio sistema já mostra o ícone ao abrir o app, então a nossa
+ *  animação de entrada não toca sozinha, para não ter duas aberturas seguidas. */
+export function isPhone(): boolean {
+  try {
+    return window.matchMedia("(pointer: coarse) and (hover: none)").matches;
+  } catch {
+    return false;
+  }
+}
+
 /** Quem pediu ao sistema menos movimento não vê animação de entrada. */
 export function prefersReducedMotion(): boolean {
   try {
