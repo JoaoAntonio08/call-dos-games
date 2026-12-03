@@ -16,7 +16,8 @@ permissions:
 
 jobs:
   linux:
-    if: github.ref == 'refs/heads/main'
+    # roda em qualquer branch (para testar antes de juntar: o AppImage fica nos artefatos do run);
+    # anexar numa release só a partir da main
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
