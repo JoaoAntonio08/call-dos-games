@@ -39,3 +39,8 @@ strip = true
 # Linux: liga WebRTC e captura de microfone/câmera no WebKitGTK (vêm desligados por padrão)
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2.0", features = ["v2_38"] }
+# Passar o controle no Linux: teclado, mouse e controle virtuais pelo uinput do kernel (X11 e Wayland),
+# janela do jogo na frente pelo X11/XWayland e a confirmação numa janela do sistema
+evdev = "0.13"
+x11rb = "0.13"
+tauri-plugin-dialog = "2"

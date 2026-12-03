@@ -802,7 +802,7 @@ _CLOSEUP = re.compile(
 _SCENE = re.compile(
     r"\b(streets?|roads?|avenues?|buildings?|views?|landscapes?|skylines?|cityscapes?|panoramas?|squares?|plazas?|"
     r"churches|cathedrals|bridges|beaches|harbou?rs?|ports?|railway stations?|markets?|mountains?|rivers?|lakes?|"
-    r"monuments?|towers?|castles?|temples?|mosques?|palaces?|neighbou?rhoods?|districts?|aerial|coast(lines?)?|"
+    r"monuments?|towers?|castles?|temples?|mosques?|palaces?|neighbou?rhoods?|districts?|aerial|coasts?|coastlines?|"
     r"waterfronts?|parks?|villages?|towns?|old town|historic centre|historic center)\b",
     re.I,
 )
