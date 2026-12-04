@@ -262,7 +262,19 @@ function VoiceRow({ server, channel, active }: { server: Server; channel: Channe
       <Link
         href={`/app/s/${server.id}/${channel.id}`}
         data-nav-channel
-        onDoubleClick={() => void v.join(channel.id)}
+        onDoubleClick={async () => {
+          // já está em outra call: um clique a mais por engano não pode tirar você de lá
+          if (v.channelId && v.channelId !== channel.id) {
+            const cur = server.channels.find((c) => c.id === v.channelId)?.name;
+            const ok = await ask({
+              title: "Trocar de call?",
+              text: `Você está ${cur ? `na call 🔊 ${cur}` : "em outra call"}. Entrar em 🔊 ${channel.name} tira você de lá. Para pôr música na sua call, não precisa trocar: use /tocar em qualquer chat.`,
+              ok: "Trocar de call",
+            });
+            if (!ok) return;
+          }
+          void v.join(channel.id);
+        }}
         className={`flex h-9 items-center gap-2 rounded-[9px] px-2 text-[15px] ${
           active ? "bg-cocoa-4 font-semibold text-oat" : here ? "text-oat" : "text-oat/55 hover:bg-cocoa-3 hover:text-oat/90"
         }`}

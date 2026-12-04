@@ -52,6 +52,7 @@ export const RELEASES: Release[] = [
         tag: "corrigido",
         items: [
           { title: "Aparelhos escolhidos", text: "O microfone, a saída de som e a câmera escolhidos não voltam mais para o padrão do Windows ao reabrir o app. Se não pegar logo, escolha de novo uma vez em Configurações › Voz e vídeo." },
+          { title: "Sem sair da call sem querer", text: "Clique duplo num canal de voz quando você já está em outra call agora pergunta antes de trocar. Para pôr música, não precisa trocar de call: /tocar em qualquer chat toca na sua." },
           { title: "Aviso do controle", text: "Quando não dá para pedir o controle, o aviso diz o motivo: quem transmite está no navegador ou precisa atualizar o app." },
           { title: "Cancelar pedido", text: "Quem cancela o próprio pedido não atrapalha mais o pedido de outra pessoa." },
           { title: "Litoral no Onde foi isso?", text: "Fotos de costa e litoral voltaram a entrar no jogo." },
