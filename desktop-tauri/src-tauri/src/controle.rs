@@ -395,7 +395,8 @@ pub mod win {
         mouse(0, 0, 0, f);
     }
 
-    pub fn roda(dy: i32) {
+    /// O ponteiro já fica preso na janela do jogo (ClipCursor), então a roda só chega nele.
+    pub fn roda(_h: isize, dy: i32) {
         let passos = dy.clamp(-5, 5) * 120;
         mouse(0, 0, passos as u32, MOUSEEVENTF_WHEEL);
     }
@@ -733,7 +734,11 @@ sudo tee /etc/udev/rules.d/60-calldosgames-uinput.rules && sudo modprobe uinput 
         emitir(true, &[InputEvent::new(1, code.0, i32::from(apertar))]);
     }
 
-    pub fn roda(dy: i32) {
+    /// Igual ao clique: a roda só sai com o ponteiro em cima do jogo (senão rolaria a janela de baixo dele).
+    pub fn roda(h: isize, dy: i32) {
+        if !dentro(h) {
+            return;
+        }
         emitir(true, &[InputEvent::new(2, RelativeAxisCode::REL_WHEEL.0, dy.clamp(-5, 5))]);
     }
 
@@ -780,7 +785,11 @@ sudo tee /etc/udev/rules.d/60-calldosgames-uinput.rules && sudo modprobe uinput 
         let (tx, rx) = mpsc::channel::<Pad>();
         std::thread::spawn(move || {
             let ev = |p: &Pad| super::pad_linux(p).into_iter().map(|(t, c, v)| InputEvent::new(t, c, v)).collect::<Vec<_>>();
-            while let Ok(p) = rx.recv() {
+            while let Ok(mut p) = rx.recv() {
+                // só o estado mais recente importa: a fila nunca cresce, nem atrasa o "soltar tudo"
+                while let Ok(depois) = rx.try_recv() {
+                    p = depois;
+                }
                 if dev.emit(&ev(&p)).is_err() {
                     break;
                 }

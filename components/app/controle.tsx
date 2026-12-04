@@ -101,7 +101,8 @@ export function ControleHost() {
         case "pedido": {
           const d = desk();
           if (!room.localParticipant.isScreenShareEnabled) return send(p.identity, { type: "negado", motivo: "A transmissão já acabou." });
-          if (!d?.controleIniciar) return send(p.identity, { type: "negado", motivo: "Passar o controle só funciona com quem transmite no app de PC (Windows ou Linux)." });
+          if (!d) return send(p.identity, { type: "negado", motivo: "Quem transmite está no navegador. Passar o controle só funciona transmitindo pelo app de PC (Windows ou Linux)." });
+          if (!d.controleIniciar) return send(p.identity, { type: "negado", motivo: "O app de quem transmite está desatualizado: precisa atualizar (2.1.0 ou mais novo) e reabrir." });
           if (s.giving) return send(p.identity, { type: "negado", motivo: `O controle já está com ${s.giving.name}.` });
           if (s.asks.some((a) => a.identity === p.identity)) return;
           useControl.setState({ asks: [...s.asks, { identity: p.identity, name: nameOf(p) }].slice(-4) });

@@ -33,6 +33,33 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "2.9.1",
+    date: "2026-12-04",
+    title: "Controle no Linux",
+    summary: "Passar o controle agora funciona com quem transmite pelo app de Linux, e o microfone, a saída de som e a câmera que você escolheu voltam a valer toda vez que abre o app.",
+    scene: "jogos",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          {
+            title: "Passar o controle no Linux",
+            text: "Quem transmite pelo app de Linux 2.1.1 também pode liberar o controle: teclado, mouse e controle de Xbox virtual, com a confirmação numa janela do sistema. Funciona com jogos do Proton/Wine. Se o sistema pedir, o app mostra o comando para liberar o acesso uma vez só.",
+          },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Aparelhos escolhidos", text: "O microfone, a saída de som e a câmera escolhidos não voltam mais para o padrão do Windows ao reabrir o app. Se não pegar logo, escolha de novo uma vez em Configurações › Voz e vídeo." },
+          { title: "Aviso do controle", text: "Quando não dá para pedir o controle, o aviso diz o motivo: quem transmite está no navegador ou precisa atualizar o app." },
+          { title: "Cancelar pedido", text: "Quem cancela o próprio pedido não atrapalha mais o pedido de outra pessoa." },
+          { title: "Litoral no Onde foi isso?", text: "Fotos de costa e litoral voltaram a entrar no jogo." },
+        ],
+      },
+    ],
+  },
+  {
     version: "2.9.0",
     date: "2026-12-03",
     title: "Passa o controle",
@@ -583,8 +610,8 @@ export interface Download {
 }
 
 export const DOWNLOADS: Download[] = [
-  { id: "windows", label: "Windows", version: "2.1.0", file: "Call-dos-Games-Windows-2.1.0.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
+  { id: "windows", label: "Windows", version: "2.1.1", file: "Call-dos-Games-Windows-2.1.1.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
   { id: "android", label: "Android", version: "1.2.0", file: "Call-dos-Games-Android-1.2.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
-  { id: "linux", label: "Linux (AppImage)", version: "2.1.0", file: "Call-dos-Games-Linux-2.1.0.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
-  { id: "linux-deb", label: "Linux (.deb)", version: "2.1.0", file: "Call-dos-Games-Linux-2.1.0.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
+  { id: "linux", label: "Linux (AppImage)", version: "2.1.1", file: "Call-dos-Games-Linux-2.1.1.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
+  { id: "linux-deb", label: "Linux (.deb)", version: "2.1.1", file: "Call-dos-Games-Linux-2.1.1.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
 ].map((d) => ({ ...d, url: LATEST_DOWNLOAD + d.file })) as Download[];

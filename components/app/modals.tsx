@@ -26,6 +26,7 @@ import { LogoMark } from "./intro";
 import { Room } from "livekit-client";
 import { DOWNLOADS, SITE_URL } from "@/lib/changelog";
 import { saveDevice, savedDevices } from "@/lib/use-call";
+import { pickSavedDevice } from "@/lib/devices";
 
 export function Modals() {
   const modal = useUI((s) => s.modal);
@@ -1518,9 +1519,9 @@ function VoiceTab() {
               <span className="mb-1 block text-[13px] text-oat/60">{label}</span>
               <select
                 className="field h-10 !py-0"
-                defaultValue={room?.getActiveDevice(k) ?? savedDevices()[k] ?? ""}
+                defaultValue={room?.getActiveDevice(k) ?? pickSavedDevice(savedDevices()[k], devices[k]) ?? ""}
                 onChange={(e) => {
-                  saveDevice(k, e.target.value);
+                  saveDevice(k, e.target.value, devices[k].find((d) => d.deviceId === e.target.value)?.label);
                   if (room) void room.switchActiveDevice(k, e.target.value).catch(() => {});
                 }}
               >
