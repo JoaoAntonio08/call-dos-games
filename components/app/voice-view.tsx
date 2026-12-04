@@ -152,6 +152,9 @@ export function VoiceView({ channel, server }: { channel: Channel; server: Serve
               {v.joining === channel.id ? "Conectando…" : v.channelId ? "Trocar para esta call" : "Entrar na call"}
             </button>
             <p className="mt-3 text-[12.5px] text-oat/40">{v.prefs.ptt ? "Você entra com apertar-para-falar." : v.prefs.startMuted ? "Você entra mutado." : "Você entra com o microfone ligado."}</p>
+            {v.channelId && v.channelId !== channel.id && (
+              <p className="mt-2 text-[12.5px] text-oat/55">Trocar tira você da call em que está. Para pôr música nela, não precisa trocar: use /tocar em qualquer chat.</p>
+            )}
           </div>
         </div>
       )}
