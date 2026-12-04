@@ -324,7 +324,7 @@ export function DevicesPanel({ room, onClose }: { room: Room; onClose: () => voi
             onChange={async (e) => {
               const id = e.target.value;
               setActive((a) => ({ ...a, [k]: id }));
-              saveDevice(k, id);
+              saveDevice(k, id, devices[k].find((d) => d.deviceId === id)?.label);
               await room.switchActiveDevice(k, id).catch(() => {});
             }}
             className="field h-10 !py-0 text-[13px]"

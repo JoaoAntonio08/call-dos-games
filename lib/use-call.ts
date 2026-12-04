@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SpeakingDetector } from "./speaking";
+import { parseSavedDevices, pickSavedDevice, type DeviceKind, type SavedDevices } from "./devices";
 import { problemFromDisconnect, problemFromError, type CallProblem } from "./call-errors";
 import {
   AudioPresets,
@@ -30,20 +31,21 @@ export const OWN_AUDIO_OFF = { restrictOwnAudio: true } as const;
  * Aparelhos escolhidos (microfone, saída de som, câmera) ficam salvos neste aparelho.
  * Sem isso toda call começava no padrão do Windows. Se o aparelho salvo some (fone desligado),
  * a call usa o padrão e volta para o escolhido assim que ele reaparece.
+ * O id do aparelho muda entre aberturas do app, então o nome também fica salvo (ver lib/devices.ts).
  */
-export type DeviceKind = "audioinput" | "audiooutput" | "videoinput";
+export type { DeviceKind } from "./devices";
 const DEVICES_KEY = "cdg:devices";
-export function savedDevices(): Partial<Record<DeviceKind, string>> {
+export function savedDevices(): SavedDevices {
   try {
-    const v = JSON.parse(localStorage.getItem(DEVICES_KEY) || "{}");
-    return v && typeof v === "object" ? v : {};
+    return parseSavedDevices(JSON.parse(localStorage.getItem(DEVICES_KEY) || "{}"));
   } catch {
     return {};
   }
 }
-export function saveDevice(kind: DeviceKind, id: string) {
+export function saveDevice(kind: DeviceKind, id: string, label?: string) {
   try {
-    localStorage.setItem(DEVICES_KEY, JSON.stringify({ ...savedDevices(), [kind]: id }));
+    const name = label?.trim();
+    localStorage.setItem(DEVICES_KEY, JSON.stringify({ ...savedDevices(), [kind]: name ? { id, label: name } : { id } }));
   } catch {
     /* sem armazenamento: vale só para esta call */
   }
@@ -52,10 +54,15 @@ export function saveDevice(kind: DeviceKind, id: string) {
 export async function applySavedDevices(r: Room) {
   const saved = savedDevices();
   for (const kind of ["audioinput", "audiooutput", "videoinput"] as DeviceKind[]) {
-    const id = saved[kind];
-    if (!id || r.getActiveDevice(kind) === id) continue;
+    const s = saved[kind];
+    if (!s) continue;
     const list = await Room.getLocalDevices(kind, false).catch(() => [] as MediaDeviceInfo[]);
-    if (list.some((d) => d.deviceId === id)) await r.switchActiveDevice(kind, id).catch(() => {});
+    const id = pickSavedDevice(s, list);
+    if (!id) continue;
+    // achou pelo nome com outro id: guarda o id novo para a próxima vez
+    if (id !== s.id) saveDevice(kind, id, s.label);
+    // a saída de som sempre reaplica: o LiveKit marca o id salvo como ativo mesmo quando ele não existe mais
+    if (r.getActiveDevice(kind) !== id || kind === "audiooutput") await r.switchActiveDevice(kind, id).catch(() => {});
   }
 }
 
@@ -298,10 +305,10 @@ export function useCall() {
             echoCancellation: true,
             noiseSuppression: opts.noiseSuppression ?? true,
             autoGainControl: true,
-            ...(dev.audioinput ? { deviceId: { ideal: dev.audioinput } } : {}),
+            ...(dev.audioinput ? { deviceId: { ideal: dev.audioinput.id } } : {}),
           },
-          videoCaptureDefaults: { resolution: VideoPresets.h720.resolution, ...(dev.videoinput ? { deviceId: { ideal: dev.videoinput } } : {}) },
-          ...(dev.audiooutput ? { audioOutput: { deviceId: dev.audiooutput } } : {}),
+          videoCaptureDefaults: { resolution: VideoPresets.h720.resolution, ...(dev.videoinput ? { deviceId: { ideal: dev.videoinput.id } } : {}) },
+          ...(dev.audiooutput ? { audioOutput: { deviceId: dev.audiooutput.id } } : {}),
           publishDefaults: { videoCodec: "vp8", simulcast: true, dtx: true, red: true },
         });
         roomRef.current = r;

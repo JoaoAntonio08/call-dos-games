@@ -974,7 +974,7 @@ fn cdg_controle_evento(app: AppHandle, webview: Webview, ev: controle::Evento) -
                 }
             }
             Evento::Botao { .. } => {}
-            Evento::Roda { dy } => plat::roda(dy),
+            Evento::Roda { dy } => plat::roda(s.hwnd, dy),
             Evento::Pad { b, lt, rt, lx, ly, rx, ry } => {
                 if let Some(p) = &s.pad {
                     let _ = p.send(controle::Pad { b, lt, rt, lx, ly, rx, ry });
