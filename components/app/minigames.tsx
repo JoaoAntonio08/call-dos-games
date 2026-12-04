@@ -548,9 +548,36 @@ function QuinaView({ channelId, g, name }: { channelId: string; g: GameView; nam
  * 200x200 dentro da tela, que é o mínimo que o YouTube aceita; o botão dá o play com um clique de verdade
  * quando o navegador segura o som automático.
  */
+const SNIPPET_VOL_KEY = "cdg:adivinhe-volume";
+function savedSnippetVolume(): number {
+  try {
+    const v = Number(localStorage.getItem(SNIPPET_VOL_KEY));
+    return localStorage.getItem(SNIPPET_VOL_KEY) !== null && Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 90;
+  } catch {
+    return 90;
+  }
+}
+
 function Snippet({ videoId, start }: { videoId: string; start: number }) {
   const mount = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
+  // volume só deste jogo, salvo neste aparelho (vale para as próximas rodadas)
+  const [volume, setVolumeState] = useState(savedSnippetVolume);
+  const volumeRef = useRef(volume);
+  const changeVolume = (v: number) => {
+    volumeRef.current = v;
+    setVolumeState(v);
+    try {
+      localStorage.setItem(SNIPPET_VOL_KEY, String(v));
+    } catch {
+      /* sem armazenamento: vale só agora */
+    }
+    try {
+      player.current?.setVolume(v);
+    } catch {
+      /* player ainda carregando: o volume entra no onReady */
+    }
+  };
   const [state, setState] = useState<"loading" | "blocked" | "playing" | "error">("loading");
   useEffect(() => {
     let dead = false;
@@ -567,7 +594,7 @@ function Snippet({ videoId, start }: { videoId: string; start: number }) {
           events: {
             onReady: (e) => {
               if (dead) return;
-              e.target.setVolume(90);
+              e.target.setVolume(volumeRef.current);
               e.target.playVideo();
               // se em 1,5 s não começou, o navegador segurou o som: mostra o botão
               window.setTimeout(() => {
@@ -614,6 +641,23 @@ function Snippet({ videoId, start }: { videoId: string; start: number }) {
         >
           {state === "loading" ? "Carregando a música…" : "▶ Tocar o trecho"}
         </button>
+      )}
+      {state !== "error" && (
+        <label className="flex w-full max-w-[260px] items-center gap-2 text-[13px] text-oat/60">
+          <span aria-hidden>{volume === 0 ? "🔇" : volume < 50 ? "🔉" : "🔊"}</span>
+          <input
+            type="range"
+            className="range w-full text-oat"
+            min={0}
+            max={100}
+            step={5}
+            value={volume}
+            style={{ ["--fill" as string]: `${volume}%` }}
+            onChange={(e) => changeVolume(Number(e.target.value))}
+            aria-label="Volume da música do jogo"
+          />
+          <span className="w-9 text-right tabular-nums">{volume}%</span>
+        </label>
       )}
     </>
   );
