@@ -46,6 +46,10 @@ export const RELEASES: Release[] = [
             title: "Passar o controle no Linux",
             text: "Quem transmite pelo app de Linux 2.1.1 também pode liberar o controle: teclado, mouse e controle de Xbox virtual, com a confirmação numa janela do sistema. Funciona com jogos do Proton/Wine. Se o sistema pedir, o app mostra o comando para liberar o acesso uma vez só.",
           },
+          {
+            title: "Volume no Adivinhe a música",
+            text: "Um controle embaixo do trecho abaixa ou aumenta só a música do jogo. Fica salvo para as próximas rodadas.",
+          },
         ],
       },
       {
