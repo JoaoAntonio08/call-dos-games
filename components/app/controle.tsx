@@ -19,7 +19,7 @@ import type { Peer } from "@/lib/use-call";
 import { NEUTRAL_PAD, cancelApplies, grantStillValid, padState, pointInVideo, type ControlEvent } from "@/lib/controle";
 
 interface Desk {
-  controleIniciar?: (quem: string) => Promise<{ jogo: string; pad: boolean }>;
+  controleIniciar?: (quem: string) => Promise<{ jogo: string; pad: boolean; atalho?: string }>;
   controleEvento?: (ev: ControlEvent) => Promise<boolean>;
   controleParar?: (motivo?: string) => Promise<void>;
   onControleParou?: (cb: (motivo: string) => void) => () => void;
@@ -35,7 +35,7 @@ interface ControlState {
   /** quem transmite: pedidos esperando resposta */
   asks: Who[];
   /** quem transmite: com quem está o controle agora */
-  giving: (Who & { game: string }) | null;
+  giving: (Who & { game: string; key: string }) | null;
   /** quem assiste: o controle que está comigo */
   playing: (Who & { game: string; pad: boolean; paused?: boolean }) | null;
   /** quem assiste: de quem pedi */
@@ -243,7 +243,7 @@ function AskCard({ who }: { who: Who }) {
         drop();
         return;
       }
-      useControl.setState((s) => ({ giving: { ...who, game: r.jogo }, asks: s.asks.filter((a) => a.identity !== who.identity) }));
+      useControl.setState((s) => ({ giving: { ...who, game: r.jogo, key: r.atalho || "Ctrl+Shift+F12" }, asks: s.asks.filter((a) => a.identity !== who.identity) }));
       send(who.identity, { type: "liberado", jogo: r.jogo, pad: r.pad });
       for (const other of useControl.getState().asks) send(other.identity, { type: "negado", motivo: `O controle ficou com ${who.name}.` });
       useControl.setState({ asks: [] });
@@ -267,7 +267,7 @@ function AskCard({ who }: { who: Who }) {
           <p className="mt-1 text-[14.5px] leading-snug">
             <b>{who.name}</b> quer jogar no seu PC pela transmissão.
           </p>
-          <p className="mt-1 text-[12.5px] leading-snug text-oat/55">Só o jogo aberto, só com ele na frente. Ctrl+Shift+F12 retoma a qualquer hora.</p>
+          <p className="mt-1 text-[12.5px] leading-snug text-oat/55">Só o jogo aberto, só com ele na frente. Um atalho de teclado retoma a qualquer hora (a janela do app diz qual).</p>
           <div className="mt-3 flex gap-2">
             <button type="button" disabled={busy} className="btn-ember inline-flex h-9 items-center gap-1.5 px-4 text-[13.5px] disabled:opacity-60" onClick={() => void answer(true)}>
               <Gamepad2 className="size-4" /> {busy ? "Confirme na janela do app…" : "Liberar"}
@@ -293,7 +293,7 @@ function GivingBar() {
     <div role="status" className="fixed left-1/2 top-3 z-[66] flex -translate-x-1/2 items-center gap-3 rounded-full bg-cocoa-0/95 py-1.5 pl-4 pr-1.5 text-[13px] shadow-[0_10px_30px_rgb(0_0_0/0.45)]">
       <Gamepad2 className="size-4 shrink-0 text-moss" />
       <span className="truncate">
-        <b>{g.name}</b> está jogando {g.game} · <span className="text-oat/55">Ctrl+Shift+F12 retoma</span>
+        <b>{g.name}</b> está jogando {g.game} · <span className="text-oat/55">{g.key} retoma</span>
       </span>
       <button type="button" className="press rounded-full bg-ember/20 px-3 py-1 font-semibold text-ember-2 hover:bg-ember/30" onClick={() => void desk()?.controleParar?.("parou").catch(() => {})}>
         Retomar

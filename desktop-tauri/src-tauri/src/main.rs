@@ -18,11 +18,11 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::webview::{NewWindowFeatures, NewWindowResponse, PermissionKind, PermissionResponse};
+use tauri::webview::{DownloadEvent, NewWindowFeatures, NewWindowResponse, PermissionKind, PermissionResponse};
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Url, Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_autostart::ManagerExt as _;
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
@@ -37,6 +37,26 @@ mod updater_channel_tests {
     #[test]
     fn desktop_uses_its_own_release_channel() {
         assert!(UPDATE_MANIFEST.ends_with("/releases/download/desktop-latest/latest.json"));
+    }
+}
+
+#[cfg(test)]
+mod download_tests {
+    use super::download_do_projeto;
+    use tauri::Url;
+
+    fn ok(u: &str) -> bool {
+        download_do_projeto(&Url::parse(u).unwrap())
+    }
+
+    #[test]
+    fn so_os_arquivos_das_versoes_do_projeto() {
+        assert!(ok("https://github.com/JoaoAntonio08/call-dos-games/releases/latest/download/Call-dos-Games-Windows-2.1.1.exe"));
+        assert!(ok("https://release-assets.githubusercontent.com/github-production-release-asset/1/abc?x=1"));
+        assert!(!ok("https://github.com/JoaoAntonio08/call-dos-games"));
+        assert!(!ok("https://github.com/outra-pessoa/repo/releases/latest/download/x.exe"));
+        assert!(!ok("http://github.com/JoaoAntonio08/call-dos-games/releases/latest/download/x.exe"));
+        assert!(!ok("https://evil.example/JoaoAntonio08/call-dos-games/releases/latest/download/x.exe"));
     }
 }
 
@@ -245,6 +265,10 @@ fn navegar(app: &AppHandle, url: &Url) -> bool {
     if app.state::<Estado>().do_site(url) {
         return true;
     }
+    // instalador do próprio projeto: baixa aqui mesmo (o on_download põe em Downloads e mostra a pasta)
+    if download_do_projeto(url) {
+        return true;
+    }
     if matches!(url.scheme(), "http" | "https") {
         if cfg!(target_os = "linux") {
             // aqui não dá para saber se é a janela ou um iframe (anúncio dentro do player, por exemplo):
@@ -254,6 +278,48 @@ fn navegar(app: &AppHandle, url: &Url) -> bool {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
     false
+}
+
+/// Arquivo publicado nas versões do projeto no GitHub (e o redirecionamento para onde ele fica guardado).
+/// Antes ia para o navegador, que abria e fechava sem o download aparecer; agora o app baixa sozinho.
+fn download_do_projeto(url: &Url) -> bool {
+    if url.scheme() != "https" || url.port().is_some_and(|p| p != 443) {
+        return false;
+    }
+    let caminho = url.path();
+    match url.host_str() {
+        Some("github.com") => caminho.starts_with("/JoaoAntonio08/call-dos-games/releases/") && caminho.contains("/download/"),
+        Some("objects.githubusercontent.com" | "release-assets.githubusercontent.com") => caminho.starts_with("/github-production-release-asset"),
+        _ => false,
+    }
+}
+
+/// Avisa o site (que mostra "Baixando…" / "Baixou") — versões antigas do site só ignoram.
+fn avisar_download(app: &AppHandle, evento: &str, nome: &str) {
+    let nome = serde_json::to_string(nome).unwrap_or_default();
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent({evento:?}, {{ detail: {nome} }}))"));
+    }
+}
+
+/// Downloads da janela principal (instalador, anexo do chat, "baixar meus dados"): vão para a pasta
+/// Downloads de sempre, o site avisa, e no fim a pasta abre com o arquivo marcado.
+fn baixando(app: &AppHandle, evento: DownloadEvent<'_>) -> bool {
+    match evento {
+        DownloadEvent::Requested { destination, .. } => {
+            let nome = destination.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            avisar_download(app, "cdg:baixando", &nome);
+        }
+        DownloadEvent::Finished { path, success, .. } => match path.filter(|_| success) {
+            Some(p) => {
+                avisar_download(app, "cdg:baixou", &p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                let _ = tauri_plugin_opener::reveal_item_in_dir(&p);
+            }
+            None => avisar_download(app, "cdg:baixou", ""),
+        },
+        _ => {}
+    }
+    true
 }
 
 /// Iframe que o site pode carregar no Linux: só HTTPS na porta padrão, e só os caminhos que o site usa
@@ -361,7 +427,7 @@ fn criar_janela(app: &AppHandle, mostrar_agora: bool) -> tauri::Result<WebviewWi
     let ponte = include_str!("ponte.js")
         .replace("__ORIGEM__", &e.origem)
         .replace("__VERSAO__", env!("CARGO_PKG_VERSION"));
-    let (h_nav, h_nova) = (app.clone(), app.clone());
+    let (h_nav, h_nova, h_baixa) = (app.clone(), app.clone(), app.clone());
     let origem = e.origem.clone();
 
     let mut b = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -373,6 +439,7 @@ fn criar_janela(app: &AppHandle, mostrar_agora: bool) -> tauri::Result<WebviewWi
         .initialization_script(ponte)
         .on_navigation(move |url| navegar(&h_nav, url))
         .on_new_window(move |url, recursos| nova_janela(&h_nova, url, recursos))
+        .on_download(move |_, evento| baixando(&h_baixa, evento))
         // microfone, câmera, tela e notificações só para o site do app
         .on_permission_request(move |wv, tipo| {
             let do_site = wv.url().is_ok_and(|u| u.origin().ascii_serialization() == origem);
@@ -392,6 +459,12 @@ fn criar_janela(app: &AppHandle, mostrar_agora: bool) -> tauri::Result<WebviewWi
                 PermissionResponse::Default
             }
         });
+    // o painel de mídia do Windows (Win + volume) mostrava o título da música do YouTube, o que entregava a
+    // resposta no "Adivinhe a música": o app não se registra mais nele. Os três primeiros são os padrões do Tauri.
+    #[cfg(windows)]
+    {
+        b = b.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling");
+    }
     b = match (j.x, j.y) {
         (Some(x), Some(y)) if na_tela(app, x, y) => b.position(x, y),
         _ => b.center(),
@@ -774,6 +847,21 @@ fn soltar_tudo(s: &mut Sessao) {
     s.botoes.clear();
 }
 
+/// Desliga os atalhos de retomar que o app pegou.
+fn soltar_atalhos(app: &AppHandle) {
+    let atalhos = app.global_shortcut();
+    for a in controle::ATALHOS_PANICO {
+        if atalhos.is_registered(*a) {
+            let _ = atalhos.unregister(*a);
+        }
+    }
+}
+
+/// É um dos atalhos de retomar?
+fn e_atalho_de_retomar(atalho: &Shortcut) -> bool {
+    controle::ATALHOS_PANICO.iter().any(|a| a.parse::<Shortcut>().is_ok_and(|s| s.id() == atalho.id()))
+}
+
 /// Acaba a sessão (atalho, prazo, jogo fechado, quem joga devolveu ou quem transmite parou).
 fn parar_controle(app: &AppHandle, motivo: &str) {
     let tirada = app.state::<Controle>().0.lock().unwrap().take();
@@ -782,7 +870,7 @@ fn parar_controle(app: &AppHandle, motivo: &str) {
     drop(s); // fecha o canal: o controle virtual é desligado
     #[cfg(any(windows, target_os = "linux"))]
     controle::plat::fechar();
-    let _ = app.global_shortcut().unregister(controle::ATALHO_PANICO);
+    soltar_atalhos(app);
     let _ = app.emit("cdg:controle-parou", motivo);
     if motivo == "atalho" {
         avisar(app, "Você retomou o controle", "Ninguém mais mexe no seu jogo.");
@@ -819,15 +907,15 @@ fn vigiar_controle(app: AppHandle, id: u64) {
 
 /// A confirmação numa janela do próprio sistema (o site não consegue apertar "Sim" por ninguém).
 #[cfg(windows)]
-fn confirmar_controle(_app: &AppHandle, jogo: &str, quem: &str) -> bool {
-    controle::win::confirmar(jogo, quem)
+fn confirmar_controle(_app: &AppHandle, jogo: &str, quem: &str, atalho: &str) -> bool {
+    controle::win::confirmar(jogo, quem, atalho)
 }
 
 #[cfg(target_os = "linux")]
-fn confirmar_controle(app: &AppHandle, jogo: &str, quem: &str) -> bool {
+fn confirmar_controle(app: &AppHandle, jogo: &str, quem: &str, atalho: &str) -> bool {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     app.dialog()
-        .message(controle::texto_confirmacao(jogo, quem))
+        .message(controle::texto_confirmacao(jogo, quem, atalho))
         .title("Call dos Games — passar o controle")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom("Liberar".into(), "Agora não".into()))
@@ -838,6 +926,8 @@ fn confirmar_controle(app: &AppHandle, jogo: &str, quem: &str) -> bool {
 struct Liberado {
     jogo: String,
     pad: bool,
+    /// o atalho de retomar que ficou valendo ("Ctrl+Shift+F12" ou um de reserva)
+    atalho: String,
 }
 
 /// Quem transmite libera o controle do jogo aberto para `quem` (com confirmação do próprio sistema).
@@ -853,7 +943,7 @@ async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) ->
     {
         use controle::plat;
         if app.state::<Controle>().0.lock().unwrap().is_some() {
-            return Err("O controle já está com alguém. Retome antes (Ctrl+Shift+F12).".into());
+            return Err("O controle já está com alguém. Retome antes.".into());
         }
         let quem = controle::nome_limpo(&quem);
         // qual jogo está aberto: os que a pessoa adicionou primeiro, depois a lista pronta
@@ -883,17 +973,20 @@ async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) ->
         };
         // teclado e mouse virtuais antes da confirmação: no Linux, sem acesso ao uinput, já avisa como liberar
         plat::abrir()?;
-        let (a, j, q) = (app.clone(), jogo.clone(), quem.clone());
-        let sim = tauri::async_runtime::spawn_blocking(move || confirmar_controle(&a, &j, &q)).await.unwrap_or(false);
+        // sem um atalho de retomar funcionando, não libera. Outro programa (gravador, overlay da placa de vídeo)
+        // pode ter pegado Ctrl+Shift+F12: aí vale o próximo atalho livre, e a confirmação já diz qual.
+        let atalhos = app.global_shortcut();
+        let Some(atalho) = controle::ATALHOS_PANICO.iter().copied().find(|a| atalhos.is_registered(*a) || atalhos.register(*a).is_ok()) else {
+            plat::fechar();
+            return Err("Os atalhos de retomar (Ctrl+Shift+F12 e os de reserva) estão todos ocupados por outros programas. Feche o gravador de tela ou o overlay da placa de vídeo e tente de novo.".into());
+        };
+        let atalho = controle::nome_atalho(atalho);
+        let (a, j, q, t) = (app.clone(), jogo.clone(), quem.clone(), atalho.clone());
+        let sim = tauri::async_runtime::spawn_blocking(move || confirmar_controle(&a, &j, &q, &t)).await.unwrap_or(false);
         if !sim {
             plat::fechar();
+            soltar_atalhos(&app);
             return Err("recusado".into());
-        }
-        // sem o atalho de retomar funcionando, não libera (outro programa pode ter pegado Ctrl+Shift+F12)
-        let atalhos = app.global_shortcut();
-        if atalhos.register(controle::ATALHO_PANICO).is_err() && !atalhos.is_registered(controle::ATALHO_PANICO) {
-            plat::fechar();
-            return Err("O atalho de retomar (Ctrl+Shift+F12) está sendo usado por outro programa. Feche-o e tente de novo.".into());
         }
         let pad = if plat::tem_driver_de_controle() { plat::ligar_controle().ok() } else { None };
         let id = SESSAO_ID.fetch_add(1, SeqCst) + 1;
@@ -919,9 +1012,9 @@ async fn cdg_controle_iniciar(app: AppHandle, webview: Webview, quem: String) ->
         avisar(
             &app,
             &format!("{quem} está com o controle"),
-            "Deixe o jogo na frente: os comandos só chegam com ele na tela. Para retomar a qualquer hora: Ctrl+Shift+F12.",
+            &format!("Deixe o jogo na frente: os comandos só chegam com ele na tela. Para retomar a qualquer hora: {atalho}."),
         );
-        Ok(Liberado { jogo, pad: tem_pad })
+        Ok(Liberado { jogo, pad: tem_pad, atalho })
     }
 }
 
@@ -1026,7 +1119,7 @@ fn main() {
                     if ev.state != ShortcutState::Pressed {
                         return;
                     }
-                    if atalho.matches(Modifiers::CONTROL | Modifiers::SHIFT, Code::F12) {
+                    if e_atalho_de_retomar(atalho) {
                         // retomar o controle; numa linha à parte porque desregistrar o atalho daqui de dentro trava
                         let a = app.clone();
                         std::thread::spawn(move || parar_controle(&a, "atalho"));

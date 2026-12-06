@@ -5,7 +5,7 @@
 //! - os comandos só chegam ao jogo quando a janela dele está na frente; fora dela, tudo é solto;
 //! - o mouse fica preso na janela do jogo e as teclas de sistema (Win, Alt+Tab, Alt+F4...) não passam;
 //! - jogos com anti-cheat que bane comando simulado nem chegam a liberar;
-//! - Ctrl+Shift+F12 retoma na hora, e a sessão acaba sozinha em 30 minutos.
+//! - Ctrl+Shift+F12 (ou um atalho de reserva, se outro programa já usa esse) retoma na hora, e a sessão acaba sozinha em 30 minutos.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use serde::Deserialize;
@@ -15,8 +15,27 @@ use std::time::Duration;
 /// Tempo máximo de uma sessão; depois disso o controle volta sozinho.
 pub const DURACAO_MAX: Duration = Duration::from_secs(30 * 60);
 
-/// Atalho que retoma o controle na hora (Ctrl+Shift+Esc é o Gerenciador de Tarefas, por isso F12).
-pub const ATALHO_PANICO: &str = "ctrl+shift+f12";
+/// Atalhos que retomam o controle na hora, em ordem (Ctrl+Shift+Esc é o Gerenciador de Tarefas, por isso F12).
+/// Programa de gravação ou overlay da placa de vídeo às vezes já pegou o primeiro: vale o próximo livre.
+/// Ctrl+Alt+F* fica de fora no Linux, onde troca de terminal.
+#[cfg(windows)]
+pub const ATALHOS_PANICO: &[&str] = &["ctrl+shift+f12", "ctrl+alt+f12", "ctrl+shift+f11", "alt+shift+f12"];
+#[cfg(not(windows))]
+pub const ATALHOS_PANICO: &[&str] = &["ctrl+shift+f12", "ctrl+shift+f11", "alt+shift+f12"];
+
+/// "ctrl+shift+f12" → "Ctrl+Shift+F12", para mostrar para a pessoa.
+pub fn nome_atalho(atalho: &str) -> String {
+    atalho
+        .split('+')
+        .map(|p| match p {
+            "ctrl" => "Ctrl".to_string(),
+            "shift" => "Shift".to_string(),
+            "alt" => "Alt".to_string(),
+            outro => outro.to_uppercase(),
+        })
+        .collect::<Vec<_>>()
+        .join("+")
+}
 
 /// Jogos com anti-cheat que trata comando de outro PC como trapaça (pode dar ban): o controle não é liberado.
 pub const BLOQUEADOS: &[&str] = &[
@@ -178,11 +197,11 @@ pub struct Pad {
 pub const BOTOES_PERMITIDOS: u16 = !0x0C00;
 
 /// Texto da confirmação (igual nos dois sistemas).
-pub fn texto_confirmacao(jogo: &str, quem: &str) -> String {
+pub fn texto_confirmacao(jogo: &str, quem: &str, atalho: &str) -> String {
     format!(
         "Liberar o controle de {jogo} para {quem}?\n\n\
          {quem} vai mexer só no jogo, e só enquanto a janela dele estiver na frente: teclado, mouse e controle.\n\n\
-         Para retomar a qualquer hora: Ctrl+Shift+F12. A liberação acaba sozinha em 30 minutos."
+         Para retomar a qualquer hora: {atalho}. A liberação acaba sozinha em 30 minutos."
     )
 }
 
@@ -454,9 +473,9 @@ pub mod win {
     }
 
     /// Confirmação no próprio Windows (o site não consegue apertar "Sim" por ninguém).
-    pub fn confirmar(jogo: &str, quem: &str) -> bool {
+    pub fn confirmar(jogo: &str, quem: &str, atalho: &str) -> bool {
         let titulo: Vec<u16> = "Call dos Games — passar o controle\0".encode_utf16().collect();
-        let texto: Vec<u16> = format!("{}\0", super::texto_confirmacao(jogo, quem)).encode_utf16().collect();
+        let texto: Vec<u16> = format!("{}\0", super::texto_confirmacao(jogo, quem, atalho)).encode_utf16().collect();
         unsafe {
             MessageBoxW(
                 std::ptr::null_mut(),
@@ -903,5 +922,14 @@ mod testes {
     fn jogos_com_anti_cheat_ficam_de_fora() {
         assert!(BLOQUEADOS.contains(&"valorant-win64-shipping.exe"));
         assert!(BLOQUEADOS.iter().all(|e| *e == e.to_lowercase()));
+    }
+
+    #[test]
+    fn atalhos_de_retomar() {
+        assert_eq!(nome_atalho("ctrl+shift+f12"), "Ctrl+Shift+F12");
+        assert_eq!(ATALHOS_PANICO[0], "ctrl+shift+f12");
+        // nenhum atalho de reserva pode ser algo que quem joga consegue mandar sem querer como Alt+F4/Tab
+        assert!(ATALHOS_PANICO.iter().all(|a| a.ends_with("f12") || a.ends_with("f11")));
+        assert!(texto_confirmacao("X", "Y", "Ctrl+Alt+F12").contains("Ctrl+Alt+F12"));
     }
 }
