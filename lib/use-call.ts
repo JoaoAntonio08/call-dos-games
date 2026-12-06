@@ -59,10 +59,15 @@ export async function applySavedDevices(r: Room) {
     const list = await Room.getLocalDevices(kind, false).catch(() => [] as MediaDeviceInfo[]);
     const id = pickSavedDevice(s, list);
     if (!id) continue;
-    // achou pelo nome com outro id: guarda o id novo para a próxima vez
-    if (id !== s.id) saveDevice(kind, id, s.label);
-    // a saída de som sempre reaplica: o LiveKit marca o id salvo como ativo mesmo quando ele não existe mais
-    if (r.getActiveDevice(kind) !== id || kind === "audiooutput") await r.switchActiveDevice(kind, id).catch(() => {});
+    // guarda o id de agora com o nome (também migra o formato antigo, que só tinha o id)
+    const label = list.find((d) => d.deviceId === id)?.label?.trim() || s.label;
+    if (id !== s.id || (label && label !== s.label)) saveDevice(kind, id, label);
+    // compara com o aparelho que o microfone/câmera está usando de verdade: o LiveKit marca o id salvo
+    // como "ativo" antes de abrir o microfone, mesmo quando ele abriu no padrão do Windows
+    const src = kind === "audioinput" ? Track.Source.Microphone : kind === "videoinput" ? Track.Source.Camera : null;
+    const using = src ? r.localParticipant.getTrackPublication(src)?.track?.mediaStreamTrack?.getSettings().deviceId : undefined;
+    if (src && using === id) continue;
+    await r.switchActiveDevice(kind, id).catch(() => {});
   }
 }
 
@@ -340,6 +345,11 @@ export function useCall() {
         r.on(RoomEvent.AudioPlaybackStatusChanged, () => setCanPlayAudio(r.canPlaybackAudio));
         // fone ligado/desligado ou o Windows trocou o padrão: volta para o que a pessoa escolheu, se estiver ligado
         r.on(RoomEvent.MediaDevicesChanged, () => void applySavedDevices(r));
+        // microfone ou câmera ligou depois (entrou mutado, apertar-para-falar, câmera): só agora o
+        // navegador mostra os nomes dos aparelhos, então reaplica a escolha salva
+        r.on(RoomEvent.LocalTrackPublished, (pub) => {
+          if (pub.source === Track.Source.Microphone || pub.source === Track.Source.Camera) void applySavedDevices(r);
+        });
         r.on(RoomEvent.ConnectionStateChanged, (s) => {
           if (s === ConnectionState.Reconnecting || s === ConnectionState.SignalReconnecting) setStatus("reconnecting");
           else if (s === ConnectionState.Connected) setStatus("connected");
