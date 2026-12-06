@@ -254,7 +254,7 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
                 {/* o player do YouTube fica montado para não perder a sincronia ao trocar de palco */}
                 {yt.state && (
                   <div className={stage === "yt" ? "absolute inset-0" : "hidden"}>
-                    <YouTubeStage yt={yt} />
+                    <YouTubeStage yt={yt} talking={call.peers.some((p) => p.speaking && p.micOn)} />
                   </div>
                 )}
                 {stage === "game" && jogos.game && (

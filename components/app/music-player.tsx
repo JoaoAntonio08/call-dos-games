@@ -89,7 +89,7 @@ export function PersistentPlayer() {
   return (
     <div style={style} aria-hidden={mode === "hidden"} className={mode === "mini" ? "pop-in flex flex-col overflow-hidden rounded-[14px] bg-cocoa-0 shadow-[0_12px_40px_rgb(0_0_0/0.5)]" : ""}>
       <div className={mode === "mini" ? "relative min-h-0 flex-1" : "relative h-full w-full overflow-hidden rounded-[16px]"}>
-        <YouTubeStage yt={yt} />
+        <YouTubeStage yt={yt} talking={v.call.peers.some((p) => p.speaking && p.micOn)} />
       </div>
       {mode === "mini" && (
         <div className="flex h-11 shrink-0 items-center gap-2 px-3">
