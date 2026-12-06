@@ -110,7 +110,7 @@ function ItemCard({ it, reload }: { it: Item; reload: () => void }) {
       if (it.kind === "theme") {
         const r = await api<{ theme: Partial<Theme> }>(`/store/${it.id}/install`, { method: "POST" });
         // o tema é o objeto inteiro da Aparência (os antigos, só com estilo e cor, ganham o resto padrão)
-        look.set(cleanTheme(r.theme));
+        look.set({ ...cleanTheme(r.theme), img_server: false, img_dm: false }); // o tema traz os próprios fundos
         toast(`Tema "${it.name}" aplicado. Dá para voltar em Aparência.`);
       } else {
         const r = await api<{ added: number; skipped: number; folder: string }>(`/store/${it.id}/install`, { method: "POST" });
