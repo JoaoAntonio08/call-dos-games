@@ -1,6 +1,6 @@
 [package]
 name = "call-dos-games"
-version = "2.1.1"
+version = "2.1.2"
 description = "App de Windows do Call dos Games"
 edition = "2021"
 
