@@ -3,6 +3,7 @@
 import { MicOff } from "lucide-react";
 import type { Peer } from "@/lib/use-call";
 import { TrackVideo, initials } from "./media";
+import { NetBadge } from "./net-badge";
 
 export function PeerTile({
   peer,
@@ -47,6 +48,7 @@ export function PeerTile({
           {peer.isLocal && <span className="text-paper/45"> · você</span>}
         </span>
         {peer.screen && <span className="label text-signal">· tela</span>}
+        <NetBadge peer={peer} />
       </div>
 
       {!peer.isLocal && (

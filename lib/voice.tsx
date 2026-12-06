@@ -12,6 +12,7 @@ import { ask, toast } from "./ui";
 import { applyBoardMsg, leadsBoard, type BoardMsg, type Stroke } from "./board";
 import type { Attachment, NowPlaying, QueueItem, Sound } from "./types";
 import { TrackAudio } from "@/components/room/media";
+import { useMutedTalk } from "./muted-talk";
 
 /* ------------------------------------------------------------------ */
 /* preferências de voz (ficam no navegador)                            */
@@ -35,9 +36,22 @@ export interface VoicePrefs {
    * tinha ligado na 2.5.0 por padrão começa desligado.)
    */
   laughOk: boolean;
+  /** avisa "você está mutado" quando você fala com o microfone desligado */
+  mutedHint: boolean;
 }
 
-const DEFAULT_PREFS: VoicePrefs = { ptt: false, pttKey: "KeyV", noiseSuppression: true, sfxVolume: 0.7, joinVolume: 0.7, joinSounds: true, startMuted: false, clipBuffer: true, laughOk: false };
+const DEFAULT_PREFS: VoicePrefs = {
+  ptt: false,
+  pttKey: "KeyV",
+  noiseSuppression: true,
+  sfxVolume: 0.7,
+  joinVolume: 0.7,
+  joinSounds: true,
+  startMuted: false,
+  clipBuffer: true,
+  laughOk: false,
+  mutedHint: true,
+};
 
 function loadPrefs(): VoicePrefs {
   try {
@@ -558,6 +572,15 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefs.ptt, prefs.pttKey, channelId]);
+
+  /* ---------------- falando mutado ---------------- */
+  // apertar-para-falar fica de fora: ali o microfone desligado é o normal
+  const listenMuted =
+    !!channelId && call.status === "connected" && !!local && !local.micOn && !prefs.ptt && !deaf && !serverMute && !serverDeaf && prefs.mutedHint;
+  useMutedTalk(
+    listenMuted,
+    useCallback(() => toast("🎙️ Você está mutado. Clique no microfone (ou use o atalho) para a turma te ouvir."), []),
+  );
 
   useEffect(() => {
     if (channelId) void call.setNoiseSuppression(prefs.noiseSuppression);

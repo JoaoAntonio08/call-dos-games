@@ -29,6 +29,7 @@ import { DOWNLOADS, SITE_URL } from "@/lib/changelog";
 import { saveDevice, savedDevices } from "@/lib/use-call";
 import { pickSavedDevice } from "@/lib/devices";
 import { shareLink } from "@/lib/share";
+import { MicTest } from "@/components/room/mic-test";
 
 export function Modals() {
   const modal = useUI((s) => s.modal);
@@ -1551,6 +1552,14 @@ function VoiceTab() {
           </span>
           <Toggle checked={v.prefs.startMuted} onChange={(x) => set({ startMuted: x })} label="Entrar mutado" />
         </label>
+        <label className="mt-3 flex items-center justify-between gap-4 py-1">
+          <span>
+            <span className="block text-[14.5px] font-medium">Avisar quando eu falar mutado</span>
+            <span className="text-[12.5px] text-oat/50">Com o microfone desligado na call, o app ouve só aqui no seu aparelho e avisa se você começar a falar.</span>
+          </span>
+          <Toggle checked={v.prefs.mutedHint} onChange={(x) => set({ mutedHint: x })} label="Avisar quando eu falar mutado" />
+        </label>
+        <MicTest className="mt-4" noiseSuppression={v.prefs.noiseSuppression} />
       </Section>
       <Section title="Sons">
         <label className="block text-[14px]">

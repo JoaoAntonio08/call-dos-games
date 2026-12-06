@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Room } from "livekit-client";
 import { FREE_TIER_GB, RESOLUTIONS, aboveCap, bitrateFor, clampResolution, gbPerHour, saveDevice, type ResolutionId, type ShareSettings } from "@/lib/use-call";
 import { parseYouTube } from "@/lib/use-youtube-sync";
+import { MicTest } from "./mic-test";
 
 /** Folha de papel presa no topo do dock. */
 export function Panel({
@@ -337,6 +338,7 @@ export function DevicesPanel({ room, onClose }: { room: Room; onClose: () => voi
           </select>
         </Field>
       ))}
+      <MicTest className="mt-5" />
       <p className="mt-5 border-l-4 border-ember pl-3 text-[12px] leading-relaxed text-oat/75">
         Use fone de ouvido: assim o som do anime não volta pelo seu microfone.
       </p>

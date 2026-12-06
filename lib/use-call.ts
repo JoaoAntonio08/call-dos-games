@@ -6,6 +6,7 @@ import { parseSavedDevices, pickSavedDevice, type DeviceKind, type SavedDevices 
 import { problemFromDisconnect, problemFromError, type CallProblem } from "./call-errors";
 import {
   AudioPresets,
+  ConnectionQuality,
   ConnectionState,
   DisconnectReason,
   LocalAudioTrack,
@@ -146,6 +147,13 @@ export interface Peer {
   screenAudio?: Track;
   /** dados do perfil que o servidor coloca no token (foto, cor, som de entrada) */
   meta: PeerMeta;
+  /** "ruim" = a voz dessa pessoa deve estar picotando; "caiu" = sem sinal agora (o servidor mede) */
+  net: "ok" | "ruim" | "caiu";
+}
+
+function netOf(p: Participant): Peer["net"] {
+  const q = p.connectionQuality;
+  return q === ConnectionQuality.Lost ? "caiu" : q === ConnectionQuality.Poor ? "ruim" : "ok";
 }
 
 export interface PeerMeta {
@@ -186,6 +194,7 @@ function snapshot(room: Room, det?: SpeakingDetector | null): Peer[] {
       screen: trackOf(p, Track.Source.ScreenShare),
       screenAudio: trackOf(p, Track.Source.ScreenShareAudio),
       meta: parseMeta(p.metadata),
+      net: netOf(p),
     };
   });
 }
@@ -331,6 +340,7 @@ export function useCall() {
           RoomEvent.LocalTrackUnpublished,
           RoomEvent.ActiveSpeakersChanged,
           RoomEvent.ParticipantNameChanged,
+          RoomEvent.ConnectionQualityChanged,
         ] as const;
         for (const ev of events) r.on(ev, refresh);
         r.on(RoomEvent.ParticipantConnected, (p) => {

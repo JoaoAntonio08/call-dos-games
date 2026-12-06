@@ -40,6 +40,7 @@ import { durationOf } from "@/lib/format";
 import type { Channel, Server, Sound } from "@/lib/types";
 import { TrackVideo, useTicker } from "@/components/room/media";
 import { ScreenStage } from "@/components/room/screen-stage";
+import { NetBadge } from "@/components/room/net-badge";
 import { ControleOverlay } from "./controle";
 import { useCallViewMounted, YtSlot } from "./music-player";
 import { DevicesPanel, SharePanel } from "@/components/room/panels";
@@ -655,6 +656,7 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
         <span className="truncate">{name}</span>
         {peer.isLocal && <span className="text-oat/45">(você)</span>}
         {peer.screen && <span className="rounded-[4px] bg-rust px-1 text-[9px] uppercase text-oat">ao vivo</span>}
+        <NetBadge peer={peer} name={name} />
       </div>
       {!peer.isLocal && !compact && (
         <label className="absolute right-2 top-2 hidden items-center gap-2 rounded-full bg-cocoa-0/80 px-2.5 py-1 group-hover:flex">
