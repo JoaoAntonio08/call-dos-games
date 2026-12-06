@@ -902,7 +902,7 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
     >
       <div ref={area} className="relative rounded-[16px] bg-cocoa-4/70">
         {cmdMatches.length > 0 && (
-          <div className="absolute inset-x-0 bottom-full mb-2 rounded-[14px] bg-cocoa-0 p-1.5" role="listbox" aria-label="Comandos">
+          <div className="absolute inset-x-0 bottom-full z-30 mb-2 rounded-[14px] bg-cocoa-0 p-1.5" role="listbox" aria-label="Comandos">
             <p className="label px-2 pb-1.5 pt-1 text-oat/40">Comandos</p>
             {cmdMatches.map((c, i) => (
               <button
@@ -923,8 +923,9 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
             ))}
           </div>
         )}
+        {/* z-30 nas duas listas: as molduras de foto (.deco, z-index 1) das mensagens de cima não podem vazar por cima */}
         {mention && matches.length > 0 && (
-          <div className="absolute inset-x-0 bottom-full mb-2 rounded-[14px] bg-cocoa-0 p-1.5">
+          <div className="absolute inset-x-0 bottom-full z-30 mb-2 rounded-[14px] bg-cocoa-0 p-1.5">
             <p className="label px-2 pb-1.5 pt-1 text-oat/40">Membros</p>
             {matches.map((u, i) => (
               <button
