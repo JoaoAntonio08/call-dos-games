@@ -8,7 +8,8 @@ import { api, errorText, upload } from "@/lib/api";
 import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openProfile, toast, useUI } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
-import { useLook, wallCss } from "@/lib/aparencia";
+import { useLook, useWallImage, wallCss } from "@/lib/aparencia";
+import { wallImageStyle } from "@/lib/fundo-imagem";
 import { dayOf, isSameDay, sizeOf, stampOf, timeOf } from "@/lib/format";
 import type { Attachment, Channel, CustomEmoji, Dm, Embed, Member, Message, Server, User } from "@/lib/types";
 import { useTicker } from "@/components/room/media";
@@ -183,12 +184,19 @@ function MessageList({ channelId, server, channel, dm }: { channelId: string; se
 
   // fundo do chat (Aparência): um para servidores, outro para conversas privadas; fica parado enquanto rola
   const wall = wallCss(useLook((s) => (dm ? s.wall_dm : s.wall_server)));
+  // ou a imagem da própria pessoa (só deste aparelho), escurecida para o texto continuar legível
+  const showImg = useLook((s) => (dm ? s.img_dm : s.img_server));
+  const imgDim = useLook((s) => s.img_dim);
+  const imgSrc = useWallImage((s) => s.src);
+  const imgStyle = showImg && imgSrc ? wallImageStyle(imgSrc, imgDim) : null;
   return (
     <div
       ref={ref}
       onScroll={onScroll}
       className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
-      style={wall ? { background: wall, backgroundAttachment: "local", ["--wall-tint" as string]: "var(--glass-tint, #5865f2)" } : undefined}
+      style={
+        imgStyle ?? (wall ? { background: wall, backgroundAttachment: "local", ["--wall-tint" as string]: "var(--glass-tint, #5865f2)" } : undefined)
+      }
     >
       <div className="flex min-h-full flex-col justify-end pb-4">
         {state?.loaded && !state.hasMore && <Welcome channel={channel} dm={dm} server={server} />}

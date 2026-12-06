@@ -21,7 +21,8 @@ import { ChannelAccess, MemberRoles, RolesTab } from "./cargos";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
 import { PlatformTab, UsageTab } from "./uso";
-import { DEFAULT_THEME, WALLS, tintColor, useLook, wallCss, type LookDensity, type LookStyle, type LookTint, type LookWall } from "@/lib/aparencia";
+import { DEFAULT_THEME, WALLS, tintColor, useLook, useWallImage, wallCss, type LookDensity, type LookStyle, type LookTint, type LookWall } from "@/lib/aparencia";
+import { cleanDim, prepareWallImage, WALL_DIM_MAX, WALL_DIM_MIN, WALL_IMAGE_TYPES, wallImageStyle } from "@/lib/fundo-imagem";
 import { LogoMark } from "./intro";
 import { Room } from "livekit-client";
 import { DOWNLOADS, SITE_URL } from "@/lib/changelog";
@@ -551,6 +552,29 @@ function UserSettings({ tab: initial }: { tab?: string }) {
 function LookTab({ goTo }: { goTo: (tab: string) => void }) {
   const look = useLook();
   const me = useStore((s) => s.me);
+  const wallImg = useWallImage((s) => s.src);
+  const [busy, setBusy] = useState(false);
+  const [imgError, setImgError] = useState("");
+  // imagem própria de fundo: reduzida aqui no aparelho e guardada só nele; ao escolher, vale para os dois fundos
+  const pickImage = async (f: File) => {
+    if (busy) return;
+    setBusy(true);
+    setImgError("");
+    try {
+      const fail = useWallImage.getState().save(await prepareWallImage(f));
+      if (fail) setImgError(fail);
+      else useLook.getState().set({ img_server: true, img_dm: true });
+    } catch (e) {
+      setImgError(e instanceof Error ? e.message : "Não deu para usar essa imagem.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const removeImage = () => {
+    useWallImage.getState().clear();
+    look.set({ img_server: false, img_dm: false });
+    setImgError("");
+  };
   // "do servidor": a cor que o app já aplicou (depende do servidor aberto)
   const color = look.tint === "servidor" ? "var(--glass-tint)" : tintColor(look.tint, undefined, me?.accent);
   const themes: [LookStyle, string][] = [
@@ -624,36 +648,98 @@ function LookTab({ goTo }: { goTo: (tab: string) => void }) {
       <Section title="Fundo do chat" hint="Um para os servidores e outro para as conversas privadas. A cor segue a do vidro.">
         {(
           [
-            ["wall_server", "Servidores"],
-            ["wall_dm", "Conversas privadas"],
+            ["wall_server", "img_server", "Servidores"],
+            ["wall_dm", "img_dm", "Conversas privadas"],
           ] as const
-        ).map(([key, label]) => (
-          <div key={key} className="mb-3">
-            <p className="mb-1.5 text-[13px] text-oat/60">{label}</p>
-            <div className="flex flex-wrap gap-2">
-              {(Object.keys(WALLS) as LookWall[]).map((w) => (
-                <button
-                  key={w || "nenhum"}
-                  type="button"
-                  aria-pressed={look[key] === w}
-                  onClick={() => look.set({ [key]: w })}
-                  title={WALLS[w].name}
-                  className={`press w-[88px] overflow-hidden rounded-[8px] border-2 text-left ${look[key] === w ? "border-ember" : "border-transparent hover:border-oat/15"}`}
-                >
-                  <span className="block h-12 bg-cocoa-3" style={{ background: wallCss(w) ? `${wallCss(w)}, var(--color-cocoa-3)` : undefined, ["--wall-tint" as string]: color }} aria-hidden />
-                  <span className="block truncate bg-cocoa-2 px-2 py-1 text-[12px]">{WALLS[w].name}</span>
+        ).map(([key, imgKey, label]) => {
+          const onImg = look[imgKey] && !!wallImg;
+          return (
+            <div key={key} className="mb-3">
+              <p className="mb-1.5 text-[13px] text-oat/60">{label}</p>
+              <div className="flex flex-wrap gap-2">
+                {(Object.keys(WALLS) as LookWall[]).map((w) => {
+                  const on = !onImg && look[key] === w;
+                  return (
+                    <button
+                      key={w || "nenhum"}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => look.set({ [key]: w, [imgKey]: false })}
+                      title={WALLS[w].name}
+                      className={`press w-[88px] overflow-hidden rounded-[8px] border-2 text-left ${on ? "border-ember" : "border-transparent hover:border-oat/15"}`}
+                    >
+                      <span className="block h-12 bg-cocoa-3" style={{ background: wallCss(w) ? `${wallCss(w)}, var(--color-cocoa-3)` : undefined, ["--wall-tint" as string]: color }} aria-hidden />
+                      <span className="block truncate bg-cocoa-2 px-2 py-1 text-[12px]">{WALLS[w].name}</span>
+                    </button>
+                  );
+                })}
+                {wallImg && (
+                  <button
+                    type="button"
+                    aria-pressed={onImg}
+                    onClick={() => look.set({ [imgKey]: true })}
+                    title="Sua imagem"
+                    className={`press w-[88px] overflow-hidden rounded-[8px] border-2 text-left ${onImg ? "border-ember" : "border-transparent hover:border-oat/15"}`}
+                  >
+                    <span className="block h-12" style={wallImageStyle(wallImg, look.img_dim)} aria-hidden />
+                    <span className="block truncate bg-cocoa-2 px-2 py-1 text-[12px]">Sua imagem</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </Section>
+      <Section title="Sua imagem de fundo" hint="PNG, JPG ou WebP, até 10 MB. Fica só neste aparelho e não entra no tema da Loja.">
+        {wallImg ? (
+          <div className="flex flex-wrap items-start gap-4">
+            <div className="flex h-[112px] w-[200px] shrink-0 flex-col justify-end gap-1 overflow-hidden rounded-[8px] p-2.5" style={wallImageStyle(wallImg, look.img_dim)}>
+              <span className="text-[12.5px] font-medium text-oat">Prévia</span>
+              <span className="text-[12px] text-oat/80">Assim fica o texto por cima.</span>
+            </div>
+            <div className="min-w-[200px] flex-1">
+              <label className="block text-[14px]">
+                <span className="flex justify-between">
+                  Escurecer
+                  <span className="tabular-nums text-oat/50">{Math.round(look.img_dim * 100)}%</span>
+                </span>
+                <input
+                  type="range"
+                  className="range mt-2 w-full text-oat"
+                  min={WALL_DIM_MIN}
+                  max={WALL_DIM_MAX}
+                  step={0.05}
+                  value={look.img_dim}
+                  style={{ ["--fill" as string]: `${((look.img_dim - WALL_DIM_MIN) / (WALL_DIM_MAX - WALL_DIM_MIN)) * 100}%` }}
+                  onChange={(e) => look.set({ img_dim: cleanDim(Number(e.target.value)) })}
+                  aria-label="Escurecer a imagem de fundo"
+                />
+              </label>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <FileButton accept={WALL_IMAGE_TYPES.join(",")} onFile={(f) => void pickImage(f)} className={pill(false)}>
+                  {busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+                  Trocar imagem
+                </FileButton>
+                <button type="button" className={pill(false)} onClick={removeImage}>
+                  Tirar imagem
                 </button>
-              ))}
+              </div>
             </div>
           </div>
-        ))}
+        ) : (
+          <FileButton accept={WALL_IMAGE_TYPES.join(",")} onFile={(f) => void pickImage(f)} className={pill(false)}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+            Escolher imagem
+          </FileButton>
+        )}
+        <FormError>{imgError}</FormError>
       </Section>
       <Section title="Compartilhar" hint="O tema da Loja é exatamente isto: estilo, cores, densidade e fundos.">
         <div className="flex flex-wrap gap-2">
           <button type="button" className={pill(false)} onClick={() => goTo("loja")}>
             Publicar este visual na Loja
           </button>
-          <button type="button" className={pill(false)} onClick={() => look.set({ ...DEFAULT_THEME })}>
+          <button type="button" className={pill(false)} onClick={() => look.set({ ...DEFAULT_THEME, img_server: false, img_dm: false })}>
             Voltar ao padrão
           </button>
         </div>

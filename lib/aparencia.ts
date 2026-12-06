@@ -8,6 +8,7 @@
 // - fundos do chat: um para os servidores e outro para as conversas privadas
 // A animação de abertura (intro) é do aparelho, não entra no tema.
 import { create } from "zustand";
+import { cleanDim, isWallImage, WALL_DIM_DEFAULT } from "./fundo-imagem";
 
 export type LookStyle = "estilizado" | "normal";
 export type LookTint = "servidor" | "perfil" | `#${string}`;
@@ -62,12 +63,17 @@ export interface Theme {
 export interface Look extends Theme {
   /** animação de entrada ao abrir o app (só deste aparelho) */
   intro: boolean;
+  /** usar a imagem da pessoa como fundo (só deste aparelho; não entra no tema da Loja) */
+  img_server: boolean;
+  img_dm: boolean;
+  /** quanto a imagem é escurecida (0.2 a 0.85) */
+  img_dim: number;
 }
 
 const KEY = "cdg:aparencia";
 const HEX = /^#[0-9a-f]{6}$/i;
 export const DEFAULT_THEME: Theme = { style: "estilizado", tint: "servidor", density: "padrao", accent: "", wall_server: "", wall_dm: "" };
-export const DEFAULT_LOOK: Look = { ...DEFAULT_THEME, intro: true };
+export const DEFAULT_LOOK: Look = { ...DEFAULT_THEME, intro: true, img_server: false, img_dm: false, img_dim: WALL_DIM_DEFAULT };
 
 /** Lê qualquer coisa (do navegador ou de um tema da loja, inclusive dos antigos só com estilo e cor) com segurança. */
 export function cleanTheme(v: Partial<Record<keyof Theme, unknown>> | null | undefined): Theme {
@@ -88,7 +94,7 @@ function read(): Look {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULT_LOOK;
     const v = JSON.parse(raw) as Partial<Look>;
-    return { ...cleanTheme(v), intro: v.intro !== false };
+    return { ...cleanTheme(v), intro: v.intro !== false, img_server: v.img_server === true, img_dm: v.img_dm === true, img_dim: cleanDim(v.img_dim) };
   } catch {
     return DEFAULT_LOOK;
   }
@@ -102,7 +108,7 @@ export const useLook = create<LookStore>((set, get) => ({
     set(p);
     const s = get();
     try {
-      localStorage.setItem(KEY, JSON.stringify({ ...cleanTheme(s), intro: s.intro }));
+      localStorage.setItem(KEY, JSON.stringify({ ...cleanTheme(s), intro: s.intro, img_server: s.img_server, img_dm: s.img_dm, img_dim: cleanDim(s.img_dim) }));
     } catch {
       /* sem armazenamento: vale só até fechar */
     }
@@ -110,6 +116,41 @@ export const useLook = create<LookStore>((set, get) => ({
   /** muda quando alguém pede "ver a animação de novo" nas configurações */
   replay: 0,
   playIntro: () => set((s) => ({ replay: s.replay + 1 })),
+}));
+
+const IMG_KEY = "cdg:fundo-imagem";
+
+function readImage(): string {
+  try {
+    const v = localStorage.getItem(IMG_KEY);
+    return isWallImage(v) ? v : "";
+  } catch {
+    return "";
+  }
+}
+
+/** A imagem de fundo escolhida pela pessoa (já reduzida; "" = nenhuma). Guardada à parte do resto da aparência. */
+export const useWallImage = create<{ src: string; save: (src: string) => string; clear: () => void }>((set) => ({
+  src: typeof window === "undefined" ? "" : readImage(),
+  /** guarda e devolve "" ou o motivo de não ter dado certo */
+  save: (src) => {
+    if (!isWallImage(src)) return "Não deu para usar essa imagem.";
+    try {
+      localStorage.setItem(IMG_KEY, src);
+    } catch {
+      return "Não coube no armazenamento do navegador. Tente uma imagem menor.";
+    }
+    set({ src });
+    return "";
+  },
+  clear: () => {
+    try {
+      localStorage.removeItem(IMG_KEY);
+    } catch {
+      /* nada a fazer */
+    }
+    set({ src: "" });
+  },
 }));
 
 const BLURPLE = "#5865f2";
