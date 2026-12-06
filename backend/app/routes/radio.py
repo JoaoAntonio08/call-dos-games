@@ -44,12 +44,19 @@ GENRE_PT = {
     "rhythm and blues": "r&b", "soul music": "soul", "reggae": "reggae", "jazz": "jazz", "country music": "sertanejo",
     "christian music": "gospel", "classical music": "música clássica", "independent music": "indie",
 }
-# o que não é "uma música": mixes, coletâneas, horas seguidas
+# o que não é "uma música": mixes, coletâneas, horas seguidas, e vídeo SOBRE música (aula, react, os melhores riffs…).
+# A categoria "Música" do YouTube quem marca é quem sobe o vídeo, então não basta.
 _NOT_A_SONG = re.compile(
-    r"\b(mix|mashup|playlist|coletânea|coletanea|compilation|as melhores|só as|so as|relíquias|reliquias|top \d+|\d+ hours?|\d+ horas?"
-    r"|full album|álbum completo|album completo|type beat|sped ?up|slowed|reverb|nightcore|8d|cover|karaok[eê]|instrumental|lyrics? video)\b",
+    # (nada de "solo", "história", "best of", "story of": são nome de música de verdade)
+    r"\b(mix|mashup|playlist|coletânea|coletanea|compilation|as melhores|os melhores|só as|so as|relíquias|reliquias|top \d+|\d+ hours?|\d+ horas?"
+    r"|full album|álbum completo|album completo|greatest hits|type beat|sped ?up|slowed|reverb|nightcore|8d|cover|karaok[eê]|instrumental|lyrics? video"
+    r"|riffs?|tutorial|aula|como tocar|how to play|guitar lesson|cifra|react(?:ion|ing)?|reagindo|rea[cç][aã]o|an[aá]lise|review|resenha"
+    r"|entrevista|interview|podcast|document[aá]rio|documentary|curiosidades|bastidores|behind the scenes"
+    r"|par[oó]dia|parody|meme|zoeira|vlog|trailer|gameplay|shorts|explicando|explained|ranking)\b",
     re.I,
 )
+# palavras que o YouTube aceita como "-palavra" na busca: corta o grosso antes de gastar resultado
+_SEARCH_MINUS = " -cover -react -reação -tutorial -aula -riffs -karaoke -melhores"
 _PT = re.compile(r"[ãõçâêôáéíóú]|\b(você|voce|não|nao|meu|minha|pra|amor|de|do|da)\b", re.I)
 MAX_SECONDS = 600
 _ARTIST_NOISE = re.compile(r"\s*(?:-\s*topic|vevo|official|oficial|tv|channel|canal|music)\s*$", re.I)
@@ -164,7 +171,7 @@ async def _search(q: str, n: int = 15, lang: str = "") -> list[tuple[str, str, s
     try:
         params = {
             "part": "snippet", "type": "video", "videoCategoryId": "10", "videoEmbeddable": "true",
-            "maxResults": str(n), "regionCode": "BR", "q": q, "key": settings.youtube_key,
+            "maxResults": str(n), "regionCode": "BR", "q": q + _SEARCH_MINUS, "key": settings.youtube_key,
         }
         if lang:
             params["relevanceLanguage"] = lang
@@ -214,6 +221,22 @@ async def plan(channel_id: int) -> tuple[str, str] | None:
     return (last_artist, "artista") if last_artist else None
 
 
+def music_score(title: str, channel: str) -> int:
+    """Quanto o vídeo parece a música em si, subida por quem tem a música.
+    3: canal automático do YouTube ("Artista - Topic") ou VEVO; 2: canal do próprio artista; 0: outro canal."""
+    ch = channel.strip().lower()
+    if ch.endswith("- topic") or "vevo" in ch:
+        return 3
+    artist = artist_of(channel).lower()
+    t = html.unescape(title).lower()
+    # "Pearl Jam - Alive" no canal "Pearl Jam" (ou "Pearl Jam Official")
+    if len(artist) >= 2 and (t.startswith(artist) or f"{artist} -" in t or f"- {artist}" in t):
+        return 2
+    if re.search(r"\b(official|oficial)\b", t):  # "(Official Video)", "Clipe Oficial"
+        return 2
+    return 0
+
+
 def choose(
     results: list[tuple[str, str, str]], seen_ids: set[str], seen_titles: set[str], mode: str, recent_artists: set[str]
 ) -> tuple[str, str, str] | None:
@@ -223,6 +246,17 @@ def choose(
         return any(k == s or (min(len(k), len(s)) >= 6 and (k.startswith(s) or s.startswith(k))) for s in seen_titles)
 
     fresh = [r for r in results if r[0] not in seen_ids and not repeated(r[1])]
+    # upload oficial primeiro (canal automático do artista, VEVO, canal do próprio artista); vídeo de
+    # terceiro só entra se não sobrou nada oficial
+    def score(r: tuple[str, str, str]) -> int:
+        s = music_score(r[1], r[2])
+        # tocando um artista só: o canal dele mesmo também vale como oficial
+        if mode == "artista" and artist_of(r[2]).lower() in recent_artists:
+            s = max(s, 2)
+        return s
+
+    if max((score(r) for r in fresh), default=0) >= 2:
+        fresh = [r for r in fresh if score(r) >= 2]
     if mode == "estilo":
         # na busca por estilo, prefere variar de artista
         other = [r for r in fresh if artist_from(r[1], r[2]).lower() not in recent_artists]
