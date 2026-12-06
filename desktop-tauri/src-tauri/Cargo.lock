@@ -426,7 +426,7 @@ dependencies = [
 
 [[package]]
 name = "call-dos-games"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "evdev",
  "minisign-verify",

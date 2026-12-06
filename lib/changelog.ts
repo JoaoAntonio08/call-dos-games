@@ -33,6 +33,48 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "2.9.2",
+    date: "2026-12-06",
+    title: "Call caprichada",
+    summary: "Um monte de detalhes na call: efeitos de voz, sussurro, teste de microfone, aviso quando você fala mutado e a música que abaixa quando alguém fala. O app do PC reconhece qualquer jogo da Steam e da Epic.",
+    scene: "cuidado",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Efeitos de voz", text: "Robô, grave, fino, rádio ou caverna: escolha no botão Dispositivos da call. Todo mundo ouve com o efeito, e dá para voltar ao normal na hora." },
+          { title: "Sussurro", text: "Segure o 🤫 no card de alguém e só essa pessoa ouve você. Ela recebe um aviso de que é só para ela. Soltou, todo mundo volta a ouvir." },
+          { title: "Teste de microfone", text: "Em Configurações › Voz e vídeo e no painel da call: fale e ouça como sua voz chega, com o medidor mostrando o volume." },
+          { title: "Fundo com imagem própria", text: "Em Configurações › Aparência, escolha uma imagem para o fundo dos servidores ou das conversas. Ela fica só no seu aparelho." },
+          { title: "Minijogos na sala rápida", text: "A sala rápida (sem conta) também tem os minijogos da turma." },
+          { title: "Jogos da Steam e da Epic", text: "O app do PC agora reconhece qualquer jogo instalado pela Steam ou pela Epic no \"jogando agora\", não só os da lista." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { title: "Você está mutado", text: "Se você falar com o microfone desligado, aparece um aviso. Dá para desligar em Configurações › Voz e vídeo." },
+          { title: "Música abaixa quando falam", text: "A música da call abaixa sozinha enquanto alguém fala e volta depois. Dá para desligar no player (\"Abaixa ao falar\")." },
+          { title: "Conexão ruim", text: "Quando a internet de alguém está ruim ou caiu, aparece um aviso no card da pessoa." },
+          { title: "Volume de cada um na sala rápida", text: "O volume que você deixa para cada amigo fica salvo para a próxima vez." },
+          { title: "Convite pelo celular", text: "No celular, convidar abre o compartilhar do sistema (WhatsApp, Telegram...) em vez de só copiar." },
+          { title: "Rádio só com música", text: "As recomendações da rádio deixam de fora react, aula, cover e compilado, e preferem o canal oficial do artista." },
+          { title: "Insígnias e placas", text: "Visual novo: ícones no lugar dos emojis e placas escuras com borda de metal." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Botão de baixar no app", text: "No app do PC, baixar abre direto e a pasta Downloads aparece com o arquivo no fim." },
+          { title: "Spoiler no Adivinhe a música", text: "O nome da música não aparece mais no painel de mídia do Windows (Win + volume)." },
+          { title: "Passar o controle", text: "Se outro programa já usa Ctrl+Shift+F12, o app escolhe outro atalho de retomar e avisa qual." },
+          { title: "Moldura do perfil", text: "A moldura animada da foto não fica mais por cima da lista de comandos do chat." },
+          { title: "Textos no celular", text: "Cabeçalho da sala, botão de convite e campos que cortavam no celular." },
+        ],
+      },
+    ],
+  },
+  {
     version: "2.9.1",
     date: "2026-12-04",
     title: "Controle no Linux",
@@ -615,8 +657,8 @@ export interface Download {
 }
 
 export const DOWNLOADS: Download[] = [
-  { id: "windows", label: "Windows", version: "2.1.1", file: "Call-dos-Games-Windows-2.1.1.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
+  { id: "windows", label: "Windows", version: "2.1.2", file: "Call-dos-Games-Windows-2.1.2.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
   { id: "android", label: "Android", version: "1.2.0", file: "Call-dos-Games-Android-1.2.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
-  { id: "linux", label: "Linux (AppImage)", version: "2.1.1", file: "Call-dos-Games-Linux-2.1.1.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
-  { id: "linux-deb", label: "Linux (.deb)", version: "2.1.1", file: "Call-dos-Games-Linux-2.1.1.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
+  { id: "linux", label: "Linux (AppImage)", version: "2.1.2", file: "Call-dos-Games-Linux-2.1.2.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
+  { id: "linux-deb", label: "Linux (.deb)", version: "2.1.2", file: "Call-dos-Games-Linux-2.1.2.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
 ].map((d) => ({ ...d, url: LATEST_DOWNLOAD + d.file })) as Download[];
