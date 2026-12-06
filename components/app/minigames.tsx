@@ -26,6 +26,28 @@ export interface GameView {
   [k: string]: unknown;
 }
 
+/* ---------------- outro "transporte": a sala rápida ---------------- */
+/*
+ * Na sala rápida (sem conta) não há servidor guardando o jogo: quem começou roda as regras no próprio
+ * navegador (lib/minijogos/motor.ts) e conversa pelo canal de dados da call. Ela se registra aqui com
+ * um canal "sala:<chave>"; as telas dos jogos são as mesmas.
+ */
+export interface MiniIO {
+  me: string;
+  name: (id: string) => string;
+  kinds: GameKind[];
+  start: (body: Record<string, unknown>) => Promise<void>;
+  act: (body: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
+  end: () => Promise<void>;
+}
+const ios = new Map<string, MiniIO>();
+export function registerMiniIO(channelId: string, io: MiniIO): () => void {
+  ios.set(channelId, io);
+  return () => {
+    if (ios.get(channelId) === io) ios.delete(channelId);
+  };
+}
+
 /* ---------------- estado: um jogo por call ---------------- */
 const games = new Map<string, GameView | null>();
 const subs = new Set<() => void>();
@@ -55,7 +77,7 @@ export function useMinigame(channelId: string | null): GameView | null {
     () => 0,
   );
   useEffect(() => {
-    if (!channelId) return;
+    if (!channelId || channelId.startsWith("sala:")) return;
     let alive = true;
     api<{ game: GameView | null }>(`/calls/${channelId}/minigame`)
       .then((r) => {
@@ -73,6 +95,8 @@ export function useMinigame(channelId: string | null): GameView | null {
 
 async function act(channelId: string, body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   try {
+    const io = ios.get(channelId);
+    if (io) return await io.act(body);
     return await api<Record<string, unknown>>(`/calls/${channelId}/minigame/act`, { json: body });
   } catch (e) {
     toast(errorText(e));
@@ -124,26 +148,28 @@ const STYLES: [string, string][] = [
 ];
 
 export function GamePicker({ channelId, onStarted }: { channelId: string; onStarted: () => void }) {
+  const io = ios.get(channelId);
   const [kind, setKind] = useState<GameKind | null>(null);
   const [theme, setTheme] = useState("aleatorio");
   const [mode, setMode] = useState("sem_palavra");
   const [style, setStyle] = useState("historico");
   const [world, setWorld] = useState("onde");
   const [busy, setBusy] = useState(false);
-  const list: { id: GameKind; icon: React.ReactNode; text: string }[] = [
+  const all: { id: GameKind; icon: React.ReactNode; text: string }[] = [
     { id: "impostor", icon: <VenetianMask />, text: "Todo mundo recebe a palavra, menos o impostor. Cada um fala uma dica e vocês votam para expulsar. 3+ pessoas." },
     { id: "forca", icon: <Spline />, text: "Forca em grupo: qualquer um chuta letra, as vidas são de todos." },
     { id: "quina", icon: <Grid3x3 />, text: "Palavra de 5 letras em 6 tentativas, todo mundo no mesmo tabuleiro. Acertou, vem outra. Sem fim." },
     { id: "musica", icon: <Music2 />, text: "Toca um trecho; quem escrever o nome primeiro leva mais pontos." },
     { id: "mundo", icon: <Globe2 />, text: "Aparece uma foto de algum lugar do mundo: marque no mapa onde foi. No modo difícil, chute o ano também." },
   ];
+  const list = all.filter((g) => !io || io.kinds.includes(g.id));
   const start = async () => {
     if (!kind) return;
     setBusy(true);
     try {
-      await api(`/calls/${channelId}/minigame`, {
-        json: { kind, theme, mode: kind === "mundo" ? world : mode, style, rounds: kind === "mundo" ? 5 : kind === "musica" ? 8 : undefined },
-      });
+      const json = { kind, theme, mode: kind === "mundo" ? world : mode, style, rounds: kind === "mundo" ? 5 : kind === "musica" ? 8 : undefined };
+      if (io) await io.start(json);
+      else await api(`/calls/${channelId}/minigame`, { json });
       onStarted();
     } catch (e) {
       toast(errorText(e));
@@ -243,16 +269,19 @@ export function GamePicker({ channelId, onStarted }: { channelId: string; onStar
 /* ------------------------------------------------------------------ */
 
 export function GameStage({ channelId, game, onClose }: { channelId: string; game: GameView; onClose: () => void }) {
-  const me = useStore((s) => s.me?.id ?? "");
+  const io = ios.get(channelId);
+  const account = useStore((s) => s.me?.id ?? "");
+  const me = io ? io.me : account;
   const left = useCountdown(game.ends_at);
-  const name = useCallback((id: string) => nameInChannel(channelId, id, "Alguém"), [channelId]);
+  const name = useCallback((id: string) => (io ? io.name(id) : nameInChannel(channelId, id, "Alguém")), [channelId, io]);
   const board = Object.entries(game.score)
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6);
   const end = async () => {
     try {
-      await api(`/calls/${channelId}/minigame`, { method: "DELETE" });
+      if (io) await io.end();
+      else await api(`/calls/${channelId}/minigame`, { method: "DELETE" });
       onClose();
     } catch (e) {
       toast(errorText(e));
