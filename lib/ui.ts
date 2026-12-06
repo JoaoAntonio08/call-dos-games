@@ -109,6 +109,15 @@ export function toast(text: string) {
   }, 4200);
 }
 
+// O app do PC baixa os arquivos ele mesmo (instalador, anexos) e avisa aqui.
+if (typeof window !== "undefined") {
+  const name = (e: Event) => String((e as CustomEvent).detail ?? "");
+  window.addEventListener("cdg:baixando", (e) => toast(`Baixando ${name(e) || "o arquivo"}…`));
+  window.addEventListener("cdg:baixou", (e) =>
+    toast(name(e) ? `${name(e)} está na pasta Downloads.` : "Não deu para baixar. Tente de novo."),
+  );
+}
+
 export type ServerPage = "hall" | "lista" | "noites" | "retro";
 export type Route =
   | { kind: "home" }
