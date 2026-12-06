@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Gamepad2,
   Headphones,
@@ -26,6 +26,9 @@ import { YouTubeStage } from "./youtube-stage";
 import { DevicesPanel, SharePanel, YouTubePanel } from "./panels";
 import { GAME_TITLES, GamePicker, GameStage } from "@/components/app/minigames";
 import { useSalaJogos } from "./sala-jogos";
+import { useMutedTalk } from "@/lib/muted-talk";
+
+const SALA_VOL = "cdg:sala-vol";
 
 type PanelId = "share" | "yt" | "devices" | "jogos" | null;
 
@@ -78,7 +81,25 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
   const [panel, setPanel] = useState<PanelId>(null);
   const [share, setShare] = useState<ShareSettings>(DEFAULT_SHARE);
   const [pinned, setPinned] = useState<string | null>(null);
-  const [voiceVol, setVoiceVol] = useState<Record<string, number>>({});
+  // volume de cada um, pelo nome (na sala rápida a identidade muda a cada entrada): fica salvo para a próxima
+  const [voiceVol, setVoiceVolMap] = useState<Record<string, number>>(() => {
+    try {
+      return typeof window === "undefined" ? {} : (JSON.parse(localStorage.getItem(SALA_VOL) || "{}") as Record<string, number>);
+    } catch {
+      return {};
+    }
+  });
+  const setVoiceVol = useCallback((who: string, v: number) => {
+    setVoiceVolMap((m) => {
+      const next = { ...m, [who]: v };
+      try {
+        localStorage.setItem(SALA_VOL, JSON.stringify(next));
+      } catch {
+        /* sem armazenamento: vale só nesta call */
+      }
+      return next;
+    });
+  }, []);
   const [screenVol, setScreenVol] = useState<Record<string, number>>({});
   const [deaf, setDeaf] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -112,6 +133,13 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
   }, [copied]);
 
   const inCall = call.status === "connected" || call.status === "reconnecting";
+  // falou com o microfone desligado: avisa (o app ouve só aqui no aparelho)
+  const mutedNow = call.status === "connected" && call.peers.some((p) => p.isLocal && !p.micOn) && !deaf;
+  const flash = call.flash;
+  useMutedTalk(
+    mutedNow,
+    useCallback(() => flash("🎙️ Você está mutado. Toque no microfone para a turma te ouvir."), [flash]),
+  );
   // celular não transmite a tela pelo navegador: o botão nem aparece (e o dock cabe na tela)
   const canShare = typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getDisplayMedia === "function";
   const me = call.peers.find((p) => p.isLocal);
@@ -157,8 +185,8 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
         key={p.identity}
         peer={p}
         compact={compact}
-        volume={voiceVol[p.identity] ?? 1}
-        onVolume={(v) => setVoiceVol((m) => ({ ...m, [p.identity]: v }))}
+        volume={voiceVol[p.name] ?? 1}
+        onVolume={(v) => setVoiceVol(p.name, v)}
       />
     ));
 
@@ -375,7 +403,7 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
           .filter((p) => !p.isLocal)
           .map((p) => (
             <span key={p.identity}>
-              {p.mic && <TrackAudio track={p.mic} volume={deaf ? 0 : (voiceVol[p.identity] ?? 1)} />}
+              {p.mic && <TrackAudio track={p.mic} volume={deaf ? 0 : (voiceVol[p.name] ?? 1)} />}
               {p.screenAudio && <TrackAudio track={p.screenAudio} volume={deaf ? 0 : (screenVol[p.identity] ?? 1)} />}
             </span>
           ))}
