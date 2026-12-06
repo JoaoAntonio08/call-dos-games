@@ -4,21 +4,27 @@ import { MicOff } from "lucide-react";
 import type { Peer } from "@/lib/use-call";
 import { TrackVideo, initials } from "./media";
 import { NetBadge } from "./net-badge";
+import { WhisperButton } from "./whisper-button";
+import type { Room } from "livekit-client";
 
 export function PeerTile({
   peer,
   compact,
   volume,
   onVolume,
+  room,
 }: {
   peer: Peer;
   compact?: boolean;
   volume: number;
   onVolume: (v: number) => void;
+  /** com a call: aparece o botão de sussurrar nos cards dos outros */
+  room?: Room | null;
 }) {
   const talking = peer.speaking && peer.micOn;
   return (
     <div className="group relative isolate aspect-video w-full overflow-hidden bg-ink-2">
+      {!peer.isLocal && room && <WhisperButton room={room} target={peer.identity} name={peer.name} className="absolute left-2 top-2 z-10" />}
       {peer.camera ? (
         <TrackVideo track={peer.camera} mirror={peer.isLocal} className="absolute inset-0 size-full" />
       ) : (

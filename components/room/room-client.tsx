@@ -185,6 +185,7 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
         key={p.identity}
         peer={p}
         compact={compact}
+        room={call.room}
         volume={voiceVol[p.name] ?? 1}
         onVolume={(v) => setVoiceVol(p.name, v)}
       />
