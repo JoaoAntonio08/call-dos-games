@@ -1,23 +1,27 @@
 import type { Flair, Rarity, User } from "./types";
 
-/** Insígnias que cada pessoa escolhe para o perfil (a API aceita só estes ids, até 4). */
-export const BADGES: { id: string; emoji: string; label: string }[] = [
-  { id: "gamer", emoji: "🎮", label: "Gamer" },
-  { id: "otaku", emoji: "🍙", label: "Otaku" },
-  { id: "dj", emoji: "🎧", label: "DJ da call" },
-  { id: "artista", emoji: "🎨", label: "Artista" },
-  { id: "streamer", emoji: "📺", label: "Streamer" },
-  { id: "coruja", emoji: "🌙", label: "Coruja" },
-  { id: "cafe", emoji: "☕", label: "Movido a café" },
-  { id: "pizza", emoji: "🍕", label: "Fã de pizza" },
-  { id: "boss", emoji: "💀", label: "Mata boss" },
-  { id: "sono", emoji: "😴", label: "Dorme na call" },
-  { id: "carry", emoji: "🏆", label: "Carrega o time" },
-  { id: "noob", emoji: "🐣", label: "Café com leite" },
-  { id: "cozinha", emoji: "🍳", label: "Na cozinha" },
-  { id: "cinema", emoji: "🎬", label: "Maratona de filme" },
-  { id: "leitura", emoji: "📚", label: "Leitura em dia" },
-  { id: "pet", emoji: "🐶", label: "Tutor de pet" },
+/** Insígnias que cada pessoa escolhe para o perfil (a API aceita só estes ids, até 4).
+ *  Cada uma tem um ícone de traço (components/app/badges.tsx) e um tom próprio; o emoji fica só para texto. */
+export type BadgeIconName =
+  | "gamepad" | "sparkles" | "headphones" | "palette" | "video" | "moon" | "coffee" | "pizza"
+  | "skull" | "bed" | "trophy" | "egg" | "pot" | "clapper" | "book" | "paw";
+export const BADGES: { id: string; emoji: string; label: string; icon: BadgeIconName; tone: string }[] = [
+  { id: "gamer", emoji: "🎮", label: "Gamer", icon: "gamepad", tone: "#8b98ff" },
+  { id: "otaku", emoji: "🍙", label: "Otaku", icon: "sparkles", tone: "#ff8fb4" },
+  { id: "dj", emoji: "🎧", label: "DJ da call", icon: "headphones", tone: "#b98cff" },
+  { id: "artista", emoji: "🎨", label: "Artista", icon: "palette", tone: "#ffb85c" },
+  { id: "streamer", emoji: "📺", label: "Streamer", icon: "video", tone: "#ff6b78" },
+  { id: "coruja", emoji: "🌙", label: "Coruja", icon: "moon", tone: "#9fb0ff" },
+  { id: "cafe", emoji: "☕", label: "Movido a café", icon: "coffee", tone: "#d6a27a" },
+  { id: "pizza", emoji: "🍕", label: "Fã de pizza", icon: "pizza", tone: "#ffa25a" },
+  { id: "boss", emoji: "💀", label: "Mata boss", icon: "skull", tone: "#d7dbe3" },
+  { id: "sono", emoji: "😴", label: "Dorme na call", icon: "bed", tone: "#9cc3e6" },
+  { id: "carry", emoji: "🏆", label: "Carrega o time", icon: "trophy", tone: "#f4c84a" },
+  { id: "noob", emoji: "🐣", label: "Café com leite", icon: "egg", tone: "#ffe07a" },
+  { id: "cozinha", emoji: "🍳", label: "Na cozinha", icon: "pot", tone: "#ff9374" },
+  { id: "cinema", emoji: "🎬", label: "Maratona de filme", icon: "clapper", tone: "#f27aa0" },
+  { id: "leitura", emoji: "📚", label: "Leitura em dia", icon: "book", tone: "#6fd0ad" },
+  { id: "pet", emoji: "🐶", label: "Tutor de pet", icon: "paw", tone: "#dcae7e" },
 ];
 export const MAX_BADGES = 4;
 

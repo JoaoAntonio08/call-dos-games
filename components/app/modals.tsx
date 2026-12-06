@@ -9,7 +9,7 @@ import { ask, closeModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
 import type { AchievementTrack, Achievements, Flair, Me, Rarity, SecretAchievement, Server } from "@/lib/types";
 import { BADGES, bannerClass, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass, themeBgOf } from "@/lib/badges";
-import { BadgeRow, Plate } from "./badges";
+import { BadgeIcon, BadgeRow, Plate } from "./badges";
 import { ProfileEffect, RarityTag, RewardPreview } from "./flair";
 import { ShortcutsTab } from "./shortcuts";
 import { LojaTab } from "./loja";
@@ -1140,11 +1140,13 @@ function ProfileTab() {
                   aria-pressed={on}
                   disabled={full}
                   onClick={() => void save({ badges: on ? me.badges.filter((x) => x !== b.id) : [...me.badges, b.id] })}
+                  style={on ? undefined : { color: b.tone }}
                   className={`press inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold disabled:opacity-35 ${
-                    on ? "bg-ember text-white" : "bg-cocoa-0 text-oat/70 hover:text-oat"
+                    on ? "bg-ember text-white" : "bg-cocoa-0 hover:bg-cocoa-4"
                   }`}
                 >
-                  <span aria-hidden>{b.emoji}</span> {b.label}
+                  <BadgeIcon id={b.id} />
+                  <span className={on ? "" : "text-oat/75"}>{b.label}</span>
                 </button>
               );
             })}
