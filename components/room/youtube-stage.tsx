@@ -65,13 +65,19 @@ const ERRORS: Record<number, string> = {
   150: "O dono do vídeo não permite tocar fora do YouTube.",
 };
 
-export function YouTubeStage({ yt }: { yt: YouTubeSync }) {
+/** quanto sobra da música enquanto alguém fala (com "abaixar quando falam" ligado) */
+const DUCK = 0.3;
+/** espera um pouco depois da última palavra para subir de novo (sem ficar "bombeando") */
+const DUCK_RELEASE_MS = 900;
+
+export function YouTubeStage({ yt, talking = false }: { yt: YouTubeSync; talking?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const mount = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [err, setErr] = useState("");
   const [full, setFull] = useState(false);
   const [vol, setVol] = useState(() => loadJSON("share", { ytVolume: 80 }).ytVolume as number);
+  const [duck, setDuck] = useState(() => loadJSON("share", { ytDuck: true }).ytDuck as boolean);
   const [scrub, setScrub] = useState<number | null>(null);
   const state = yt.state;
   useTicker(500, !!state?.playing);
@@ -140,6 +146,22 @@ export function YouTubeStage({ yt }: { yt: YouTubeSync }) {
     else p.unMute();
     saveJSON("share", { ...loadJSON("share", {}), ytVolume: vol });
   }, [vol, ready, yt.playerRef]);
+
+  // alguém falando na call: a música abaixa e volta logo depois que a pessoa para
+  const ducking = duck && talking;
+  useEffect(() => {
+    const p = yt.playerRef.current;
+    if (!p || !ready || vol === 0) return;
+    if (ducking) {
+      p.setVolume(Math.round(vol * DUCK));
+      return;
+    }
+    const t = window.setTimeout(() => p.setVolume(vol), DUCK_RELEASE_MS);
+    return () => window.clearTimeout(t);
+  }, [ducking, vol, ready, yt.playerRef]);
+  useEffect(() => {
+    saveJSON("share", { ...loadJSON("share", {}), ytDuck: duck });
+  }, [duck]);
 
   useEffect(() => {
     const onFs = () => setFull(document.fullscreenElement === box.current);
@@ -238,6 +260,15 @@ export function YouTubeStage({ yt }: { yt: YouTubeSync }) {
               aria-label="Volume do vídeo (só para você)"
             />
           </label>
+          <button
+            type="button"
+            onClick={() => setDuck((d) => !d)}
+            aria-pressed={duck}
+            className={`label link-u hidden sm:inline ${duck ? "" : "text-paper/40"}`}
+            title={duck ? "A música abaixa quando alguém fala na call (só para você). Clique para desligar." : "Ligar: a música abaixa quando alguém fala na call"}
+          >
+            {duck ? "Abaixa ao falar ✓" : "Abaixa ao falar"}
+          </button>
           <button
             type="button"
             onClick={yt.skip}
