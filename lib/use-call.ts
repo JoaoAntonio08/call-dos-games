@@ -5,6 +5,7 @@ import { SpeakingDetector } from "./speaking";
 import { parseSavedDevices, pickSavedDevice, type DeviceKind, type SavedDevices } from "./devices";
 import { problemFromDisconnect, problemFromError, type CallProblem } from "./call-errors";
 import { reapplyVoiceFx, resetVoiceFx } from "./voice-fx";
+import { WHISPER_TOPIC } from "./whisper";
 import {
   AudioPresets,
   ConnectionQuality,
@@ -354,6 +355,15 @@ export function useCall() {
           opts.onPeerLeave?.(p.name || "Alguém");
         });
         r.on(RoomEvent.ParticipantMetadataChanged, refresh);
+        // alguém começou a sussurrar só para você (lib/whisper.ts)
+        r.on(RoomEvent.DataReceived, (payload, p, _kind, topic) => {
+          if (topic !== WHISPER_TOPIC || !p) return;
+          try {
+            if ((JSON.parse(new TextDecoder().decode(payload)) as { on?: boolean }).on) flash(`🤫 ${p.name || "Alguém"} está sussurrando só para você`);
+          } catch {
+            /* mensagem estranha: ignora */
+          }
+        });
         r.on(RoomEvent.AudioPlaybackStatusChanged, () => setCanPlayAudio(r.canPlaybackAudio));
         // fone ligado/desligado ou o Windows trocou o padrão: volta para o que a pessoa escolheu, se estiver ligado
         r.on(RoomEvent.MediaDevicesChanged, () => void applySavedDevices(r));

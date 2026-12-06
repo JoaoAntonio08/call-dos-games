@@ -41,6 +41,7 @@ import type { Channel, Server, Sound } from "@/lib/types";
 import { TrackVideo, useTicker } from "@/components/room/media";
 import { ScreenStage } from "@/components/room/screen-stage";
 import { NetBadge } from "@/components/room/net-badge";
+import { WhisperButton } from "@/components/room/whisper-button";
 import { ControleOverlay } from "./controle";
 import { useCallViewMounted, YtSlot } from "./music-player";
 import { DevicesPanel, SharePanel } from "@/components/room/panels";
@@ -658,6 +659,8 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
         {peer.screen && <span className="rounded-[4px] bg-rust px-1 text-[9px] uppercase text-oat">ao vivo</span>}
         <NetBadge peer={peer} name={name} />
       </div>
+      {/* mutado por um admin não sussurra (o sussurro liga o microfone) */}
+      {!peer.isLocal && !v.serverMute && <WhisperButton room={v.call.room} target={peer.identity} name={name} className="absolute left-2 top-2 z-10" />}
       {!peer.isLocal && !compact && (
         <label className="absolute right-2 top-2 hidden items-center gap-2 rounded-full bg-cocoa-0/80 px-2.5 py-1 group-hover:flex">
           <Volume2 className="size-3.5 text-oat/70" />
