@@ -488,7 +488,7 @@ function ForcaView({ channelId, g }: { channelId: string; g: GameView }) {
               if (word.trim()) void act(channelId, { action: "palavra", text: word.trim() }).then(() => setWord(""));
             }}
           >
-            <input value={word} onChange={(e) => setWord(e.target.value)} maxLength={60} placeholder="Chutar a palavra inteira (erro = 2 vidas)" className="min-w-0 flex-1 rounded-[12px] bg-cocoa-3 px-3 py-2 text-[14px] outline-none" />
+            <input value={word} onChange={(e) => setWord(e.target.value)} maxLength={60} placeholder="Palavra inteira (erro: −2 ❤️)" className="min-w-0 flex-1 rounded-[12px] bg-cocoa-3 px-3 py-2 text-[14px] outline-none" />
             <button type="submit" className={`${btn} bg-cocoa-3 hover:bg-cocoa-4`}>
               Chutar
             </button>
