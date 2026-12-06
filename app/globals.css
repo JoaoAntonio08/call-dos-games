@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+/* o app de PC (Rust) não tem classes do site, e a pasta de build dele é enorme: varrer derruba o build no Windows */
+@source not "../desktop-tauri";
 
 /* ------------------------------------------------------------------ */
 /* Call dos Games — cara de Discord, com acabamento moderno.           */

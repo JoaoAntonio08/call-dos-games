@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  Gamepad2,
   Headphones,
   HeadphoneOff,
   Mic,
@@ -22,8 +23,10 @@ import { PeerTile } from "./peer-tile";
 import { ScreenStage } from "./screen-stage";
 import { YouTubeStage } from "./youtube-stage";
 import { DevicesPanel, SharePanel, YouTubePanel } from "./panels";
+import { GAME_TITLES, GamePicker, GameStage } from "@/components/app/minigames";
+import { useSalaJogos } from "./sala-jogos";
 
-type PanelId = "share" | "yt" | "devices" | null;
+type PanelId = "share" | "yt" | "devices" | "jogos" | null;
 
 /** Botão do dock: ícone em cima, rótulo mono embaixo. Desligado = risco vermelho. */
 function DockButton({
@@ -51,7 +54,7 @@ function DockButton({
       aria-label={label}
       aria-pressed={off === undefined ? undefined : !off}
       aria-expanded={expanded}
-      className={`press relative flex h-full w-14 shrink-0 flex-col items-center justify-center gap-1.5 sm:w-[76px] [&_svg]:size-[19px] ${
+      className={`press relative flex h-full w-11 shrink-0 flex-col items-center justify-center gap-1.5 sm:w-[76px] [&_svg]:size-[19px] ${
         active ? "bg-paper text-ink" : off ? "text-signal hover:bg-signal/10" : "text-paper hover:bg-paper/[0.07]"
       } ${expanded ? "bg-paper/[0.07]" : ""}`}
     >
@@ -65,6 +68,8 @@ function DockButton({
 export function RoomClient({ roomKey }: { roomKey: string }) {
   const call = useCall();
   const yt = useYouTubeSync(call.room, call.flash);
+  // minigames sem conta: quem começa a partida roda o jogo no próprio navegador
+  const jogos = useSalaJogos(call.room, roomKey, call.flash);
 
   const [name, setName] = useState("");
   const [wantMic, setWantMic] = useState(true);
@@ -90,6 +95,15 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
     document.title = `${roomKey} · Call dos Games`;
   }, [roomKey]);
 
+  // alguém começou um jogo: o palco vai para ele
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === jogos.channelId) setPinned("game");
+    };
+    window.addEventListener("cdg:minigame-open", onOpen);
+    return () => window.removeEventListener("cdg:minigame-open", onOpen);
+  }, [jogos.channelId]);
+
   useEffect(() => {
     if (!copied) return;
     const t = window.setTimeout(() => setCopied(false), 1800);
@@ -97,15 +111,18 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
   }, [copied]);
 
   const inCall = call.status === "connected" || call.status === "reconnecting";
+  // celular não transmite a tela pelo navegador: o botão nem aparece (e o dock cabe na tela)
+  const canShare = typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getDisplayMedia === "function";
   const me = call.peers.find((p) => p.isLocal);
 
   /* ---------------- palco ---------------- */
   const screens = call.peers.filter((p) => p.screen);
   const options = [
+    ...(jogos.game ? [{ id: "game", label: GAME_TITLES[jogos.game.kind] }] : []),
     ...(yt.state ? [{ id: "yt", label: "YouTube" }] : []),
     ...screens.map((p) => ({ id: `s:${p.identity}`, label: p.isLocal ? "Sua tela" : `Tela de ${p.name}` })),
   ];
-  const autoStage = yt.state ? "yt" : screens.length ? `s:${(screens.find((p) => !p.isLocal) ?? screens[0]).identity}` : null;
+  const autoStage = jogos.game ? "game" : yt.state ? "yt" : screens.length ? `s:${(screens.find((p) => !p.isLocal) ?? screens[0]).identity}` : null;
   const stage = pinned && options.some((o) => o.id === pinned) ? pinned : autoStage;
   const stagePeer = stage?.startsWith("s:") ? screens.find((p) => `s:${p.identity}` === stage) : undefined;
 
@@ -156,13 +173,14 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
   return (
     <div className="relative flex h-svh flex-col overflow-hidden bg-ink text-paper">
       {/* faixa superior */}
-      <header className="grid h-12 shrink-0 grid-cols-[auto_1fr_auto] items-center gap-4 border-b border-paper/15 px-4">
-        <Link href="/" className="whitespace-nowrap font-display text-[24px] leading-none transition-colors hover:text-signal" aria-label="Início">
+      <header className="grid h-12 shrink-0 grid-cols-[auto_1fr_auto] items-center gap-3 border-b border-paper/15 px-4 sm:gap-4">
+        <Link href="/" className="whitespace-nowrap font-display text-[20px] leading-none transition-colors hover:text-signal sm:text-[24px]" aria-label="Início">
           Call dos Games
         </Link>
         <div className="flex min-w-0 items-center gap-3">
           <span className="live-dot shrink-0" aria-hidden />
-          <span className="truncate text-[13px] font-medium">{roomKey}</span>
+          {/* no celular a chave não cabe; o botão já copia o link */}
+          <span className="hidden truncate text-[13px] font-medium sm:block">{roomKey}</span>
           <button type="button" onClick={invite} className="label link-u shrink-0 text-paper/60 hover:text-paper">
             {copied ? "Link copiado ✓" : "Copiar convite"}
           </button>
@@ -170,7 +188,8 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
         <div className="flex items-center gap-4">
           {call.status === "reconnecting" && <span className="label text-signal">Reconectando…</span>}
           <span className="label tabular-nums text-paper/60" title="Pessoas na sala" data-count={n}>
-            {String(n).padStart(2, "0")} {n === 1 ? "pessoa" : "pessoas"}
+            {String(n).padStart(2, "0")}
+            <span className="hidden sm:inline"> {n === 1 ? "pessoa" : "pessoas"}</span>
           </span>
         </div>
       </header>
@@ -203,6 +222,11 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
                 {yt.state && (
                   <div className={stage === "yt" ? "absolute inset-0" : "hidden"}>
                     <YouTubeStage yt={yt} />
+                  </div>
+                )}
+                {stage === "game" && jogos.game && (
+                  <div className="absolute inset-0 overflow-hidden">
+                    <GameStage channelId={jogos.channelId} game={jogos.game} onClose={() => setPinned(null)} />
                   </div>
                 )}
                 {stagePeer && (
@@ -272,6 +296,15 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
               />
             )}
             {panel === "devices" && call.room && <DevicesPanel room={call.room} onClose={() => setPanel(null)} />}
+            {panel === "jogos" && (
+              <GamePicker
+                channelId={jogos.channelId}
+                onStarted={() => {
+                  setPanel(null);
+                  setPinned("game");
+                }}
+              />
+            )}
           </div>
         )}
 
@@ -300,13 +333,16 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
             <DockButton label="Parar de compartilhar" short="Parar" active onClick={() => void call.stopShare()}>
               <MonitorOff />
             </DockButton>
-          ) : (
+          ) : canShare ? (
             <DockButton label="Compartilhar tela" short="Tela" expanded={panel === "share"} onClick={() => setPanel(panel === "share" ? null : "share")}>
               <MonitorUp />
             </DockButton>
-          )}
+          ) : null}
           <DockButton label="Assistir no YouTube" short="YouTube" expanded={panel === "yt"} onClick={() => setPanel(panel === "yt" ? null : "yt")}>
             <TvMinimalPlay />
+          </DockButton>
+          <DockButton label="Minigames" short="Jogos" expanded={panel === "jogos"} onClick={() => setPanel(panel === "jogos" ? null : "jogos")}>
+            <Gamepad2 />
           </DockButton>
           <DockButton label="Dispositivos" short="Ajustes" expanded={panel === "devices"} onClick={() => setPanel(panel === "devices" ? null : "devices")}>
             <Settings2 />
@@ -318,7 +354,7 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
             type="button"
             onClick={() => void call.leave()}
             aria-label="Sair da sala"
-            className="press label h-10 bg-signal px-4 text-ink hover:bg-paper sm:px-5"
+            className="press label h-10 bg-signal px-3 text-ink hover:bg-paper sm:px-5"
           >
             Sair
           </button>
