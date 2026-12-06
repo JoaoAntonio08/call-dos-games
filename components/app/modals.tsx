@@ -28,6 +28,7 @@ import { Room } from "livekit-client";
 import { DOWNLOADS, SITE_URL } from "@/lib/changelog";
 import { saveDevice, savedDevices } from "@/lib/use-call";
 import { pickSavedDevice } from "@/lib/devices";
+import { shareLink } from "@/lib/share";
 
 export function Modals() {
   const modal = useUI((s) => s.modal);
@@ -150,17 +151,29 @@ function Invite({ server }: { server: Server }) {
             type="button"
             disabled={!code}
             onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(link);
+              const r = await shareLink(link, `Entra no ${server.name}`);
+              if (r === "copied") {
                 setCopied(true);
                 window.setTimeout(() => setCopied(false), 1800);
-              } catch {
+              } else if (r === "failed") {
                 toast("Não deu para copiar. Selecione o link e copie na mão.");
               }
             }}
             className={`press flex h-11 w-[110px] items-center justify-center gap-2 rounded-[12px] text-[14px] font-semibold ${copied ? "bg-moss text-white" : "btn-ember"}`}
           >
-            <Copy className="size-4" /> {copied ? "Copiado" : "Copiar"}
+            {copied ? (
+              <>
+                <Copy className="size-4" /> Copiado
+              </>
+            ) : (
+              <>
+                {/* no celular abre o compartilhar do sistema */}
+                <Share2 className="size-4 sm:hidden" />
+                <Copy className="hidden size-4 sm:block" />
+                <span className="sm:hidden">Enviar</span>
+                <span className="hidden sm:inline">Copiar</span>
+              </>
+            )}
           </button>
         </div>
         <FormError>{error}</FormError>
@@ -205,12 +218,10 @@ function ActiveInvites({ server, current }: { server: Server; current: string })
             <button
               type="button"
               onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(`${location.origin}/convite/${i.code}`);
-                  toast("Link copiado.");
-                } catch {
-                  toast(`${location.origin}/convite/${i.code}`);
-                }
+                const url = `${location.origin}/convite/${i.code}`;
+                const r = await shareLink(url, `Entra no ${server.name}`);
+                if (r === "copied") toast("Link copiado.");
+                else if (r === "failed") toast(url);
               }}
               className="press rounded-[8px] px-2 py-1 font-semibold text-oat/70 hover:bg-cocoa-4 hover:text-oat"
             >
@@ -350,20 +361,9 @@ function SettingsFrame({
 
 function DownloadsTab() {
   const share = async (title: string, url: string) => {
-    try {
-      if (navigator.share) {
-        await navigator.share({ title, url });
-        return;
-      }
-    } catch {
-      return; // cancelou o compartilhamento
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      toast("Link copiado. É só colar no WhatsApp.");
-    } catch {
-      toast(url);
-    }
+    const r = await shareLink(url, title);
+    if (r === "copied") toast("Link copiado. É só colar no WhatsApp.");
+    else if (r === "failed") toast(url);
   };
   return (
     <div className="max-w-xl">

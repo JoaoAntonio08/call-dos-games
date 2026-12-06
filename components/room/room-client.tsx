@@ -18,6 +18,7 @@ import {
 import { DEFAULT_SHARE, RESOLUTIONS, keyTokenFetcher, useCall, type ShareSettings } from "@/lib/use-call";
 import { useYouTubeSync } from "@/lib/use-youtube-sync";
 import { loadJSON, loadName, saveJSON, saveName, takeAutoJoin } from "@/lib/prefs";
+import { shareLink } from "@/lib/share";
 import { TrackAudio } from "./media";
 import { PeerTile } from "./peer-tile";
 import { ScreenStage } from "./screen-stage";
@@ -162,12 +163,9 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
     ));
 
   async function invite() {
-    try {
-      await navigator.clipboard.writeText(`${location.origin}/sala/${roomKey}`);
-      setCopied(true);
-    } catch {
-      call.flash(`Chave da sala: ${roomKey}`);
-    }
+    const r = await shareLink(`${location.origin}/sala/${roomKey}`, "Bora pra call?");
+    if (r === "copied") setCopied(true);
+    else if (r === "failed") call.flash(`Chave da sala: ${roomKey}`);
   }
 
   return (
@@ -182,7 +180,14 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
           {/* no celular a chave não cabe; o botão já copia o link */}
           <span className="hidden truncate text-[13px] font-medium sm:block">{roomKey}</span>
           <button type="button" onClick={invite} className="label link-u shrink-0 text-paper/60 hover:text-paper">
-            {copied ? "Link copiado ✓" : "Copiar convite"}
+            {copied ? (
+              "Link copiado ✓"
+            ) : (
+              <>
+                <span className="sm:hidden">Convidar</span>
+                <span className="hidden sm:inline">Copiar convite</span>
+              </>
+            )}
           </button>
         </div>
         <div className="flex items-center gap-4">
@@ -260,8 +265,11 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
             </div>
             {n === 1 && (
               <p className="mt-6 max-w-sm text-center text-[13px] text-paper/50">
-                Só você por aqui. <button type="button" onClick={invite} className="link-u text-paper">Copie o convite</button> e
-                mande para a turma.
+                Só você por aqui.{" "}
+                <button type="button" onClick={invite} className="link-u text-paper">
+                  Mande o convite
+                </button>{" "}
+                para a turma.
               </p>
             )}
           </div>
@@ -458,7 +466,7 @@ function PreJoin({
               onChange={(e) => setName(e.target.value)}
               maxLength={32}
               autoFocus={!name}
-              placeholder="Como te chamam na call"
+              placeholder="Como te chamam?"
               className="mt-3 w-full border-0 border-b-2 border-ink bg-transparent pb-2 font-display text-[34px] leading-tight outline-none transition-colors placeholder:text-ink/25 focus:border-signal"
             />
           </label>
