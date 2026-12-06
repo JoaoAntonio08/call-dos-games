@@ -5,6 +5,7 @@
 
 mod controle;
 mod jogos;
+mod lojas;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -13,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::Duration;
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -495,7 +496,12 @@ fn escanear(app: &AppHandle, sys: &mut System) {
         let meus = e.meus.lock().unwrap();
         meus.iter().find(|(exe, _)| abertos.contains(*exe)).map(|(_, n)| n.clone())
     }
-    .or_else(|| jogos::CONHECIDOS.iter().find(|(exe, _)| abertos.contains(*exe)).map(|(_, n)| n.to_string()));
+    .or_else(|| jogos::CONHECIDOS.iter().find(|(exe, _)| abertos.contains(*exe)).map(|(_, n)| n.to_string()))
+    // fora das listas: qualquer jogo instalado pela Steam ou pela Epic, pela pasta de onde ele roda
+    .or_else(|| {
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, false, ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet));
+        lojas::jogo_aberto(sys.processes().values().filter_map(|p| p.exe()))
+    });
     let mut atual = e.jogo.lock().unwrap();
     if *atual != achado {
         atual.clone_from(&achado);
