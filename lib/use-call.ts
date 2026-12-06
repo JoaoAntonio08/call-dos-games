@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SpeakingDetector } from "./speaking";
 import { parseSavedDevices, pickSavedDevice, type DeviceKind, type SavedDevices } from "./devices";
 import { problemFromDisconnect, problemFromError, type CallProblem } from "./call-errors";
+import { reapplyVoiceFx, resetVoiceFx } from "./voice-fx";
 import {
   AudioPresets,
   ConnectionQuality,
@@ -299,6 +300,7 @@ export function useCall() {
       onPeerLeave?: (name: string) => void;
     }) => {
       if (roomRef.current) return false;
+      resetVoiceFx();
       setEndReason(null);
       setProblem(null);
       setStatus("connecting");
@@ -359,6 +361,8 @@ export function useCall() {
         // navegador mostra os nomes dos aparelhos, então reaplica a escolha salva
         r.on(RoomEvent.LocalTrackPublished, (pub) => {
           if (pub.source === Track.Source.Microphone || pub.source === Track.Source.Camera) void applySavedDevices(r);
+          // efeito de voz escolhido nesta call volta no microfone novo
+          if (pub.source === Track.Source.Microphone) reapplyVoiceFx(r);
         });
         r.on(RoomEvent.ConnectionStateChanged, (s) => {
           if (s === ConnectionState.Reconnecting || s === ConnectionState.SignalReconnecting) setStatus("reconnecting");
@@ -423,6 +427,7 @@ export function useCall() {
   );
 
   const leave = useCallback(async () => {
+    resetVoiceFx();
     await stopShare();
     await roomRef.current?.disconnect();
     roomRef.current = null;
