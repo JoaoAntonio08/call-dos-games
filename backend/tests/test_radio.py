@@ -189,6 +189,29 @@ async def test_radio_command_toggles_and_clears_radio_songs(world):
     assert "ligado" in await radio.radio_command("ligar", CALL)
 
 
+def test_videos_about_music_are_not_songs():
+    for t in ["OS MELHORES RIFFS DE PEARL JAM", "Pearl Jam Alive - guitar lesson", "REAGINDO a Pearl Jam pela primeira vez", "Pearl Jam: a história (documentário)"]:
+        assert radio._NOT_A_SONG.search(t), t
+    # nome de música de verdade não pode cair no filtro
+    for t in ["Frank Ocean - Solo", "Foo Fighters - Best Of You", "One Direction - Story of My Life", "Nossa História"]:
+        assert not radio._NOT_A_SONG.search(t), t
+
+
+def test_official_uploads_win_over_third_party():
+    assert radio.music_score("Alive", "Pearl Jam - Topic") == 3
+    assert radio.music_score("Pearl Jam - Alive (Official Video)", "PearlJamVEVO") == 3
+    assert radio.music_score("Pearl Jam - Black", "Pearl Jam") == 2
+    assert radio.music_score("Pearl Jam Black tocando no barzinho kkkk", "Zé da Resenha") == 0
+    results = [
+        ("random00001", "Pearl Jam Black tocando no barzinho kkkk", "Zé da Resenha"),
+        ("topic000001", "Even Flow", "Pearl Jam - Topic"),
+    ]
+    for _ in range(20):
+        assert radio.choose(results, set(), set(), "artista", {"pearl jam"})[0] == "topic000001"
+    # sem nada oficial, ainda toca alguma coisa
+    assert radio.choose(results[:1], set(), set(), "artista", {"pearl jam"})[0] == "random00001"
+
+
 def test_mixes_and_durations():
     assert radio._NOT_A_SONG.search("HIP-HOP ANOS 2000 RELÍQUIAS, SÓ AS BRABAS!")
     assert radio._NOT_A_SONG.search("Lit Hip Hop Mix 2026")
