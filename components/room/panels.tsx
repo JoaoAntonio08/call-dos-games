@@ -5,6 +5,7 @@ import { Room } from "livekit-client";
 import { FREE_TIER_GB, RESOLUTIONS, aboveCap, bitrateFor, clampResolution, gbPerHour, saveDevice, type ResolutionId, type ShareSettings } from "@/lib/use-call";
 import { parseYouTube } from "@/lib/use-youtube-sync";
 import { MicTest } from "./mic-test";
+import { VOICE_FX, currentVoiceFx, setVoiceFx, type VoiceFx } from "@/lib/voice-fx";
 
 /** Folha de papel presa no topo do dock. */
 export function Panel({
@@ -292,6 +293,41 @@ const KIND_LABEL: Record<Kind, string> = {
   audiooutput: "Saída de som",
 };
 
+/** Efeito na sua voz nesta call (a turma ouve com o efeito; a próxima call começa normal). */
+function VoiceFxPicker({ room }: { room: Room }) {
+  const [fx, setFx] = useState<VoiceFx>(currentVoiceFx);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mt-5">
+      <p className="label opacity-60">Efeito na voz</p>
+      <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Efeito na voz">
+        {VOICE_FX.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={fx === o.id}
+            disabled={busy}
+            title={o.hint}
+            onClick={async () => {
+              setBusy(true);
+              await setVoiceFx(room, o.id);
+              setFx(currentVoiceFx());
+              setBusy(false);
+            }}
+            className={`press rounded-full px-3 py-1.5 text-[12.5px] font-semibold transition-colors ${
+              fx === o.id ? "bg-ember text-white" : "bg-white/10 hover:bg-white/15"
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {fx !== "normal" && <p className="mt-1.5 text-[12px] opacity-60">A turma está ouvindo sua voz com efeito. Volta ao normal quando você sair da call.</p>}
+    </div>
+  );
+}
+
 export function DevicesPanel({ room, onClose }: { room: Room; onClose: () => void }) {
   const [devices, setDevices] = useState<Record<Kind, MediaDeviceInfo[]>>({ audioinput: [], videoinput: [], audiooutput: [] });
   const [active, setActive] = useState<Record<Kind, string>>({ audioinput: "", videoinput: "", audiooutput: "" });
@@ -338,6 +374,7 @@ export function DevicesPanel({ room, onClose }: { room: Room; onClose: () => voi
           </select>
         </Field>
       ))}
+      <VoiceFxPicker room={room} />
       <MicTest className="mt-5" />
       <p className="mt-5 border-l-4 border-ember pl-3 text-[12px] leading-relaxed text-oat/75">
         Use fone de ouvido: assim o som do anime não volta pelo seu microfone.
