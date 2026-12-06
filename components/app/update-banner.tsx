@@ -2,11 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { Download, X } from "lucide-react";
+import { useVoice } from "@/lib/voice";
 
 /**
  * Aviso de versão nova dos apps (Windows e Android).
  * A versão mais nova fica em /apps/versao.json, no próprio site da turma.
  * No Windows o app baixa e instala sozinho; no Android abre o download do APK.
+ *
+ * App de Windows 2.0.1 ou mais novo: quem diz se há versão nova é o atualizador assinado do próprio app
+ * (o canal que o Promote publica). Havendo, a atualização é obrigatória: uma tela cobre o app até atualizar
+ * (durante uma call vira só a faixa, para não derrubar ninguém; ao sair da call, a tela volta).
  */
 
 interface Release {
@@ -22,6 +27,8 @@ interface Desktop {
   app: string;
   appVersion?: string;
   update?: (url: string) => Promise<string>;
+  /** versão nova no canal assinado do app, ou null (app 2.0.1+) */
+  checkUpdate?: () => Promise<string | null>;
   onUpdateProgress?: (cb: (pct: number) => void) => () => void;
 }
 
@@ -65,10 +72,27 @@ export function UpdateBanner() {
   const [progress, setProgress] = useState<number | null>(null);
   const [state, setState] = useState<"idle" | "baixando" | "instalando" | "erro">("idle");
 
+  const [forced, setForced] = useState<string | null>(null);
+
   useEffect(() => {
     const where = detect();
     if (!where) return;
     let alive = true;
+    const desk = (window as unknown as { cdgDesktop?: Desktop }).cdgDesktop;
+    if (where.app === "windows" && desk?.checkUpdate) {
+      const checkSigned = () =>
+        desk.checkUpdate!()
+          .then((v) => {
+            if (alive && v && newer(v, where.v)) setForced(v);
+          })
+          .catch(() => {});
+      void checkSigned();
+      const t = window.setInterval(checkSigned, 3 * 3600_000);
+      return () => {
+        alive = false;
+        window.clearInterval(t);
+      };
+    }
     const check = () =>
       fetch("/apps/versao.json", { cache: "no-store" })
         .then((r) => (r.ok ? (r.json() as Promise<Versions>) : null))
@@ -92,6 +116,7 @@ export function UpdateBanner() {
     };
   }, []);
 
+  if (forced) return <ForcedUpdate versao={forced} />;
   if (!offer) return null;
   const desk = (window as unknown as { cdgDesktop?: Desktop }).cdgDesktop;
   const auto = offer.where.app === "windows" && !!desk?.update;
@@ -158,6 +183,83 @@ export function UpdateBanner() {
           <X className="size-4" />
         </button>
       )}
+    </div>
+  );
+}
+
+/** Versão nova do app de Windows no canal assinado: atualizar é obrigatório. */
+function ForcedUpdate({ versao }: { versao: string }) {
+  const v = useVoice();
+  const [progress, setProgress] = useState<number | null>(null);
+  const [state, setState] = useState<"idle" | "baixando" | "instalando" | "cancelou" | "erro">("idle");
+  const [skip, setSkip] = useState(false);
+  const inCall = !!v.channelId;
+
+  async function go() {
+    const desk = (window as unknown as { cdgDesktop?: Desktop }).cdgDesktop;
+    if (!desk?.update) return;
+    setState("baixando");
+    setProgress(null);
+    const off = desk.onUpdateProgress?.((p) => setProgress(p));
+    try {
+      await desk.update("");
+      setState("instalando");
+    } catch (e) {
+      setState(String(e).includes("cancelada") ? "cancelou" : "erro");
+    } finally {
+      off?.();
+    }
+  }
+
+  const busy = state === "baixando" || state === "instalando";
+  const label =
+    state === "baixando"
+      ? `Baixando${progress !== null ? ` ${Math.round(progress * 100)}%` : ""}…`
+      : state === "instalando"
+        ? "Instalando: o app fecha e abre de novo sozinho."
+        : state === "idle"
+          ? "Atualizar agora"
+          : "Tentar de novo";
+
+  // na call ou depois de um erro do atualizador (liberado pela pessoa): só a faixa
+  if (inCall || skip) {
+    return (
+      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-ember px-4 py-2 text-[13px] text-white">
+        <Download className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <b>Atualização obrigatória ({versao})</b>
+          <span className="opacity-85">{inCall ? " — atualize quando sair da call." : " — o app precisa ser atualizado."}</span>
+        </span>
+        <button type="button" onClick={() => void go()} disabled={busy} className="rounded-[8px] bg-white px-3 py-1 font-semibold text-ember disabled:opacity-80">
+          {label}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div role="alertdialog" aria-modal="true" aria-labelledby="forced-update-title" className="fixed inset-0 z-[200] grid place-items-center bg-cocoa-0/95 p-6 text-center backdrop-blur-sm">
+      <div className="w-full max-w-md">
+        <Download className="mx-auto size-10 text-ember" />
+        <h2 id="forced-update-title" className="mt-4 font-display text-[34px] leading-tight text-oat">
+          Atualize o app
+        </h2>
+        <p className="mt-3 text-[15px] text-oat/70">
+          A versão {versao} do Call dos Games saiu e é obrigatória. Leva menos de um minuto: o app baixa, instala e abre de novo sozinho.
+        </p>
+        <button type="button" onClick={() => void go()} disabled={busy} className="btn-ember mt-7 h-12 px-8 text-[16px] disabled:opacity-80">
+          {label}
+        </button>
+        {state === "cancelou" && <p className="mt-4 text-[13.5px] text-honey">Você cancelou na janela do Windows. Para continuar usando o app, atualize.</p>}
+        {state === "erro" && (
+          <>
+            <p className="mt-4 text-[13.5px] text-honey">Não deu para baixar agora. Confira a internet e tente de novo.</p>
+            <button type="button" onClick={() => setSkip(true)} className="mt-3 text-[13px] text-oat/50 underline hover:text-oat">
+              Continuar sem atualizar por enquanto
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
