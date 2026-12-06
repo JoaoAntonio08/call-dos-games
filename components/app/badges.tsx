@@ -1,9 +1,25 @@
 "use client";
 
 import { useRef } from "react";
-import { Crown, Globe2, Moon, Music2, Radio, Rocket, Timer, Users, VenetianMask } from "lucide-react";
-import { badgesOf, PLATES } from "@/lib/badges";
+import {
+  Bed, BookOpen, Clapperboard, Coffee, CookingPot, Crown, Egg, Gamepad2, Globe2, Headphones, Moon, Music2, Palette, PawPrint,
+  Pizza, Radio, Rocket, Skull, Sparkles, Timer, Trophy, Users, VenetianMask, Video,
+} from "lucide-react";
+import { BADGES, badgesOf, PLATES, type BadgeIconName } from "@/lib/badges";
 import type { User } from "@/lib/types";
+
+const BADGE_ICON: Record<BadgeIconName, typeof Gamepad2> = {
+  gamepad: Gamepad2, sparkles: Sparkles, headphones: Headphones, palette: Palette, video: Video, moon: Moon, coffee: Coffee,
+  pizza: Pizza, skull: Skull, bed: Bed, trophy: Trophy, egg: Egg, pot: CookingPot, clapper: Clapperboard, book: BookOpen, paw: PawPrint,
+};
+
+/** Ícone de uma insígnia, no traço dos outros ícones do app. */
+export function BadgeIcon({ id, className = "size-3.5" }: { id: string; className?: string }) {
+  const b = BADGES.find((x) => x.id === id);
+  if (!b) return null;
+  const Icon = BADGE_ICON[b.icon];
+  return <Icon className={className} strokeWidth={2.2} aria-hidden />;
+}
 
 export function BadgeRow({ user, className = "" }: { user: Pick<User, "badges">; className?: string }) {
   const list = badgesOf(user);
@@ -11,8 +27,8 @@ export function BadgeRow({ user, className = "" }: { user: Pick<User, "badges">;
   return (
     <div className={`flex flex-wrap gap-1 ${className}`} aria-label="Insígnias">
       {list.map((b) => (
-        <span key={b.id} title={b.label} className="inline-flex h-6 items-center gap-1 rounded-full bg-black/25 px-2 text-[11.5px] font-semibold text-oat/85">
-          <span aria-hidden>{b.emoji}</span>
+        <span key={b.id} title={b.label} className="badge-chip" style={{ ["--b" as string]: b.tone }}>
+          <BadgeIcon id={b.id} />
           {b.label}
         </span>
       ))}

@@ -707,38 +707,65 @@ html[data-look="glass"] .toast-glass {
   }
 }
 
+/* Placas: base escura do app, borda de metal fina e medalha com o ícone. Cada tom só troca o metal. */
 .plate {
   position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   overflow: hidden;
-  border-radius: 10px;
-  padding: 9px 12px;
+  border-radius: 12px;
+  padding: 9px 12px 9px 9px;
+  color: #eceef3;
+  background: radial-gradient(130% 160% at 0% 0%, var(--plate-tint, transparent) 0%, transparent 55%), #1c1d22;
+  box-shadow: 0 8px 18px -12px rgb(0 0 0 / 0.7);
   transform: perspective(500px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
   transition: transform 0.15s ease-out;
 }
+.plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--plate-edge, rgb(255 255 255 / 0.12));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.plate b {
+  letter-spacing: 0.01em;
+}
+.plate b + span {
+  opacity: 0.62;
+}
 .plate-prata {
-  background: #c9ccd3;
-  color: #33363d;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.5);
+  --plate-tint: rgb(220 226 238 / 0.09);
+  --plate-edge: linear-gradient(135deg, #f3f4f7, #80858f 40%, #d5d8de 65%, #6b6f78);
+  --plate-medal: linear-gradient(150deg, #fafbfc, #bcc0c8 55%, #8d929b);
+  --plate-medal-ink: #2a2d33;
 }
 .plate-ouro {
-  background: #e3c77f;
-  color: #4f3b10;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.45);
+  --plate-tint: rgb(255 196 92 / 0.12);
+  --plate-edge: linear-gradient(135deg, #fff0b5, #b78423 40%, #f2cf74 65%, #8a5f14);
+  --plate-medal: linear-gradient(150deg, #fff1bf, #e6b54e 55%, #a8761d);
+  --plate-medal-ink: #4a3308;
 }
 .plate-holo {
-  background: #dcd3f2;
-  color: #2f2550;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.55);
+  --plate-tint: rgb(170 140 255 / 0.14);
+  --plate-edge: linear-gradient(135deg, #ffd3ea, #b9a6ff 35%, #9ee3ff 65%, #ffe3a8);
+  --plate-medal: linear-gradient(150deg, #ffd8ec, #c7b6ff 50%, #a5e6ff);
+  --plate-medal-ink: #2a2245;
 }
 .plate-shine {
   position: absolute;
   inset: -50%;
-  background: conic-gradient(from var(--hue, 0deg), #ff5f6d66, #ffc37166, #5ef38c66, #4fc3f766, #b388ff66, #ff5f6d66);
-  mix-blend-mode: multiply;
-  animation: fx-holo 8s linear infinite;
+  background: conic-gradient(from var(--hue, 0deg), #ff8fb0, #ffd08a, #8ff0b4, #8fd6ff, #c3a6ff, #ff8fb0);
+  mix-blend-mode: soft-light;
+  opacity: 0.22;
+  animation: fx-holo 14s linear infinite;
+  pointer-events: none;
 }
 @keyframes fx-holo {
   to {
@@ -773,55 +800,43 @@ html[data-look="glass"] .toast-glass {
   }
 }
 
-/* placas novas */
+/* placas: medalha, secretas e a do Pioneiro */
 .plate-icon {
-  background: rgb(0 0 0 / 0.12);
+  background: var(--plate-medal, rgb(255 255 255 / 0.1));
+  color: var(--plate-medal-ink, inherit);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -1px 0 rgb(0 0 0 / 0.18), 0 3px 8px -3px rgb(0 0 0 / 0.7);
 }
 .plate-lenda {
-  background: linear-gradient(135deg, #2a1f3a, #141019 60%, #1f1726);
-  color: #fbe9c6;
-  box-shadow: 0 0 22px -6px #ffb648aa;
+  --plate-tint: rgb(255 170 90 / 0.14);
+  --plate-edge: conic-gradient(from var(--spin), #ffcf85, #ff8a5b, #ff6fa5, #b48cff, #ffcf85);
+  --plate-medal: linear-gradient(150deg, #ffe1a6, #ffa95e 50%, #ff6f93);
+  --plate-medal-ink: #2a1520;
+  background: radial-gradient(130% 160% at 0% 0%, var(--plate-tint) 0%, transparent 55%), #1a1619;
+  color: #fbeedd;
 }
 .plate-lenda::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  padding: 1.5px;
-  border-radius: inherit;
-  background: conic-gradient(from var(--spin), #ffb648, #ff5fa2, #8c7bff, #4fd1ff, #7cffb2, #ffb648);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation: spin-var 5s linear infinite;
-  pointer-events: none;
-}
-.plate-lenda .plate-icon {
-  background: linear-gradient(135deg, #ffb648, #ff5fa2);
-  color: #1b1320;
-  box-shadow: 0 0 12px #ffb64880;
+  animation: spin-var 12s linear infinite;
 }
 .plate-lenda .plate-shine {
   mix-blend-mode: screen;
-  opacity: 0.35;
+  opacity: 0.08;
 }
 .plate-tag {
   border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 10.5px;
+  padding: 2px 7px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  background: linear-gradient(90deg, #ffb648, #ff5fa2);
-  color: #1b1320;
+  color: #ffcf85;
+  box-shadow: inset 0 0 0 1px rgb(255 207 133 / 0.45);
 }
 .plate-cosmos {
-  background: radial-gradient(120% 140% at 0% 0%, #3b3fa8 0%, #1a1c4a 45%, #0b0c22 100%);
+  --plate-edge: linear-gradient(135deg, #c3c9ff, #4a50c0 45%, #8f97ff 70%, #2c2f80);
+  --plate-medal: linear-gradient(150deg, #ffc08a, #ff7d68 55%, #e2557a);
+  --plate-medal-ink: #fff;
+  background: radial-gradient(120% 140% at 0% 0%, #34389a 0%, #181a46 45%, #0b0c22 100%);
   color: #eef0ff;
-  box-shadow: inset 0 0 0 1px rgb(160 170 255 / 0.35), 0 0 18px -6px #6f7bff;
-}
-.plate-cosmos .plate-icon {
-  background: linear-gradient(135deg, #ff9a5a, #ff5f7a);
-  color: #fff;
 }
 .plate-stars {
   position: absolute;
@@ -838,6 +853,24 @@ html[data-look="glass"] .toast-glass {
   to {
     opacity: 1;
   }
+}
+
+/* insígnias do perfil: ícone de traço e um tom próprio de cada uma (lib/badges.ts) */
+.badge-chip {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 0 9px 0 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgb(236 230 220 / 0.9);
+  background: color-mix(in srgb, var(--b, #999) 13%, rgb(0 0 0 / 0.28));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--b, #999) 30%, transparent);
+}
+.badge-chip svg {
+  color: color-mix(in srgb, var(--b, #999) 88%, white);
 }
 
 /* molduras (SVG) */
