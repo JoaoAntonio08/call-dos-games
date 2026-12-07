@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Check, Crown, Globe2, Grid3x3, Music2, Spline, Timer, VenetianMask } from "lucide-react";
+import { Brain, Check, Crown, Eye, Globe2, Grid3x3, Music2, Spline, Timer, VenetianMask } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { nameInChannel, useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
@@ -13,7 +13,7 @@ import { YT_STATE, type YTPlayer } from "@/lib/use-youtube-sync";
 /* visão de cada um (a sua carta do Impostor, a forca com tracinhos…). */
 /* ------------------------------------------------------------------ */
 
-export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo";
+export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia";
 
 export interface GameView {
   kind: GameKind;
@@ -120,6 +120,7 @@ export const GAME_TITLES: Record<GameKind, string> = {
   quina: "Quina",
   musica: "Adivinhe a música",
   mundo: "Onde foi isso?",
+  telepatia: "Telepatia",
 };
 
 /* ------------------------------------------------------------------ */
@@ -161,6 +162,7 @@ export function GamePicker({ channelId, onStarted }: { channelId: string; onStar
     { id: "quina", icon: <Grid3x3 />, text: "Palavra de 5 letras em 6 tentativas, todo mundo no mesmo tabuleiro. Acertou, vem outra. Sem fim." },
     { id: "musica", icon: <Music2 />, text: "Toca um trecho; quem escrever o nome primeiro leva mais pontos." },
     { id: "mundo", icon: <Globe2 />, text: "Aparece uma foto de algum lugar do mundo: marque no mapa onde foi. No modo difícil, chute o ano também." },
+    { id: "telepatia", icon: <Brain />, text: "Dois times e 25 palavras. O telepata de cada time dá uma dica de uma palavra só; o time acha as suas sem tocar na bomba. 4+ pessoas." },
   ];
   const list = all.filter((g) => !io || io.kinds.includes(g.id));
   const start = async () => {
@@ -322,6 +324,8 @@ export function GameStage({ channelId, game, onClose }: { channelId: string; gam
           <QuinaView channelId={channelId} g={game} name={name} />
         ) : game.kind === "musica" ? (
           <MusicaView channelId={channelId} g={game} name={name} />
+        ) : game.kind === "telepatia" ? (
+          <TelepatiaView channelId={channelId} g={game} me={me} name={name} />
         ) : (
           <MundoView channelId={channelId} g={game} me={me} name={name} />
         )}
@@ -969,4 +973,242 @@ function WorldMap({
 
   // isolate: as camadas do Leaflet (z-index 400 a 1000) ficam presas aqui dentro e não passam por cima das janelas do app
   return <div ref={box} className={`relative isolate z-0 overflow-hidden rounded-[14px] bg-cocoa-3 ${className ?? ""}`} style={{ cursor: onPick ? "crosshair" : undefined }} />;
+}
+
+/* ---------------- Telepatia ---------------- */
+type Time = "azul" | "amarelo";
+const TIMES: Time[] = ["azul", "amarelo"];
+const TIME_COR: Record<Time, string> = { azul: "#5865f2", amarelo: "#f0b232" };
+const TIME_NOME: Record<Time, string> = { azul: "Azul", amarelo: "Amarelo" };
+
+interface Carta {
+  word: string;
+  open: string | null;
+  key?: string;
+}
+interface Lance {
+  type: "dica" | "toque" | "mestre";
+  team: Time;
+  word?: string;
+  n?: number | null;
+  by?: string;
+  key?: string;
+}
+
+/** Cor da carta aberta (ou da chave, que só o telepata vê). */
+function cartaCor(k: string): { bg: string; fg: string } {
+  if (k === "azul" || k === "amarelo") return { bg: TIME_COR[k], fg: k === "amarelo" ? "#111214" : "#ffffff" };
+  if (k === "bomba") return { bg: "#111214", fg: "#f2f3f5" };
+  return { bg: "#4e5058", fg: "#dbdee1" };
+}
+
+function TelepatiaView({ channelId, g, me, name }: { channelId: string; g: GameView; me: string; name: (id: string) => string }) {
+  const teams = (g.teams as Record<Time, string[]>) ?? { azul: [], amarelo: [] };
+  const masters = (g.masters as Record<Time, string | null>) ?? { azul: null, amarelo: null };
+  const mine = (g.my_team as Time | null) ?? null;
+  const seer = !!g.seer;
+  const turn = g.turn as Time;
+  const clue = g.clue as { word: string; n: number | null; team: Time } | null;
+  const cards = (g.cards as Carta[]) ?? [];
+  const remaining = g.remaining as Record<Time, number> | null;
+  const log = (g.log as Lance[]) ?? [];
+  const host = g.host_id === me;
+  const [word, setWord] = useState("");
+  const [n, setN] = useState("1");
+  const [pick, setPick] = useState<number | null>(null);
+  const canTouch = g.phase === "guess" && mine === turn && !seer;
+  useEffect(() => setPick(null), [g.phase, turn, cards.filter((c) => c.open).length]);
+
+  if (g.phase === "teams") {
+    return (
+      <div className="mx-auto flex max-w-2xl flex-col gap-4">
+        <p className="text-center text-[14px] text-oat/65">
+          Cada time tem um <b>telepata</b>: só ele vê de quem é cada palavra. Na vez do time, ele dá uma dica de <b>uma palavra</b> e um número; o time tenta achar as suas. Quem tocar na <b>bomba</b> perde na hora.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {TIMES.map((t) => (
+            <section key={t} className="rounded-[16px] bg-cocoa-3 p-4" style={{ boxShadow: `inset 0 3px 0 ${TIME_COR[t]}` }}>
+              <p className="mb-2 flex items-center gap-2 font-display text-[18px] font-semibold">
+                <span aria-hidden className="size-3 rounded-full" style={{ background: TIME_COR[t] }} />
+                Time {TIME_NOME[t]}
+              </p>
+              <ul className="mb-3 space-y-1">
+                {teams[t].map((id) => (
+                  <li key={id} className={`flex items-center gap-2 rounded-[10px] px-2 py-1 text-[14px] ${id === me ? "bg-cocoa-4 font-semibold" : ""}`}>
+                    <span className="truncate">{name(id)}</span>
+                    {masters[t] === id && (
+                      <span className="ml-auto flex items-center gap-1 text-[12px] text-oat/60">
+                        <Eye className="size-3.5" /> telepata
+                      </span>
+                    )}
+                  </li>
+                ))}
+                {teams[t].length === 0 && <li className="px-2 text-[13px] text-oat/40">Ninguém ainda</li>}
+              </ul>
+              <div className="flex flex-wrap gap-1.5">
+                {mine !== t && (
+                  <button type="button" className={`${btn} bg-cocoa-4 hover:brightness-110`} onClick={() => void act(channelId, { action: "entrar", target: t })}>
+                    Entrar
+                  </button>
+                )}
+                {mine === t && masters[t] !== me && (
+                  <button type="button" className={`${btn} bg-cocoa-4 hover:brightness-110`} onClick={() => void act(channelId, { action: "mestre" })}>
+                    Ser o telepata
+                  </button>
+                )}
+                {mine === t && masters[t] === me && (
+                  <button type="button" className={`${btn} text-oat/60 hover:bg-cocoa-4`} onClick={() => void act(channelId, { action: "mestre" })}>
+                    Deixar de ser telepata
+                  </button>
+                )}
+              </div>
+            </section>
+          ))}
+        </div>
+        <div className="flex flex-col items-center gap-1.5">
+          <div className="flex flex-wrap justify-center gap-2">
+            <button type="button" className={`${btn} bg-cocoa-3 hover:bg-cocoa-4`} onClick={() => void act(channelId, { action: "sortear" })}>
+              Sortear times
+            </button>
+            <button type="button" className={`${btn} bg-ember text-white`} onClick={() => void act(channelId, { action: "comecar" })}>
+              Começar
+            </button>
+          </div>
+          <p className="text-center text-[12.5px] text-oat/45">
+            {host ? "Cada time precisa de pelo menos 2 pessoas. Sem telepata escolhido, o jogo sorteia um." : `${name(g.host_id)} abriu o jogo e dá a largada.`}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const turnName = `Time ${TIME_NOME[turn]}`;
+  return (
+    <div className="mx-auto flex max-w-4xl flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-2 text-[14px]">
+        {TIMES.map((t) => (
+          <span key={t} className={`flex items-center gap-2 rounded-full px-3 py-1 font-semibold ${g.phase !== "end" && turn === t ? "bg-cocoa-4" : "bg-cocoa-3 text-oat/60"}`}>
+            <span aria-hidden className="size-2.5 rounded-full" style={{ background: TIME_COR[t] }} />
+            {TIME_NOME[t]}
+            <span className="tabular-nums">{remaining?.[t] ?? 0}</span>
+            {mine === t && <span className="text-[11px] font-normal text-oat/50">seu time</span>}
+          </span>
+        ))}
+      </div>
+
+      {g.phase === "end" ? (
+        <div className="pop-in text-center">
+          <p className="font-display text-[26px] font-bold" style={{ color: TIME_COR[g.winner as Time] }}>
+            Time {TIME_NOME[g.winner as Time]} venceu!
+          </p>
+          <p className="text-[14px] text-oat/65">{String(g.result || "")}</p>
+        </div>
+      ) : g.phase === "clue" ? (
+        seer && mine === turn ? (
+          <form
+            className="mx-auto flex w-full max-w-md flex-wrap items-center justify-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const w = word.trim();
+              if (!w) return;
+              void act(channelId, { action: "dica", text: w, target: n }).then((r) => r && setWord(""));
+            }}
+          >
+            <input
+              value={word}
+              onChange={(e) => setWord(e.target.value.replace(/\s/g, ""))}
+              maxLength={24}
+              placeholder="Sua dica (uma palavra)"
+              className="min-w-0 flex-1 rounded-[12px] bg-cocoa-3 px-3 py-2 outline-none"
+              autoFocus
+            />
+            <select value={n} onChange={(e) => setN(e.target.value)} className="rounded-[12px] bg-cocoa-3 px-2 py-2 outline-none" aria-label="Quantas palavras">
+              {["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+              <option value="inf">∞</option>
+            </select>
+            <button type="submit" className={`${btn} bg-ember text-white`}>
+              Dar dica
+            </button>
+          </form>
+        ) : (
+          <p className="text-center text-[14px] text-oat/65">
+            {seer ? "O outro telepata está pensando na dica…" : `O telepata do ${turnName} (${masters[turn] ? name(masters[turn]!) : "?"}) está pensando na dica…`}
+          </p>
+        )
+      ) : (
+        clue && (
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <span className="rounded-[12px] px-4 py-1.5 font-display text-[22px] font-bold" style={{ background: TIME_COR[clue.team], color: clue.team === "amarelo" ? "#111214" : "#fff" }}>
+              {clue.word} · {clue.n === null || clue.n === 0 ? "∞" : clue.n}
+            </span>
+            <span className="text-[13px] text-oat/55">{Number(g.left) >= 25 ? "Toques à vontade" : `${String(g.left)} toque${Number(g.left) === 1 ? "" : "s"} restante${Number(g.left) === 1 ? "" : "s"}`}</span>
+            {canTouch && Number(g.guessed) > 0 && (
+              <button type="button" className={`${btn} bg-cocoa-3 hover:bg-cocoa-4`} onClick={() => void act(channelId, { action: "passar" })}>
+                Passar a vez
+              </button>
+            )}
+          </div>
+        )
+      )}
+
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+        {cards.map((c, i) => {
+          const shown = c.open ?? (g.phase === "end" ? c.key : null);
+          const style = shown ? cartaCor(shown) : null;
+          const hint = !c.open && c.key && g.phase !== "end" ? c.key : null;
+          const chosen = pick === i;
+          return (
+            <button
+              key={i}
+              type="button"
+              disabled={!canTouch || !!c.open}
+              onClick={() => {
+                if (!chosen) return setPick(i);
+                setPick(null);
+                void act(channelId, { action: "toque", target: String(i) });
+              }}
+              className={`relative grid min-h-[52px] place-items-center rounded-[12px] px-1 py-3 text-center font-display text-[13px] font-semibold uppercase leading-tight tracking-wide transition sm:min-h-[68px] sm:text-[15px] ${
+                c.open ? "opacity-90" : g.phase === "end" ? "opacity-60" : canTouch ? "press hover:brightness-110" : ""
+              } ${chosen ? "ring-2 ring-oat" : ""}`}
+              style={
+                style
+                  ? { background: style.bg, color: style.fg }
+                  : hint
+                    ? { background: "var(--color-cocoa-3)", boxShadow: `inset 0 0 0 2px ${cartaCor(hint).bg === "#111214" ? "#da373c" : cartaCor(hint).bg}` }
+                    : { background: "var(--color-cocoa-3)" }
+              }
+              title={hint ? (hint === "bomba" ? "Bomba!" : hint === "neutra" ? "Neutra" : `Do time ${TIME_NOME[hint as Time]}`) : undefined}
+            >
+              {c.key === "bomba" && (c.open || seer || g.phase === "end") && <span aria-hidden className="absolute right-1 top-0.5 text-[11px]">💣</span>}
+              <span>{c.word}</span>
+              {chosen && <span className="absolute inset-x-0 bottom-0.5 text-[10px] normal-case tracking-normal text-oat/70">clique de novo</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      {log.some((l) => l.type === "dica") && (
+        <div className="flex flex-wrap justify-center gap-1.5 text-[12.5px]">
+          {log
+            .filter((l) => l.type === "dica")
+            .slice(-10)
+            .map((l, i) => (
+              <span key={i} className="flex items-center gap-1 rounded-full bg-cocoa-3 px-2.5 py-0.5">
+                <span aria-hidden className="size-2 rounded-full" style={{ background: TIME_COR[l.team] }} />
+                {l.word} · {l.n === null || l.n === 0 ? "∞" : l.n}
+              </span>
+            ))}
+        </div>
+      )}
+      {g.phase === "end" && (
+        <button type="button" className={`${btn} mx-auto bg-ember text-white`} onClick={() => void act(channelId, { action: "nova" })}>
+          Nova partida
+        </button>
+      )}
+    </div>
+  );
 }

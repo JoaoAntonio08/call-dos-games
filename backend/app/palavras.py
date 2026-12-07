@@ -123,3 +123,39 @@ viver vocal volta vulto xampu zebra
 """.split()
 
 QUINA: list[str] = sorted({w for w in (plain(x) for x in _QUINA) if len(w) == 5 and w.isascii() and w.isalpha()})
+
+
+# Telepatia: substantivos de conhecimento geral, uma palavra só (cabe na carta). Quanto mais
+# sentidos a palavra tiver, melhor para o telepata ligar várias numa dica só.
+_TELEPATIA = """
+gato cachorro leão tigre elefante girafa cobra águia coruja tubarão baleia golfinho polvo aranha abelha
+formiga borboleta cavalo vaca porco galinha pato coelho rato macaco urso lobo raposa sapo tartaruga jacaré
+pinguim camelo zebra canguru morcego caranguejo peixe dragão unicórnio papagaio
+pão queijo leite ovo arroz feijão bolo pizza chocolate mel limão laranja banana maçã uva abacaxi melancia
+morango cenoura batata tomate cebola alho pimenta sal açúcar café chá sorvete pipoca biscoito sopa macarrão
+manteiga manga coco milho
+chave porta janela cadeira mesa cama espelho relógio lâmpada vela tesoura faca garfo colher prato copo
+garrafa caixa bolsa mochila carteira anel colar coroa chapéu bota luva óculos escova pente sabonete toalha
+travesseiro cobertor tapete quadro livro caderno lápis caneta borracha régua mapa bússola lanterna martelo
+prego parafuso corda corrente cadeado sino apito balão pipa bola dado carta moeda cofre tesouro bandeira
+escudo espada arco flecha canhão foguete satélite robô computador teclado tela celular rádio televisão
+câmera microfone piano violão tambor guitarra flauta trompete
+praia montanha floresta deserto ilha rio lago mar oceano vulcão caverna ponte torre castelo palácio igreja
+escola hospital banco mercado fazenda cidade aldeia estrada túnel porto aeroporto estação farol prisão museu
+teatro cinema circo zoológico parque jardim cozinha banheiro quarto sala escada elevador telhado porão
+sol lua estrela planeta cometa nuvem chuva neve gelo fogo raio trovão vento tempestade árvore flor folha
+raiz semente grama pedra areia ouro prata ferro diamante cristal fumaça sombra luz onda
+rei rainha príncipe princesa pirata ninja cavaleiro bruxa fantasma vampiro zumbi anjo médico professor
+bombeiro policial soldado piloto palhaço mágico cozinheiro detetive espião astronauta juiz ladrão
+marinheiro carteiro gigante sereia
+mão pé olho boca nariz orelha cabeça coração dente cabelo braço perna dedo costas osso sangue
+tempo sorte sonho medo amor guerra paz festa jogo música dança filme história segredo verdade mentira lei
+regra prova ponto linha círculo quadrado triângulo número letra palavra voz grito silêncio
+carro ônibus trem avião barco navio bicicleta moto caminhão helicóptero submarino metrô táxi ambulância trator
+pena cabo pilha rede planta concha capa fila bala cano pasta lente molho palma cela selo marca mola fita
+laço gol cesta taça medalha troféu trono máscara fantasia chiclete baú ninho casca muro grade cerca canal
+fonte poço barril múmia pirâmide labirinto iglu tenda cabana gaiola aquário vidro papel tinta cola agulha
+botão bolso gravata vestido saia sapato meia cinto jaqueta pijama uniforme
+""".split()
+
+TELEPATIA: list[str] = sorted({w for w in _TELEPATIA if w.isalpha()}, key=plain)
