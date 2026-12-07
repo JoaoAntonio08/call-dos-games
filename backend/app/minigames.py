@@ -1,4 +1,5 @@
-"""Minigames na call: Impostor, Forca, Quina (palavra de 5 letras sem fim), Adivinhe a música e Onde foi isso?
+"""Minigames na call: Impostor, Forca, Quina (palavra de 5 letras sem fim), Adivinhe a música, Onde foi isso?
+e Telepatia (dois times, um telepata por time dá dicas de uma palavra).
 
 Quem manda no jogo é o servidor. A palavra secreta, quem é o impostor, a resposta da música e o lugar
 da foto ficam aqui; cada pessoa recebe só a visão dela (hub.send para um usuário por vez). Só quem está
@@ -35,7 +36,7 @@ from .realtime import hub
 log = logging.getLogger("minigames")
 router = APIRouter()
 
-KINDS = ("impostor", "forca", "quina", "musica", "mundo")
+KINDS = ("impostor", "forca", "quina", "musica", "mundo", "telepatia")
 games: dict[int, "Game"] = {}
 _last_act: dict[int, float] = {}
 COMMONS = os.environ.get("COMMONS_BASE", "https://commons.wikimedia.org").rstrip("/")
@@ -1056,7 +1057,248 @@ class Mundo(Game):
         return None
 
 
-CLASSES: dict[str, type[Game]] = {"impostor": Impostor, "forca": Forca, "quina": Quina, "musica": Musica, "mundo": Mundo}
+# ------------------------------------------------------------------ Telepatia
+TIMES = ("azul", "amarelo")
+
+
+def _other(team: str) -> str:
+    return "amarelo" if team == "azul" else "azul"
+
+
+def _roots(word: str) -> set[str]:
+    """Para comparar a dica com as cartas: sem acento, com e sem o plural ("leões" bate com "leão")."""
+    w = norm(word).replace(" ", "")
+    out = {w}
+    for end, put in (("oes", "ao"), ("aes", "ao"), ("ns", "m"), ("es", ""), ("s", "")):
+        if len(w) > 3 and w.endswith(end):
+            out.add(w[: -len(end)] + put)
+    return out
+
+
+class Telepatia(Game):
+    """Dois times, 25 palavras. O telepata de cada time vê de quem é cada carta e dá uma dica de uma
+    palavra com um número; o time toca nas cartas. 9 do time que começa, 8 do outro, 7 neutras e
+    1 bomba: tocar na bomba perde na hora. A chave (as cores) só vai para os telepatas."""
+
+    kind = "telepatia"
+    min_players = 4
+
+    def setup(self, opts: dict[str, Any]) -> None:
+        self.team: dict[int, str] = {}
+        self.master: dict[str, int | None] = {t: None for t in TIMES}
+        self.shuffle_teams()
+        self.lobby()
+
+    def lobby(self) -> None:
+        self.phase = "teams"
+        self.words: list[str] = []
+        self.key: list[str] = []
+        self.open: list[bool] = []
+        self.first = random.choice(TIMES)
+        self.turn = self.first
+        self.clue: dict[str, Any] | None = None
+        self.left = 0
+        self.guessed = 0
+        self.winner = ""
+        self.result = ""
+        self.log: list[dict[str, Any]] = []
+        self.stage += 1
+
+    def shuffle_teams(self) -> None:
+        here = [p for p in call_members(self.cid)] or list(self.players)
+        for p in here:
+            self.join(p)
+        order = random.sample(here, len(here))
+        self.team = {p: TIMES[i % 2] for i, p in enumerate(order)}
+        self.master = {t: next((p for p in order if self.team[p] == t), None) for t in TIMES}
+
+    def members(self, team: str) -> list[int]:
+        return [p for p, t in self.team.items() if t == team]
+
+    def remaining(self, team: str) -> int:
+        return sum(1 for k, o in zip(self.key, self.open) if k == team and not o)
+
+    def deal(self) -> None:
+        self.words = random.sample(palavras.TELEPATIA, 25)
+        key = [self.first] * 9 + [_other(self.first)] * 8 + ["neutra"] * 7 + ["bomba"]
+        random.shuffle(key)
+        self.key = key
+        self.open = [False] * 25
+        self.turn = self.first
+        self.phase = "clue"
+        self.stage += 1
+
+    def view(self, uid: int) -> dict[str, Any]:
+        mine = self.team.get(uid)
+        seer = mine is not None and self.master.get(mine) == uid
+        cards = []
+        for i, w in enumerate(self.words):
+            c: dict[str, Any] = {"word": w, "open": self.key[i] if self.open[i] else None}
+            # a chave só vai para o telepata (e para todo mundo quando acaba)
+            if seer or self.phase == "end":
+                c["key"] = self.key[i]
+            cards.append(c)
+        return {
+            "teams": {t: [sid(p) for p in self.members(t)] for t in TIMES},
+            "masters": {t: sid(m) if m else None for t, m in self.master.items()},
+            "my_team": mine,
+            "seer": seer,
+            "first": self.first,
+            "turn": self.turn,
+            "clue": self.clue,
+            "left": self.left,
+            "guessed": self.guessed,
+            "remaining": {t: self.remaining(t) for t in TIMES} if self.key else None,
+            "cards": cards,
+            "winner": self.winner,
+            "result": self.result,
+            "log": self.log[-30:],
+        }
+
+    def _switch(self) -> None:
+        self.turn = _other(self.turn)
+        self.phase = "clue"
+        self.clue = None
+        self.left = 0
+        self.guessed = 0
+        self.stage += 1
+
+    async def _end(self, winner: str, text: str) -> None:
+        self.phase = "end"
+        self.winner = winner
+        self.result = text
+        self.clue = None
+        self.stage += 1
+        for p in self.members(winner):
+            self.score[p] = self.score.get(p, 0) + 1
+            await self.give("win", p)
+
+    async def _boss(self, uid: int) -> bool:
+        """Quem abriu o jogo (ou modera a call) manda; se essa pessoa saiu da call, qualquer um puxa."""
+        return uid == self.host or not in_call(self.host, self.cid) or await can_moderate(self.cid, uid)
+
+    async def act(self, uid: int, body: "ActIn") -> dict[str, Any] | None:
+        a = body.action
+        mine = self.team.get(uid)
+        if a == "entrar":
+            want = body.target if body.target in TIMES else None
+            if want is None:
+                raise err(400, "Escolha o time azul ou o amarelo.")
+            if self.phase != "teams" and mine is not None:
+                raise err(400, "No meio da partida não dá para trocar de time.")
+            if self.phase == "end":
+                raise err(400, "A partida acabou. Esperem a próxima.")
+            if mine and self.master.get(mine) == uid:
+                self.master[mine] = None
+            self.join(uid)
+            self.team[uid] = want
+            return None
+        if a == "mestre":
+            if mine is None or self.phase == "end":
+                raise err(400, "Entre num time primeiro.")
+            cur = self.master.get(mine)
+            if cur == uid:
+                if self.phase != "teams":
+                    raise err(400, "No meio da partida o telepata não sai (só se sair da call).")
+                self.master[mine] = None
+                return None
+            # no meio da partida só dá para assumir se o telepata saiu da call; assim ninguém vê a chave de graça
+            if cur is not None and in_call(cur, self.cid):
+                raise err(400, "Seu time já tem telepata.")
+            self.master[mine] = uid
+            self.log.append({"type": "mestre", "team": mine, "by": sid(uid)})
+            return None
+        if a == "sortear":
+            if self.phase != "teams" or not await self._boss(uid):
+                raise err(403, "Só quem começou o jogo sorteia os times.")
+            self.shuffle_teams()
+            return None
+        if a == "comecar":
+            if self.phase != "teams" or not await self._boss(uid):
+                raise err(403, "Só quem começou o jogo dá a largada.")
+            self.team = {p: t for p, t in self.team.items() if in_call(p, self.cid)}
+            for t in TIMES:
+                if self.master.get(t) not in self.team:
+                    self.master[t] = None
+                if len(self.members(t)) < 2:
+                    raise err(400, f"O time {t} precisa de pelo menos 2 pessoas.")
+                if self.master[t] is None:
+                    self.master[t] = random.choice(self.members(t))
+            self.deal()
+            return None
+        if a == "nova":
+            if self.phase != "end" or not await self._boss(uid):
+                raise err(403, "Só quem começou o jogo puxa a próxima partida.")
+            self.team = {p: t for p, t in self.team.items() if in_call(p, self.cid)}
+            # quem foi telepata agora adivinha: o próximo do time assume
+            for t in TIMES:
+                ms = self.members(t)
+                old = self.master.get(t)
+                self.master[t] = ms[(ms.index(old) + 1) % len(ms)] if old in ms else (ms[0] if ms else None)
+            self.lobby()
+            return None
+        if a == "dica":
+            if self.phase != "clue" or self.master.get(self.turn) != uid:
+                raise err(400, "Agora não é a sua vez de dar a dica.")
+            word = " ".join((body.text or "").split())
+            if not word or " " in word or len(word) > 24 or not norm(word).isalnum():
+                raise err(400, "A dica é uma palavra só, sem espaço.")
+            roots = _roots(word)
+            for w, o in zip(self.words, self.open):
+                if not o and roots & _roots(w):
+                    raise err(400, "A dica não pode ser uma palavra que está na mesa.")
+            raw = (body.target or "").strip()
+            if raw == "inf":
+                n = None
+            elif raw.isdigit() and 0 <= int(raw) <= 9:
+                n = int(raw)
+            else:
+                raise err(400, "Escolha um número de 0 a 9 (ou sem limite).")
+            # o time pode tocar uma carta a mais que o número; 0 ou "sem limite" deixam tocar à vontade
+            self.left = 25 if not n else n + 1
+            self.clue = {"word": word, "n": n, "team": self.turn}
+            self.guessed = 0
+            self.phase = "guess"
+            self.stage += 1
+            self.log.append({"type": "dica", "team": self.turn, "word": word, "n": n})
+            return None
+        if a == "toque":
+            if self.phase != "guess" or mine != self.turn or self.master.get(mine) == uid:
+                raise err(400, "Agora não é a vez do seu time tocar.")
+            try:
+                i = int(body.target or "")
+            except ValueError:
+                raise err(400, "Carta inválida.") from None
+            if not 0 <= i < 25 or self.open[i]:
+                raise err(400, "Essa carta já foi aberta.")
+            self.open[i] = True
+            got = self.key[i]
+            self.log.append({"type": "toque", "team": self.turn, "by": sid(uid), "word": self.words[i], "key": got})
+            if got == "bomba":
+                await self._end(_other(self.turn), f"O time {self.turn} tocou na bomba ({self.words[i]}).")
+                return None
+            if self.remaining(got) == 0 and got in TIMES:
+                await self._end(got, f"O time {got} achou todas as suas palavras!")
+                return None
+            if got != self.turn:
+                self._switch()
+                return None
+            self.guessed += 1
+            self.left -= 1
+            if self.left <= 0:
+                self._switch()
+            return None
+        if a == "passar":
+            if self.phase != "guess" or mine != self.turn or self.master.get(mine) == uid:
+                raise err(400, "Agora não é a vez do seu time.")
+            if self.guessed < 1:
+                raise err(400, "Toquem em pelo menos uma carta antes de passar.")
+            self._switch()
+            return None
+        raise err(400, "Não dá para fazer isso agora.")
+
+
+CLASSES: dict[str, type[Game]] = {"impostor": Impostor, "forca": Forca, "quina": Quina, "musica": Musica, "mundo": Mundo, "telepatia": Telepatia}
 
 
 # ------------------------------------------------------------------ rotas

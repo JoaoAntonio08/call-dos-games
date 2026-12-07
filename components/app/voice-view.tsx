@@ -732,7 +732,7 @@ function Sheet({ title, children, wide }: { title: string; children: React.React
 
 function FunPanel({ onPick }: { onPick: (what: "yt" | "board" | "roll" | "teams" | "games") => void }) {
   const items = [
-    { id: "games" as const, icon: <Gamepad2 />, title: "Minigames", text: "Impostor, Forca, Quina, Adivinhe a música e Onde foi isso? Todo mundo da call joga." },
+    { id: "games" as const, icon: <Gamepad2 />, title: "Minigames", text: "Impostor, Forca, Quina, Adivinhe a música, Onde foi isso? e Telepatia. Todo mundo da call joga." },
     { id: "yt" as const, icon: <TvMinimalPlay />, title: "YouTube junto", text: "Cada um no seu player, play e pause para todos. Com fila votada." },
     { id: "board" as const, icon: <PenLine />, title: "Quadro", text: "Rabisquem juntos: mapa do chefe, jogo da velha, arte duvidosa." },
     { id: "roll" as const, icon: <Dices />, title: "Roleta", text: "Qual anime hoje? Quem paga a pizza? A roleta decide." },

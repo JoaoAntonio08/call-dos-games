@@ -525,3 +525,117 @@ async def test_mundo_stops_on_refusal_and_says_who_it_is(call, monkeypatch, capl
     assert len(seen_agents) == 3
     assert "https://" in seen_agents[0]
     assert "robot policy" in caplog.text
+
+
+# ------------------------------------------------------------------ Telepatia
+async def _telepatia(call) -> "mg.Telepatia":
+    await mg.start_game("9", mg.StartIn(kind="telepatia"), Auth(1, 1))
+    g = mg.games[9]
+    for uid, team in ((1, "azul"), (2, "azul"), (3, "amarelo"), (4, "amarelo")):
+        await mg.act_game("9", mg.ActIn(action="entrar", target=team), Auth(uid, 1))
+    g.master = {"azul": None, "amarelo": None}
+    await mg.act_game("9", mg.ActIn(action="mestre"), Auth(1, 1))
+    await mg.act_game("9", mg.ActIn(action="mestre"), Auth(3, 1))
+    await mg.act_game("9", mg.ActIn(action="comecar"), Auth(1, 1))
+    return g
+
+
+def test_telepatia_words_are_single_and_plenty():
+    assert len(palavras.TELEPATIA) >= 300
+    assert all(w.isalpha() and " " not in w for w in palavras.TELEPATIA)
+    assert len({palavras.plain(w) for w in palavras.TELEPATIA}) == len(palavras.TELEPATIA)
+
+
+@pytest.mark.asyncio
+async def test_telepatia_needs_four_and_two_per_team(call):
+    h, _ = call
+    h.voice[9].pop(4)
+    h.user_voice.pop(4)
+    with pytest.raises(HTTPException):
+        await mg.start_game("9", mg.StartIn(kind="telepatia"), Auth(1, 1))
+    h.voice[9][4] = {}
+    h.user_voice[4] = 9
+    mg._last_act.clear()
+    await mg.start_game("9", mg.StartIn(kind="telepatia"), Auth(1, 1))
+    for uid in (1, 2, 3):
+        await mg.act_game("9", mg.ActIn(action="entrar", target="azul"), Auth(uid, 1))
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="comecar"), Auth(1, 1))
+    with pytest.raises(HTTPException) as e:
+        await mg.act_game("9", mg.ActIn(action="comecar"), Auth(2, 1))
+    assert e.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_telepatia_board_and_key_only_for_telepaths(call):
+    _, sent = call
+    g = await _telepatia(call)
+    assert g.phase == "clue" and len(g.words) == 25 and len(set(g.words)) == 25
+    assert sorted(g.key.count(k) for k in ("azul", "amarelo", "neutra", "bomba")) == [1, 7, 8, 9]
+    assert g.key.count(g.first) == 9
+    for uid in (1, 2, 3, 4):
+        v = views_of(sent, uid)[-1]
+        if uid in (1, 3):
+            assert v["seer"] and all("key" in c for c in v["cards"])
+        else:
+            assert not v["seer"] and all("key" not in c for c in v["cards"])
+            assert "bomba" not in json.dumps(v["cards"])
+
+
+@pytest.mark.asyncio
+async def test_telepatia_clue_rules(call):
+    g = await _telepatia(call)
+    g.first = g.turn = "azul"
+    seer, guesser = 1, 2
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="dica", text="fruta", target="2"), Auth(3, 1))
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="dica", text="duas palavras", target="2"), Auth(seer, 1))
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="dica", text=g.words[0].upper() + "s", target="2"), Auth(seer, 1))
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="12"), Auth(seer, 1))
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="toque", target="0"), Auth(guesser, 1))
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="2"), Auth(seer, 1))
+    assert g.phase == "guess" and g.left == 3 and g.clue == {"word": "xyzzy", "n": 2, "team": "azul"}
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="toque", target="0"), Auth(seer, 1))
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="passar"), Auth(guesser, 1))
+
+
+@pytest.mark.asyncio
+async def test_telepatia_touches_turns_and_end(call):
+    g = await _telepatia(call)
+    g.first = g.turn = "azul"
+    g.key = ["azul"] * 9 + ["amarelo"] * 8 + ["neutra"] * 7 + ["bomba"]
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="1"), Auth(1, 1))
+    await mg.act_game("9", mg.ActIn(action="toque", target="0"), Auth(2, 1))
+    assert g.turn == "azul" and g.left == 1
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="toque", target="0"), Auth(2, 1))
+    await mg.act_game("9", mg.ActIn(action="toque", target="1"), Auth(2, 1))
+    assert g.turn == "amarelo" and g.phase == "clue", "acabaram as tentativas (n + 1)"
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="inf"), Auth(3, 1))
+    await mg.act_game("9", mg.ActIn(action="toque", target="20"), Auth(4, 1))
+    assert g.turn == "azul", "carta neutra passa a vez"
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="0"), Auth(1, 1))
+    await mg.act_game("9", mg.ActIn(action="toque", target="24"), Auth(2, 1))
+    assert g.phase == "end" and g.winner == "amarelo"
+    assert g.score[3] == 1 and g.score[4] == 1 and g.score[1] == 0
+    with pytest.raises(HTTPException):
+        await mg.act_game("9", mg.ActIn(action="nova"), Auth(2, 1))
+    await mg.act_game("9", mg.ActIn(action="nova"), Auth(1, 1))
+    assert g.phase == "teams" and g.master == {"azul": 2, "amarelo": 4}
+
+
+@pytest.mark.asyncio
+async def test_telepatia_finding_all_words_wins_even_the_other_team(call):
+    g = await _telepatia(call)
+    g.first = g.turn = "azul"
+    g.key = ["azul"] * 9 + ["amarelo"] * 8 + ["neutra"] * 7 + ["bomba"]
+    g.open = [False] * 9 + [True] * 7 + [False] * 9  # falta 1 do amarelo (índice 16)
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="3"), Auth(1, 1))
+    await mg.act_game("9", mg.ActIn(action="toque", target="16"), Auth(2, 1))
+    assert g.phase == "end" and g.winner == "amarelo"
