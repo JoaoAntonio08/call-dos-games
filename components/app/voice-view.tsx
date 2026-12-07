@@ -3,6 +3,7 @@
 import { comboOf, keysOf, matches } from "@/lib/shortcuts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Clock,
   Dices,
   Eraser,
   Gamepad2,
@@ -546,6 +547,9 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
             {v.clip.ownScreen && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-rust" />}
           </DockButton>
         )}
+        <DockButton label={v.away ? "Voltei (tirar o \"Já volto\")" : "Já volto (some quando você falar)"} active={v.away} onClick={() => v.setAway(!v.away)} className="hidden sm:grid">
+          <Clock />
+        </DockButton>
         <DockButton label="Atividades" open={dock === "fun"} onClick={() => toggle("fun")}>
           <Sparkles />
         </DockButton>
@@ -656,6 +660,7 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
   const accent = user?.accent ?? peer.meta.accent ?? "#5865f2";
   const vol = v.voiceVol[peer.identity] ?? 1;
   const state = useStore((s) => (v.channelId ? s.voice[v.channelId]?.find((m) => m.user_id === peer.identity) : undefined));
+  const away = peer.isLocal ? v.away : !!state?.away;
   return (
     <div
       onContextMenu={(e) => openUserMenu(e, peer.identity, serverId)}
@@ -667,6 +672,14 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
       ) : (
         <div className="grid size-full place-items-center">
           <Avatar name={name} avatar={avatar} accent={accent} size={compact ? 44 : 84} play={peer.speaking} ring={peer.speaking ? "var(--color-moss)" : undefined} />
+        </div>
+      )}
+      {away && (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center bg-cocoa-0/45">
+          <span className="pop-in flex items-center gap-1.5 rounded-full bg-cocoa-0/85 px-3 py-1.5 text-[13px] font-semibold text-honey" aria-label="Já volto">
+            <Clock className="size-4" aria-hidden />
+            {!compact && "Já volto"}
+          </span>
         </div>
       )}
       <div className="absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-1.5 rounded-full bg-cocoa-0/75 px-2.5 py-1 text-[12.5px] font-semibold">

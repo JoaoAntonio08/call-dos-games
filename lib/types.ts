@@ -218,6 +218,8 @@ export interface VoiceMember {
   noshare?: boolean;
   /** aceitou o clipe de risada (só liga quando todo mundo na call aceitou) */
   laugh?: boolean;
+  /** "já volto": saiu um instante e volta quando falar */
+  away?: boolean;
 }
 
 export interface Game {
