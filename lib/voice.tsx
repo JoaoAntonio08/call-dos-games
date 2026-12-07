@@ -10,6 +10,7 @@ import { useClipper } from "./clipper";
 import { useLaughDetector } from "./laugh";
 import { ask, toast } from "./ui";
 import { applyBoardMsg, leadsBoard, type BoardMsg, type Stroke } from "./board";
+import { readTeams, splitTeams, type TeamMember, type Teams } from "./times";
 import type { Attachment, NowPlaying, QueueItem, Sound } from "./types";
 import { TrackAudio } from "@/components/room/media";
 import { useMutedTalk } from "./muted-talk";
@@ -149,6 +150,8 @@ interface VoiceCtx {
   serverDeaf: boolean;
   strokes: Stroke[];
   spin: Spin | null;
+  /** último sorteio de times da call */
+  teams: Teams | null;
   reactions: FloatingReaction[];
   join: (channelId: string) => Promise<void>;
   leave: () => Promise<void>;
@@ -170,6 +173,8 @@ interface VoiceCtx {
   /** seu id, para a lousa saber o que é seu */
   myId: string;
   startSpin: (options: string[]) => void;
+  /** sorteia essas pessoas em n times e mostra para a call toda */
+  startTeams: (people: TeamMember[], n: number) => void;
   /** fila de vídeos do canal da call */
   queue: QueueItem[];
   playQueued: (item: QueueItem) => Promise<boolean>;
@@ -238,6 +243,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [localMute, setLM] = useState<Record<string, boolean>>({});
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [spin, setSpin] = useState<Spin | null>(null);
+  const [teams, setTeams] = useState<Teams | null>(null);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
@@ -321,6 +327,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     setChannelId(null);
     setStrokes([]);
     setSpin(null);
+    setTeams(null);
   }, [call, channelId]);
 
   const join = useCallback(
@@ -344,6 +351,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         await call.leave();
         setStrokes([]);
         setSpin(null);
+        setTeams(null);
       }
       setJoining(cid);
       const p = prefsRef.current;
@@ -376,6 +384,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setChannelId(null);
       setStrokes([]);
       setSpin(null);
+      setTeams(null);
       // saiu porque entrou em outro aparelho: o outro já avisou o servidor, não apaga a presença dele
       if (call.endReason !== "elsewhere") gateway.send({ op: "voice", channel_id: null });
     }
@@ -633,6 +642,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         } else if (msg.type === "stroke-sync") gotSync = true;
       } else if (topic === "spin" && Array.isArray(msg.options)) {
         setSpin(msg as unknown as Spin);
+      } else if (topic === "times") {
+        const t = readTeams(msg);
+        if (t) setTeams(t);
       }
     };
     room.on(RoomEvent.DataReceived, onData);
@@ -701,6 +713,15 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       const s: Spin = { id: Math.random().toString(36).slice(2), options, winner: Math.floor(Math.random() * options.length), by: myName, at: Date.now() };
       setSpin(s);
       publish("spin", s);
+    },
+    [publish, myName],
+  );
+
+  const startTeams = useCallback(
+    (people: TeamMember[], n: number) => {
+      const t: Teams = { id: Math.random().toString(36).slice(2), at: Date.now(), by: myName, teams: splitTeams(people, n) };
+      setTeams(t);
+      publish("times", t);
     },
     [publish, myName],
   );
@@ -1008,6 +1029,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       serverDeaf,
       strokes,
       spin,
+      teams,
       reactions,
       join,
       leave,
@@ -1024,12 +1046,13 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       boardLeader,
       myId,
       startSpin,
+      startTeams,
       queue,
       playQueued,
       isDj,
       clip,
     }),
-    [call, yt, channelId, joining, deaf, prefs, pttDown, voiceVol, screenVol, localMute, setLocalMute, serverMute, serverDeaf, strokes, spin, reactions, join, leave, setDeaf, setPrefs, setVoiceVol, setScreenVol, playSound, react, addStroke, eraseStrokes, rubBoard, clearBoard, boardLeader, myId, startSpin, queue, playQueued, isDj, clip, noShare],
+    [call, yt, channelId, joining, deaf, prefs, pttDown, voiceVol, screenVol, localMute, setLocalMute, serverMute, serverDeaf, strokes, spin, teams, reactions, join, leave, setDeaf, setPrefs, setVoiceVol, setScreenVol, playSound, react, addStroke, eraseStrokes, rubBoard, clearBoard, boardLeader, myId, startSpin, startTeams, queue, playQueued, isDj, clip, noShare],
   );
 
   return (

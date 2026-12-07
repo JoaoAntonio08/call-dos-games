@@ -21,6 +21,7 @@ import {
   PictureInPicture2,
   Scissors,
   Settings2,
+  Shuffle,
   Smile,
   Sparkles,
   TvMinimalPlay,
@@ -33,6 +34,7 @@ import {
 import { isUnread, nameInChannel, useNameInServer, useStore, useUser } from "@/lib/store";
 import { ask, openModal, openUserMenu, toast, toggleUI, useUI } from "@/lib/ui";
 import { useVoice, type Spin, type Stroke } from "@/lib/voice";
+import { MAX_TEAMS, type Teams } from "@/lib/times";
 import { DEFAULT_SHARE, RESOLUTIONS, type Peer, type ShareSettings } from "@/lib/use-call";
 import type { CallProblem } from "@/lib/call-errors";
 import { loadJSON, saveJSON } from "@/lib/prefs";
@@ -199,6 +201,8 @@ interface StageMemo {
   board: boolean;
   roll: boolean;
   spin: string | null;
+  team: boolean;
+  teams: string | null;
   strokes: number;
 }
 const NO_SHARE = "Sua tela e câmera estão limitadas neste servidor (passou do limite de uso ou um admin restringiu). O microfone continua normal.";
@@ -222,6 +226,8 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
         board: false,
         roll: false,
         spin: v.spin && Date.now() - v.spin.at > FRESH_SPIN_MS ? v.spin.id : null,
+        team: false,
+        teams: v.teams && Date.now() - v.teams.at > FRESH_SPIN_MS ? v.teams.id : null,
         strokes: v.strokes.length,
       },
   );
@@ -231,10 +237,12 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
   const [boardOpen, setBoardOpen] = useState(init.board);
   const [rollOpen, setRollOpen] = useState(init.roll);
   const lastSpin = useRef<string | null>(init.spin);
+  const [teamOpen, setTeamOpen] = useState(init.team);
+  const lastTeams = useRef<string | null>(init.teams);
   const seenStrokes = useRef(init.strokes);
 
   useEffect(() => {
-    stageMemo.set(memoKey, { pinned, board: boardOpen, roll: rollOpen, spin: lastSpin.current, strokes: seenStrokes.current });
+    stageMemo.set(memoKey, { pinned, board: boardOpen, roll: rollOpen, spin: lastSpin.current, team: teamOpen, teams: lastTeams.current, strokes: seenStrokes.current });
   });
 
   useEffect(() => setShare(loadJSON("share", DEFAULT_SHARE)), []);
@@ -277,6 +285,14 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
       setPinned("roll");
     }
   }, [v.spin]);
+  // times sorteados agora: todo mundo vê em que time caiu
+  useEffect(() => {
+    if (v.teams && v.teams.id !== lastTeams.current) {
+      lastTeams.current = v.teams.id;
+      setTeamOpen(true);
+      setPinned("teams");
+    }
+  }, [v.teams]);
   // alguém desenhou algo novo: abre o quadro
   useEffect(() => {
     const n = v.strokes.length;
@@ -302,8 +318,9 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
     ...screens.map((p) => ({ id: `s:${p.identity}`, label: p.isLocal ? "Sua tela" : `Tela de ${nameInChannel(v.channelId, p.identity, p.name)}` })),
     ...(boardOpen ? [{ id: "board", label: "Quadro" }] : []),
     ...(rollOpen ? [{ id: "roll", label: "Roleta" }] : []),
+    ...(teamOpen ? [{ id: "teams", label: "Times" }] : []),
   ];
-  const auto = game ? "game" : yt.state ? "yt" : screens.length ? `s:${(screens.find((p) => !p.isLocal) ?? screens[0]).identity}` : boardOpen ? "board" : rollOpen ? "roll" : null;
+  const auto = game ? "game" : yt.state ? "yt" : screens.length ? `s:${(screens.find((p) => !p.isLocal) ?? screens[0]).identity}` : boardOpen ? "board" : rollOpen ? "roll" : teamOpen ? "teams" : null;
   // "grid" = a turma em grade, mesmo com tela, vídeo ou atividade aberta
   const stage = pinned === "grid" ? null : pinned && options.some((o) => o.id === pinned) ? pinned : auto;
   const tabs = options.length ? [{ id: "grid", label: "Pessoas" }, ...options] : [];
@@ -357,6 +374,7 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
                 {stage === "game" && game && v.channelId && <GameStage channelId={v.channelId} game={game} onClose={() => setPinned(null)} />}
                 {stage === "board" && <Whiteboard onClose={() => (setBoardOpen(false), setPinned(null))} />}
                 {stage === "roll" && <Roulette spin={v.spin} onClose={() => (setRollOpen(false), setPinned(null))} />}
+                {stage === "teams" && <TeamsBoard teams={v.teams} onClose={() => (setTeamOpen(false), setPinned(null))} />}
               </div>
             </section>
             <aside
@@ -462,6 +480,10 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
                   if (what === "roll") {
                     setRollOpen(true);
                     setPinned("roll");
+                  }
+                  if (what === "teams") {
+                    setTeamOpen(true);
+                    setPinned("teams");
                   }
                 }}
               />
@@ -695,12 +717,13 @@ function Sheet({ title, children, wide }: { title: string; children: React.React
   );
 }
 
-function FunPanel({ onPick }: { onPick: (what: "yt" | "board" | "roll" | "games") => void }) {
+function FunPanel({ onPick }: { onPick: (what: "yt" | "board" | "roll" | "teams" | "games") => void }) {
   const items = [
     { id: "games" as const, icon: <Gamepad2 />, title: "Minigames", text: "Impostor, Forca, Quina, Adivinhe a música e Onde foi isso? Todo mundo da call joga." },
     { id: "yt" as const, icon: <TvMinimalPlay />, title: "YouTube junto", text: "Cada um no seu player, play e pause para todos. Com fila votada." },
     { id: "board" as const, icon: <PenLine />, title: "Quadro", text: "Rabisquem juntos: mapa do chefe, jogo da velha, arte duvidosa." },
     { id: "roll" as const, icon: <Dices />, title: "Roleta", text: "Qual anime hoje? Quem paga a pizza? A roleta decide." },
+    { id: "teams" as const, icon: <Shuffle />, title: "Times aleatórios", text: "Sorteia a turma da call em 2, 3 ou 4 times. Sem panelinha." },
   ];
   return (
     <Sheet title="Atividades" wide>
@@ -1070,6 +1093,78 @@ function Roulette({ spin, onClose }: { spin: Spin | null; onClose: () => void })
           Fechar roleta
         </button>
       </div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* times aleatórios                                                    */
+/* ------------------------------------------------------------------ */
+
+function TeamsBoard({ teams, onClose }: { teams: Teams | null; onClose: () => void }) {
+  const v = useVoice();
+  const peers = v.call.peers;
+  const [n, setN] = useState(() => teams?.teams.length ?? 2);
+  const max = Math.max(2, Math.min(MAX_TEAMS, peers.length));
+  const people = peers.map((p) => ({ identity: p.identity, name: nameInChannel(v.channelId, p.identity, p.name) }));
+  const mine = peers.find((p) => p.isLocal)?.identity;
+
+  return (
+    <div className="absolute inset-0 overflow-y-auto bg-cocoa-2">
+      <div className="mx-auto flex min-h-full max-w-[860px] flex-col gap-5 p-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="font-display text-[22px] font-semibold">Times aleatórios</p>
+          <div className="ml-auto flex items-center gap-1 rounded-full bg-cocoa-3 p-1" role="radiogroup" aria-label="Quantos times">
+            {Array.from({ length: MAX_TEAMS - 1 }, (_, i) => i + 2).map((k) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={n === k}
+                disabled={k > max}
+                onClick={() => setN(k)}
+                className={`press rounded-full px-3 py-1 text-[13px] font-semibold disabled:opacity-30 ${n === k ? "bg-oat text-cocoa-0" : "text-oat/60 hover:text-oat"}`}
+              >
+                {k} times
+              </button>
+            ))}
+          </div>
+        </div>
+        {teams ? (
+          <div className={`grid gap-3 sm:grid-cols-2 ${teams.teams.length === 3 ? "xl:grid-cols-3" : teams.teams.length === 4 ? "xl:grid-cols-4" : ""}`}>
+            {teams.teams.map((t, i) => (
+              <section key={t.name} className="pop-in rounded-[16px] bg-cocoa-3 p-4" style={{ boxShadow: `inset 0 3px 0 ${t.color}`, animationDelay: `${i * 90}ms` }}>
+                <p className="mb-3 flex items-center gap-2 font-display text-[18px] font-semibold">
+                  <span aria-hidden className="size-3 rounded-full" style={{ background: t.color }} />
+                  Time {t.name}
+                  <span className="ml-auto text-[12px] font-normal text-oat/45">{t.members.length}</span>
+                </p>
+                <ul className="space-y-1.5">
+                  {t.members.map((m) => (
+                    <li key={m.identity} className={`flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-[14px] ${m.identity === mine ? "bg-cocoa-4 font-semibold" : ""}`}>
+                      <span className="truncate">{m.name}</span>
+                      {m.identity === mine && <span className="ml-auto text-[11px] text-oat/50">você</span>}
+                    </li>
+                  ))}
+                  {t.members.length === 0 && <li className="text-[13px] text-oat/40">Ninguém por aqui</li>}
+                </ul>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <p className="text-[14px] text-oat/55">Escolha quantos times e sorteie: todo mundo da call vê o resultado na hora.</p>
+        )}
+        <div className="mt-auto flex flex-col items-center gap-2">
+          <button type="button" disabled={peers.length < 2} onClick={() => v.startTeams(people, Math.min(n, max))} className="btn-ember h-11 w-full max-w-[300px] text-[15px] disabled:opacity-50">
+            {teams ? "Sortear de novo" : "Sortear para todo mundo"}
+          </button>
+          {peers.length < 2 && <p className="text-[12px] text-oat/45">Precisa de pelo menos 2 pessoas na call.</p>}
+          {teams && <p className="text-[12px] text-oat/45">Sorteado por {teams.by}</p>}
+          <button type="button" onClick={onClose} className="link-u text-[13px] text-oat/50 hover:text-oat">
+            Fechar times
+          </button>
+        </div>
       </div>
     </div>
   );
