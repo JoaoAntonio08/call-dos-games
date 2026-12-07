@@ -228,6 +228,8 @@ class Hub:
                 "stream": bool(state.get("stream", False)),
                 # aceita o clipe de risada (só vale quando todo mundo da call aceitou)
                 "laugh": bool(state.get("laugh", False)),
+                # "já volto": saiu um instante (volta sozinho quando a pessoa fala)
+                "away": bool(state.get("away", False)),
                 "since": prev.get("since", int(time.time() * 1000)),
             }
             self.user_voice[user_id] = channel_id

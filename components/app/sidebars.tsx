@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellOff, CalendarDays, ChevronDown, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
+import { BellOff, CalendarDays, ChevronDown, Clock, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, type ServerPage } from "@/lib/ui";
@@ -364,6 +364,7 @@ function VoiceMemberRow({ m, serverId }: { m: VoiceMember; serverId: string }) {
       >
         <Avatar name={name} avatar={user.avatar} accent={user.accent} size={22} ring={speaking ? "var(--color-moss)" : undefined} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
+        {m.away && <Clock className="size-3.5 text-honey" aria-label="Já volto" />}
         {m.stream && <span className="rounded-[5px] bg-rust px-1 text-[9.5px] font-bold uppercase tracking-wide text-oat">ao vivo</span>}
         {m.video && <Video className="size-3.5 opacity-60" />}
         {m.sdeaf ? (
