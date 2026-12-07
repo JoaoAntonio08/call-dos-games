@@ -100,10 +100,18 @@ fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
 
 #[cfg(windows)]
 fn confirmar_atualizacao(versao: &str) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNO};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO};
     let titulo: Vec<u16> = "Call dos Games — atualização assinada\0".encode_utf16().collect();
     let mensagem: Vec<u16> = format!("Instalar a versão {versao} e reiniciar o aplicativo?\0").encode_utf16().collect();
-    unsafe { MessageBoxW(std::ptr::null_mut(), mensagem.as_ptr(), titulo.as_ptr(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES }
+    // na frente de tudo: a tela de "atualização obrigatória" cobre o app inteiro e escondia esta pergunta atrás dela
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            mensagem.as_ptr(),
+            titulo.as_ptr(),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_TOPMOST | MB_SETFOREGROUND,
+        ) == IDYES
+    }
 }
 
 #[cfg(not(windows))]

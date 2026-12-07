@@ -131,13 +131,20 @@ mod testes {
         assert_eq!(valor_acf(acf, "nada"), None);
     }
 
+    /// Caminho no formato do sistema que roda o teste (no Linux, "C:\..." seria um nome só, sem pastas).
+    fn caminho(partes: &[&str]) -> PathBuf {
+        let mut p = PathBuf::from(if cfg!(windows) { r"C:\" } else { "/" });
+        p.extend(partes);
+        p
+    }
+
     #[test]
     fn acha_a_pasta_do_jogo_na_steam() {
-        let p = Path::new(r"D:\SteamLibrary\steamapps\common\Bombanana\Bombanana.exe");
-        let (dir, pasta) = pasta_steam(p).unwrap();
+        let p = caminho(&["SteamLibrary", "steamapps", "common", "Bombanana", "Bombanana.exe"]);
+        let (dir, pasta) = pasta_steam(&p).unwrap();
         assert_eq!(pasta, "Bombanana");
         assert!(dir.ends_with("steamapps"));
-        assert!(pasta_steam(Path::new(r"C:\Program Files (x86)\Steam\steam.exe")).is_none());
+        assert!(pasta_steam(&caminho(&["Program Files (x86)", "Steam", "steam.exe"])).is_none());
     }
 
     #[test]
@@ -146,8 +153,8 @@ mod testes {
         assert!(nao_e_jogo("Bongo Cat"));
         assert!(nao_e_jogo("Proton 9.0"));
         assert!(!nao_e_jogo("Bombanana"));
-        assert_eq!(jogo_steam(Path::new(r"C:\x\steamapps\common\wallpaper_engine\wallpaper32.exe")), None);
+        assert_eq!(jogo_steam(&caminho(&["x", "steamapps", "common", "wallpaper_engine", "wallpaper32.exe"])), None);
         // sem manifesto, fica o nome da pasta
-        assert_eq!(jogo_steam(Path::new(r"C:\nao-existe\steamapps\common\Bombanana\Bombanana.exe")).as_deref(), Some("Bombanana"));
+        assert_eq!(jogo_steam(&caminho(&["nao-existe", "steamapps", "common", "Bombanana", "Bombanana.exe"])).as_deref(), Some("Bombanana"));
     }
 }
