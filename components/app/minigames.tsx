@@ -1184,7 +1184,7 @@ function TelepatiaView({ channelId, g, me, name }: { channelId: string; g: GameV
               title={hint ? (hint === "bomba" ? "Bomba!" : hint === "neutra" ? "Neutra" : `Do time ${TIME_NOME[hint as Time]}`) : undefined}
             >
               {c.key === "bomba" && (c.open || seer || g.phase === "end") && <span aria-hidden className="absolute right-1 top-0.5 text-[11px]">💣</span>}
-              <span className={c.open ? "line-through decoration-2 opacity-80" : ""}>{c.word}</span>
+              <span>{c.word}</span>
               {chosen && <span className="absolute inset-x-0 bottom-0.5 text-[10px] normal-case tracking-normal text-oat/70">clique de novo</span>}
             </button>
           );
