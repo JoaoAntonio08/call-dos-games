@@ -74,7 +74,7 @@ async def test_coleta_fetches_only_what_is_needed_and_respects_the_cap():
 
     async with app.router.lifespan_context(app):
         db = core.pool()
-        for t in ("fantasy_player_stats", "fantasy_matches", "fantasy_players", "fantasy_team_map", "fantasy_comp_teams",
+        for t in ("fantasy_price_history", "fantasy_prices", "fantasy_rounds", "fantasy_scores", "fantasy_player_stats", "fantasy_matches", "fantasy_players", "fantasy_team_map", "fantasy_comp_teams",
                   "fantasy_teams", "fantasy_calls", "fantasy_sync", "fantasy_server_comps"):
             await db.execute(f"DELETE FROM {t}")
         uid, sid = core.new_id(), core.new_id()
@@ -86,7 +86,7 @@ async def test_coleta_fetches_only_what_is_needed_and_respects_the_cap():
         col = Coleta(db, fd, espn, Budget(limit=100), now=lambda: clock["now"])
 
         # nenhum servidor joga: nenhuma chamada
-        assert await col.tick() == {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0}
+        assert await col.tick() == {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0, "rounds": 0}
         assert fd.calls == 0 and espn.calls == []
 
         await db.execute("INSERT INTO fantasy_server_comps (server_id, comp) VALUES ($1, 'BSA')", sid)
@@ -141,3 +141,61 @@ async def test_budget_stops_at_the_daily_cap():
         other = datetime(2030, 1, 2).date()
         assert await b.take(db, reserve=5, day=other) is False
         assert await b.used(db, other) == 0
+
+
+@pytest.mark.asyncio
+async def test_round_closes_and_prices_move():
+    from app import core
+    from app.fantasy.coleta import Coleta
+    from app.fantasy.orcamento import Budget
+    from app.fantasy.rodadas import current_round
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        db = core.pool()
+        for t in ("fantasy_price_history", "fantasy_prices", "fantasy_rounds", "fantasy_scores", "fantasy_player_stats", "fantasy_matches",
+                  "fantasy_players", "fantasy_team_map", "fantasy_comp_teams", "fantasy_teams", "fantasy_calls", "fantasy_sync", "fantasy_server_comps"):
+            await db.execute(f"DELETE FROM {t}")
+        uid, sid = core.new_id(), core.new_id()
+        await db.execute("INSERT INTO users (id, username, display_name) VALUES ($1, $2, 'Fã')", uid, f"fb{uid % 10**8}")
+        await db.execute("INSERT INTO servers (id, name, owner_id) VALUES ($1, 'Liga', $2)", sid, uid)
+        await db.execute("INSERT INTO fantasy_server_comps (server_id, comp) VALUES ($1, 'BSA')", sid)
+
+        clock = {"now": datetime(2026, 10, 18, 23, 0, tzinfo=timezone.utc)}
+        col = Coleta(db, FakeFd(), FakeEspn(), Budget(limit=100), now=lambda: clock["now"])
+        await col.tick()
+
+        # rodada 31 já começou e ainda tem jogo (Corinthians, dia 19): mercado fechado
+        info = await current_round(db, "BSA", clock["now"])
+        assert (info.round, info.status) == (31, "fechado")
+        assert await db.fetchval("SELECT count(*) FROM fantasy_rounds") == 0
+        # 4 jogos pontuados, com os dois técnicos de cada
+        assert await db.fetchval("SELECT count(*) FROM fantasy_matches WHERE scored") == 4
+        assert await db.fetchval("SELECT count(*) FROM fantasy_scores WHERE player_id < 0") == 8
+        # técnicos do jogo com súmula de verdade: quem venceu ganha 3, quem perdeu 0 (ou 1 e 1 no empate)
+        m = await db.fetchrow("SELECT id, home_goals, away_goals FROM fantasy_matches WHERE espn_id = 401841276")
+        coach = sorted(r["points"] for r in await db.fetch("SELECT points FROM fantasy_scores WHERE match_id = $1 AND player_id < 0", m["id"]))
+        assert coach == ([1, 1] if m["home_goals"] == m["away_goals"] else [0, 3])
+        # todo mundo dos times do campeonato tem preço (jogadores e técnicos)
+        assert await db.fetchval("SELECT count(*) FROM fantasy_prices WHERE player_id < 0") == 8
+        assert await db.fetchval("SELECT count(*) FROM fantasy_prices") > 8 + 2 * 18  # a fonte falsa só traz jogadores de 2 times
+
+        # um dia depois: o jogo sem súmula não segura mais a rodada, que fecha e muda os preços
+        clock["now"] = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
+        await col.tick()
+        assert await db.fetchval("SELECT round FROM fantasy_rounds") == 31
+        info = await current_round(db, "BSA", clock["now"])
+        assert info.status == "fim"  # a fixture só tem a rodada 31
+        best = await db.fetchrow("SELECT * FROM fantasy_price_history ORDER BY points DESC LIMIT 1")
+        worst = await db.fetchrow("SELECT * FROM fantasy_price_history ORDER BY points LIMIT 1")
+        assert best["price_after"] > best["price_before"]
+        assert worst["price_after"] < worst["price_before"]
+        # quem não jogou não muda
+        idle = await db.fetchval(
+            "SELECT count(*) FROM fantasy_prices fp WHERE NOT EXISTS (SELECT 1 FROM fantasy_price_history h WHERE h.player_id = fp.player_id) AND variation <> 0"
+        )
+        assert idle == 0
+        # fechar de novo não muda nada
+        before = await db.fetchval("SELECT sum(price) FROM fantasy_prices")
+        await col.tick()
+        assert await db.fetchval("SELECT sum(price) FROM fantasy_prices") == before
