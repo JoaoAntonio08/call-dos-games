@@ -77,8 +77,8 @@ def test_round_done_gives_up_on_missing_sheet():
     from datetime import datetime, timedelta, timezone
 
     now = datetime(2026, 1, 2, tzinfo=timezone.utc)
-    late = {"stats_done": False, "live_state": "post", "kickoff": now - timedelta(hours=13)}
-    fresh = {"stats_done": False, "live_state": "in", "kickoff": now - timedelta(hours=1)}
+    late = {"stats_done": False, "live_state": "post", "kickoff": now - timedelta(days=3, hours=1)}
+    fresh = {"stats_done": False, "live_state": "post", "kickoff": now - timedelta(hours=30)}
     done = {"stats_done": True, "live_state": "post", "kickoff": now - timedelta(hours=3)}
     assert round_done([done, late], now)
     assert not round_done([done, fresh], now)

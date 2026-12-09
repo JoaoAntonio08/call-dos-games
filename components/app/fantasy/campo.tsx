@@ -58,6 +58,8 @@ export interface SlotData {
   captain?: boolean;
   fromBench?: boolean;
   benched?: boolean;
+  /** o time dele não joga nesta rodada (jogo adiado) */
+  noGame?: boolean;
 }
 
 type Show = "price" | "points";
@@ -107,6 +109,11 @@ function Slot({ s, pos, show, onClick, dim }: { s?: SlotData; pos: Pos; show: Sh
         <Crest team={s.team} size={38} />
         {s.captain && (
           <span className="absolute -right-2 -top-1 grid size-[18px] place-items-center rounded-full bg-[#ffd24a] text-[10.5px] font-black text-[#3b2a00] shadow ring-2 ring-black/30">C</span>
+        )}
+        {s.noGame && (
+          <span className="absolute -bottom-1 -right-2 grid size-[18px] place-items-center rounded-full bg-[#ff6b6b] text-[11px] font-black text-white shadow ring-2 ring-black/30" title="Sem jogo nesta rodada">
+            !
+          </span>
         )}
         {s.fromBench && (
           <span className="absolute -left-2 -top-1 grid size-[18px] place-items-center rounded-full bg-[#3ecf8e] text-[10px] font-black text-[#062b1a] shadow ring-2 ring-black/30">↑</span>

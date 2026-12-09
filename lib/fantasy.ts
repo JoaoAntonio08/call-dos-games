@@ -103,6 +103,8 @@ export interface Market {
   rodada: Round;
   teams: Team[];
   games: Game[];
+  /** times que jogam na rodada; null = ainda não dá para saber */
+  playing: number[] | null;
   players: Player[];
 }
 export interface Pick {
@@ -138,6 +140,8 @@ export interface RankPerson {
 export interface Ranking {
   rodada: Round;
   shown_round: number | null;
+  /** rodada rolando: os pontos são parciais */
+  live?: boolean;
   league: { currency: string; prize: string; captain_mult: number };
   people: RankPerson[];
 }
@@ -156,6 +160,7 @@ export interface LineupView {
   formation: string;
   captain: number | null;
   points: number | null;
+  live?: boolean;
   picks: LineupPick[];
 }
 export interface PlayerHistory {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import asdict
 from datetime import datetime, timezone
 
 from fastapi import APIRouter
@@ -14,6 +15,7 @@ from ..perms import member as perms_member
 from .competicoes import COMPS
 from .escalacao import CAPITAO, FORMACOES, SALDO_INICIAL, Invalid, Pedido, cost, validate
 from .liga import DEFAULT_MULT
+from .parciais import partials
 from .preco import minimum_to_rise
 from .rodadas import current_round, round_matches
 
@@ -155,6 +157,25 @@ async def round_games(comp: str, season: int, rnd: int | None) -> list[dict]:
     ]
 
 
+async def round_teams(comp: str, season: int, rnd: int | None) -> set[int] | None:
+    """Times (ESPN) que jogam na rodada. None = não dá para saber com certeza (algum time ainda sem casar)."""
+    if rnd is None:
+        return None
+    ids = [m["id"] for m in await round_matches(pool(), comp, season, rnd)]
+    if not ids:
+        return None
+    rows = await pool().fetch(
+        """
+        SELECT hm.team_id AS home, am.team_id AS away FROM fantasy_matches m
+        LEFT JOIN fantasy_team_map hm ON hm.fd_id = m.home_fd LEFT JOIN fantasy_team_map am ON am.fd_id = m.away_fd
+        WHERE m.id = ANY($1::bigint[])
+        """,
+        ids,
+    )
+    teams = {t for r in rows for t in (r["home"], r["away"])}
+    return None if None in teams else teams
+
+
 @router.get("/fantasy/{comp}/mercado")
 async def mercado(comp: str, me: Auth = CurrentUser) -> dict:
     comp = _comp(comp)
@@ -166,6 +187,8 @@ async def mercado(comp: str, me: Auth = CurrentUser) -> dict:
         "rodada": rnd,
         "teams": await teams_out(comp, season),
         "games": await round_games(comp, season, rnd["numero"]),
+        # times que jogam na rodada (null = ainda não dá para saber); quem não joga (adiado) não pode ser comprado
+        "playing": sorted(t) if (t := await round_teams(comp, season, rnd["numero"])) is not None else None,
         "players": await market_players(comp, season),
     }
 
@@ -296,7 +319,7 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
         old_ids = set(old_pos)
         rows = await con.fetch(
             """
-            SELECT p.id, p.pos, fp.price, ct.team_id IS NOT NULL AS listed FROM fantasy_players p
+            SELECT p.id, p.pos, p.team_id, fp.price, ct.team_id IS NOT NULL AS listed FROM fantasy_players p
             JOIN fantasy_prices fp ON fp.player_id = p.id AND fp.comp = $1 AND fp.season = $2
             LEFT JOIN fantasy_comp_teams ct ON ct.team_id = p.team_id AND ct.comp = $1 AND ct.season = $2
             WHERE p.id = ANY($3::bigint[])
@@ -311,6 +334,13 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
             validate(p, pos_of)
         except Invalid as e:
             raise err(400, str(e)) from None
+        # jogo adiado ou antecipado para fora da rodada: não dá para comprar quem não vai jogar
+        playing = await round_teams(comp, season, rnd["numero"])
+        if playing is not None:
+            out = [i for i in new_ids - old_ids if i in info and info[i]["team_id"] not in playing]
+            if out:
+                names = ", ".join(r["name"] for r in await con.fetch("SELECT name FROM fantasy_players WHERE id = ANY($1::bigint[])", out))
+                raise err(400, f"Sem jogo nesta rodada (adiado ou fora da data): {names}.")
         price = {i: float(r["price"]) for i, r in info.items()}
         cash = round(float(q["cash"]) + cost(old_ids, new_ids, price), 2)
         if cash < 0:
@@ -450,8 +480,17 @@ async def ranking(server_id: str, comp: str, rodada: int | None = None, me: Auth
         }
         for r in rows
     ]
+    live = shown is not None and shown == rnd["numero"] and rnd["status"] == "fechado"
+    if live:
+        # rodada rolando: a parcial entra na rodada e no total
+        part = await partials(pool(), srv, comp, season, shown)
+        for person, r in zip(people, rows):
+            res = part.get(r["id"])
+            if res is not None:
+                person["round_points"] = f(res.total)
+                person["total"] = f((person["total"] or 0) + res.total)
     people.sort(key=lambda p: (-(p["total"] or 0), -(p["patrimonio"] or 0)))
-    return {"comp": comp, "season": season, "rodada": rnd, "shown_round": shown, "league": await league_cfg(srv), "people": people}
+    return {"comp": comp, "season": season, "rodada": rnd, "shown_round": shown, "live": live, "league": await league_cfg(srv), "people": people}
 
 
 @router.get("/servers/{server_id}/fantasy/{comp}/time/{user_id}")
@@ -472,6 +511,13 @@ async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = 
         raise err(404, "Esse time não jogou essa rodada.")
     picks = row["picks"] if isinstance(row["picks"], list) else json.loads(row["picks"])
     detail = row["detail"] if isinstance(row["detail"], list) else json.loads(row["detail"] or "[]")
+    points = None if row["points"] is None else round(float(row["points"]), 2)
+    live = row["points"] is None and shown == rnd["numero"] and rnd["status"] == "fechado"
+    if live:
+        res = (await partials(pool(), srv, comp, season, shown)).get(uid)
+        if res is not None:
+            detail = [asdict(x) for x in res.lines]
+            points = res.total
     names = {
         r["id"]: r for r in await pool().fetch(
             "SELECT id, name, pos, team_id FROM fantasy_players WHERE id = ANY($1::bigint[])", [x["id"] for x in picks]
@@ -482,7 +528,8 @@ async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = 
         "round": shown,
         "formation": row["formation"],
         "captain": row["captain"],
-        "points": None if row["points"] is None else round(float(row["points"]), 2),
+        "points": points,
+        "live": live,
         "picks": [
             {
                 "id": x["id"], "role": x["role"], "pos": x["pos"],

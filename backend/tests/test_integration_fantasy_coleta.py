@@ -180,8 +180,8 @@ async def test_round_closes_and_prices_move():
         assert await db.fetchval("SELECT count(*) FROM fantasy_prices WHERE player_id < 0") == 8
         assert await db.fetchval("SELECT count(*) FROM fantasy_prices") > 8 + 2 * 18  # a fonte falsa só traz jogadores de 2 times
 
-        # um dia depois: o jogo sem súmula não segura mais a rodada, que fecha e muda os preços
-        clock["now"] = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
+        # dias depois: o jogo sem súmula não segura mais a rodada, que fecha e muda os preços
+        clock["now"] = datetime(2026, 10, 23, 12, 0, tzinfo=timezone.utc)
         await col.tick()
         assert await db.fetchval("SELECT round FROM fantasy_rounds") == 31
         info = await current_round(db, "BSA", clock["now"])
@@ -199,3 +199,42 @@ async def test_round_closes_and_prices_move():
         before = await db.fetchval("SELECT sum(price) FROM fantasy_prices")
         await col.tick()
         assert await db.fetchval("SELECT sum(price) FROM fantasy_prices") == before
+
+
+@pytest.mark.asyncio
+async def test_monday_recovers_the_weekend_oldest_first():
+    """Fim de semana sem chamada sobrando (teto estourado): na segunda a coleta recupera do jogo mais antigo ao mais novo."""
+    from app import core
+    from app.fantasy.coleta import Coleta
+    from app.fantasy.orcamento import Budget
+    from app.fantasy.rodadas import current_round
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        db = core.pool()
+        for t in ("fantasy_price_history", "fantasy_prices", "fantasy_rounds", "fantasy_scores", "fantasy_player_stats", "fantasy_matches",
+                  "fantasy_players", "fantasy_team_map", "fantasy_comp_teams", "fantasy_teams", "fantasy_calls", "fantasy_sync", "fantasy_server_comps"):
+            await db.execute(f"DELETE FROM {t}")
+        uid, sid = core.new_id(), core.new_id()
+        await db.execute("INSERT INTO users (id, username, display_name) VALUES ($1, $2, 'Fã')", uid, f"fc{uid % 10**8}")
+        await db.execute("INSERT INTO servers (id, name, owner_id) VALUES ($1, 'Liga', $2)", sid, uid)
+        await db.execute("INSERT INTO fantasy_server_comps (server_id, comp) VALUES ($1, 'BSA')", sid)
+
+        clock = {"now": datetime(2026, 10, 18, 23, 0, tzinfo=timezone.utc)}
+        espn = FakeEspn()
+        col = Coleta(db, FakeFd(), espn, Budget(limit=100), now=lambda: clock["now"])
+        # domingo à noite: o teto do dia já foi gasto (nada da ESPN)
+        await db.execute("INSERT INTO fantasy_calls (day, source, calls) VALUES ('2026-10-18', 'espn', 100)")
+        await col.tick()
+        assert espn.calls == []
+        # o jogo sem súmula ainda segura a rodada
+        assert (await current_round(db, "BSA", clock["now"])).status == "fechado"
+
+        # segunda de manhã (dia novo, teto zerado): recupera tudo
+        clock["now"] = datetime(2026, 10, 19, 12, 0, tzinfo=timezone.utc)
+        await col.tick()
+        sums = [int(c.split(":")[1]) for c in espn.calls if c.startswith("sum:")]
+        assert len(sums) == 4
+        kickoff = {r["espn_id"]: r["kickoff"] for r in await db.fetch("SELECT espn_id, kickoff FROM fantasy_matches WHERE espn_id IS NOT NULL")}
+        assert [kickoff[e] for e in sums] == sorted(kickoff[e] for e in sums)  # do mais antigo ao mais novo
+        assert await db.fetchval("SELECT count(*) FROM fantasy_matches WHERE stats_done") == 4
