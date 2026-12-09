@@ -6,7 +6,8 @@ Ciclo de cada rodada (por campeonato):
 3. quando todos os jogos da rodada têm súmula, a rodada fecha: os preços mudam e a próxima abre.
 
 Jogo remarcado para longe do resto da rodada (mais de 4 dias) não segura a rodada e vale 0 nela.
-Jogo sem súmula 12 h depois do início (a ESPN não achou) também não segura.
+Jogo sem súmula 3 dias depois do início (a ESPN não tem) também não segura; até lá a coleta tenta recuperar,
+do jogo mais antigo para o mais novo.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from .pontos import TEC, coach_id, score_coach, score_player
 from .preco import initial_price, next_price
 
 WINDOW = timedelta(days=4)
-GIVE_UP = timedelta(hours=12)
+GIVE_UP = timedelta(days=3)  # sem súmula 3 dias depois (a ESPN não tem o jogo): a rodada não espera mais
 SKIP = ("POSTPONED", "CANCELLED", "SUSPENDED", "AWARDED")
 CLOSE_PER_TICK = 50
 
@@ -184,7 +185,7 @@ def round_done(matches: list[dict], now: datetime) -> bool:
         if m["stats_done"] or m["live_state"] in ("postponed", "canceled"):
             continue
         if now - m["kickoff"] >= GIVE_UP:
-            continue  # sem súmula há 12 h: não segura a rodada (vale 0)
+            continue  # sem súmula há 3 dias: não segura a rodada (vale 0)
         return False
     return True
 

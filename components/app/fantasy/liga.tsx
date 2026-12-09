@@ -19,6 +19,7 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<{ id: string; name: string } | null>(null);
 
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     api<Ranking>(`/servers/${server.id}/fantasy/${comp}/ranking${round ? `?rodada=${round}` : ""}`)
@@ -31,7 +32,14 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
     return () => {
       alive = false;
     };
-  }, [server.id, comp, round]);
+  }, [server.id, comp, round, tick]);
+  // rodada rolando: a parcial atualiza a cada minuto
+  const live = !!data?.live;
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => setTick((n) => n + 1), 60_000);
+    return () => clearInterval(t);
+  }, [live]);
 
   if (error) return <p className="mt-6 text-[14px] text-ember-2">{error}</p>;
   if (!data) return <p className="mt-6 text-[14px] text-oat/40">Montando a tabela…</p>;
@@ -52,6 +60,11 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
       )}
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-[13px] text-oat/50">Pontos da rodada</p>
+        {data.live && (
+          <span className="flex items-center gap-1.5 rounded-full bg-[#ff5b5b]/12 px-2 py-0.5 text-[12px] font-semibold text-[#ff9b9b]">
+            <span className="size-1.5 animate-pulse rounded-full bg-[#ff5b5b]" /> parcial ao vivo
+          </span>
+        )}
         <select
           value={data.shown_round ?? ""}
           onChange={(e) => setRound(e.target.value ? Number(e.target.value) : null)}
@@ -154,7 +167,8 @@ function LineupModal({ server, comp, userId, title, round, teams, onClose }: { s
       </div>
       {error && <p className="text-[14px] text-ember-2">{error}</p>}
       {l && s && <Pitch formation={l.formation} starters={s.starters} reserves={s.reserves} coach={s.coach} show="points" />}
-      {l && l.points === null && <Tip>Os pontos aparecem quando os jogos terminam.</Tip>}
+      {l?.live && <Tip>Parcial ao vivo: gols, cartões e gol contra agora; o resto quando cada jogo termina.</Tip>}
+      {l && !l.live && l.points === null && <Tip>Os pontos aparecem quando os jogos começam.</Tip>}
     </Modal>
   );
 }

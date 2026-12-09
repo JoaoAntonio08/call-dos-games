@@ -61,9 +61,12 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
             clock = {"now": datetime(2026, 10, 18, 23, 0, tzinfo=timezone.utc)}
             col = Coleta(db, FakeFd(), FakeEspn(), Budget(limit=100), now=lambda: clock["now"])
             await col.tick()
-            clock["now"] = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
+            clock["now"] = datetime(2026, 10, 23, 12, 0, tzinfo=timezone.utc)
             await col.tick()
-            fd_a, fd_b = [r["fd_id"] for r in await db.fetch("SELECT fd_id FROM fantasy_team_map ORDER BY fd_id LIMIT 2")]
+            fd_a, fd_b = [r["fd_id"] for r in await db.fetch(
+                # os dois times que a fonte falsa tem jogadores
+                "SELECT tm.fd_id FROM fantasy_team_map tm JOIN fantasy_players p ON p.team_id = tm.team_id GROUP BY tm.fd_id ORDER BY count(*) DESC, tm.fd_id LIMIT 2"
+            )]
             kickoff = datetime.now(timezone.utc) + timedelta(days=3)
             match32 = core.new_id()
             await db.execute(
@@ -71,7 +74,8 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
                 match32, kickoff, fd_a, fd_b,
             )
             rotas._market_cache.clear()
-            players = (await client.get("/fantasy/BSA/mercado", headers=h_owner)).json()["players"]
+            mk = (await client.get("/fantasy/BSA/mercado", headers=h_owner)).json()
+            players = [p for p in mk["players"] if p["team"] in mk["playing"]]
             body = pick_451(players)
             for h in (h_owner, h_friend):
                 r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h, json=body)
@@ -99,6 +103,26 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
             assert r.status_code == 200, r.text
             seen = r.json()
             assert seen["round"] == 32 and seen["captain"] == body["captain"] and len(seen["picks"]) == 13
+
+            # jogo rolando: o capitão do dono fez um gol (parcial: 8 × 2) e o técnico empata
+            from app.fantasy import parciais
+
+            parciais._cache.clear()
+            live = [{"kind": "gol", "player": body["captain"], "team": None, "minute": 12, "penalty": False}]
+            await db.execute(
+                "UPDATE fantasy_matches SET live_state = 'in', live = $2::jsonb, home_goals = 1, away_goals = 1 WHERE id = $1",
+                match32, __import__("json").dumps(live),
+            )
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/ranking", headers=h_friend)
+            rk = r.json()
+            assert rk["live"] is True and rk["shown_round"] == 32
+            owner_row = next(p for p in rk["people"] if p["user"]["id"] == str(owner))
+            # o técnico é de um dos times do jogo: empate parcial vale 1
+            assert owner_row["round_points"] == pytest.approx(16 + 1)
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/time/{owner}", headers=h_friend)
+            assert r.json()["live"] is True
+            assert next(p for p in r.json()["picks"] if p["id"] == body["captain"])["points"] == 16
+            parciais._cache.clear()
 
             # rodada acaba: o capitão do dono fez 10, o do amigo 1; capitão vale 2×
             await db.execute("UPDATE fantasy_matches SET stats_done = true, scored = true, live_state = 'post', home_goals = 0, away_goals = 0 WHERE id = $1", match32)

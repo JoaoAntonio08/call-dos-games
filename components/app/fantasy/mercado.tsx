@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronDown, Minus, Plus, Search } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { POS_NAME, POS_SHORT, SCOUTS, money, pts, type Game, type Market, type Player, type PlayerHistory, type Pos, type Team } from "@/lib/fantasy";
@@ -46,6 +46,8 @@ export function MarketList({
   onRemove: (p: Player) => void;
 }) {
   const [q, setQ] = useState("");
+  // jogo adiado ou fora da data: o time não joga nesta rodada
+  const noGame = useCallback((t: number) => market.playing !== null && !market.playing.includes(t), [market.playing]);
   const [team, setTeam] = useState<number | "">("");
   const [sort, setSort] = useState<SortKey>("price");
   // quantos aparecem; volta para uma página quando os filtros mudam
@@ -69,8 +71,8 @@ export function MarketList({
         const hay = `${p.name} ${teams.get(p.team)?.name ?? ""}`.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
         return words.every((w) => hay.includes(w));
       })
-      .sort(SORTS[sort].fn);
-  }, [market.players, pos, team, q, sort, teams]);
+      .sort((a, b) => Number(noGame(a.team)) - Number(noGame(b.team)) || SORTS[sort].fn(a, b));
+  }, [market.players, pos, team, q, sort, teams, noGame]);
 
   const teamList = useMemo(() => [...teams.values()].sort((a, b) => a.name.localeCompare(b.name)), [teams]);
 
@@ -126,6 +128,7 @@ export function MarketList({
             team={teams.get(p.team) ?? null}
             opp={opponentOf(p.team, market.games, teams)}
             owned={owned.has(p.id)}
+            noGame={noGame(p.team)}
             editable={editable}
             open={open === p.id}
             onToggle={() => setOpen(open === p.id ? null : p.id)}
@@ -155,6 +158,7 @@ function MarketRow({
   team,
   opp,
   owned,
+  noGame,
   editable,
   open,
   onToggle,
@@ -166,6 +170,7 @@ function MarketRow({
   team: Team | null;
   opp: ReturnType<typeof opponentOf>;
   owned: boolean;
+  noGame: boolean;
   editable: boolean;
   open: boolean;
   onToggle: () => void;
@@ -191,6 +196,7 @@ function MarketRow({
                   · {opp.home ? "x" : "@"} {opp.team?.abbr || opp.name}
                 </>
               )}
+              {noGame && <span className="ml-1.5 rounded-full bg-[#ff6b6b]/15 px-1.5 py-px text-[11px] font-semibold text-[#ff9b9b]">sem jogo na rodada</span>}
             </span>
             {/* no celular, os números ficam embaixo do nome */}
             <span className="mt-0.5 flex gap-3 text-[12px] tabular-nums text-oat/60 sm:hidden">
@@ -218,7 +224,7 @@ function MarketRow({
               <button type="button" onClick={onRemove} className="press grid size-8 place-items-center rounded-full bg-[#ff6b6b]/15 text-[#ff8f8f] hover:bg-[#ff6b6b]/25" aria-label={`Vender ${p.name}`} title="Vender">
                 <Minus className="size-4" />
               </button>
-            ) : (
+            ) : noGame ? null : (
               <button type="button" onClick={onAdd} className="press grid size-8 place-items-center rounded-full bg-[#3ecf8e]/15 text-[#5fd99a] hover:bg-[#3ecf8e]/25" aria-label={`Escalar ${p.name}`} title="Escalar">
                 <Plus className="size-4" />
               </button>

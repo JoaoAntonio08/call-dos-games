@@ -243,6 +243,7 @@ function Game({ server, comp, tab, setTab }: { server: Server; comp: string; tab
               setTab("mercado");
             }}
             remove={remove}
+            playing={market.playing}
           />
         ) : (
           <FrozenTeam server={server} comp={comp} meId={me?.id ?? ""} round={market.rodada} teams={teams} squad={squad} />
@@ -325,6 +326,7 @@ function TeamEditor({
   onSaved,
   goMarket,
   remove,
+  playing,
 }: {
   server: Server;
   comp: string;
@@ -340,6 +342,7 @@ function TeamEditor({
   onSaved: (s: Squad) => void;
   goMarket: (p: Pos | "") => void;
   remove: (id: number) => void;
+  playing: number[] | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -353,7 +356,8 @@ function TeamEditor({
 
   const slot = (id: number): SlotData => {
     const p = players.get(id);
-    return { id, name: p?.name ?? "?", pos: p?.pos ?? "MEI", team: p ? (teams.get(p.team) ?? null) : null, price: priceOf(id), captain: id === draft.captain };
+    const noGame = !!p && playing !== null && !playing.includes(p.team);
+    return { id, name: p?.name ?? "?", pos: p?.pos ?? "MEI", team: p ? (teams.get(p.team) ?? null) : null, price: priceOf(id), captain: id === draft.captain, noGame };
   };
   const starters = draft.starters.map(slot);
   const reserves: Partial<Record<FieldPos, SlotData>> = {};
@@ -362,6 +366,7 @@ function TeamEditor({
     if (p && p !== "TEC") reserves[p] = slot(id);
   }
   const coach = draft.coach !== null ? slot(draft.coach) : null;
+  const benchedOut = [...starters, ...(coach ? [coach] : [])].filter((s) => s.noGame);
 
   const save = async () => {
     setBusy(true);
@@ -431,6 +436,11 @@ function TeamEditor({
           </div>
 
           {lack.length > 0 && <p className="mt-4 text-[13px] text-oat/55">Falta escolher: {lack.join(", ")}.</p>}
+          {benchedOut.length > 0 && (
+            <p className="mt-3 rounded-[10px] bg-[#ff6b6b]/10 px-3 py-2 text-[13px] text-[#ffb0b0]">
+              Sem jogo nesta rodada (adiado ou fora da data): {benchedOut.map((s) => s.name).join(", ")}. Eles fazem 0; troque ou deixe um reserva da mesma posição.
+            </p>
+          )}
           <FormError>{error}</FormError>
           <div className="mt-4 flex gap-2">
             <button
@@ -574,11 +584,20 @@ function FrozenTeam({ server, comp, meId, round, teams, squad }: { server: Serve
   const [l, setL] = useState<LineupView | null>(null);
   const [none, setNone] = useState(false);
   useEffect(() => {
-    if (!meId || round.numero === null) return;
-    api<LineupView>(`/servers/${server.id}/fantasy/${comp}/time/${meId}?rodada=${round.numero}`)
-      .then(setL)
-      .catch(() => setNone(true));
-  }, [server.id, comp, meId, round.numero]);
+    if (!meId || round.numero === null || round.status === "fim") return;
+    let alive = true;
+    const load = () =>
+      api<LineupView>(`/servers/${server.id}/fantasy/${comp}/time/${meId}?rodada=${round.numero}`)
+        .then((x) => alive && setL(x))
+        .catch(() => alive && setNone(true));
+    load();
+    // rodada rolando: a parcial atualiza a cada minuto
+    const t = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [server.id, comp, meId, round.numero, round.status]);
 
   if (round.status === "fim")
     return (
@@ -600,7 +619,11 @@ function FrozenTeam({ server, comp, meId, round, teams, squad }: { server: Serve
       <aside className="rounded-[16px] bg-cocoa-2 p-4 lg:self-start">
         <p className="label text-oat/45">{squad.name || "Seu time"}</p>
         <p className="mt-2 font-display text-[40px] font-bold leading-none tabular-nums">{pts(l.points)}</p>
-        <p className="mt-1 text-[13px] text-oat/50">{l.points === null ? "Os pontos aparecem quando os jogos terminam." : "pontos na rodada"}</p>
+        <p className="mt-1 flex items-center gap-1.5 text-[13px] text-oat/50">
+          {l.live && <span className="size-2 animate-pulse rounded-full bg-[#ff5b5b]" />}
+          {l.live ? "parcial · ao vivo" : l.points === null ? "Os pontos aparecem quando os jogos começam." : "pontos na rodada"}
+        </p>
+        {l.live && <p className="mt-2 text-[12.5px] text-oat/40">Ao vivo contam gols, cartões e gol contra. O resto (finalizações, defesas, sem sofrer gol…) entra quando cada jogo termina.</p>}
         <p className="mt-4 text-[12.5px] text-oat/40">A escalação congelou quando o primeiro jogo começou. O reserva entra sozinho se o titular da mesma posição não jogar.</p>
       </aside>
     </div>

@@ -124,3 +124,45 @@ def lineup_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str
     for pos, pid in bench.items():
         lines.append(Linha(pid, pos, played.get(pid)))
     return Resultado(round(total, 2), lines)
+
+
+def partial_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str]], coach: int | None, captain: int | None,
+                   final: dict[int, float], done: set[int], live: dict[int, float], mult: float) -> Resultado:
+    """Parcial da rodada em andamento.
+
+    done: jogadores cujo jogo já tem súmula (vale a regra de fim: pontos completos e reserva no lugar de quem não jogou).
+    live: pontos ao vivo de quem está em jogo rolando (só gols e cartões); quem ainda não pontuou fica com 0.
+    Quem ainda não entrou em campo (jogo não começou) não aparece em nenhum dos dois.
+    """
+    bench = {pos: pid for pid, pos in reserves}
+    lines: list[Linha] = []
+    total = 0.0
+
+    def add(pid: int, pos: str, pts: float | None, **kw) -> None:
+        nonlocal total
+        lines.append(Linha(pid, pos, None if pts is None else round(pts, 2), **kw))
+        total += pts or 0.0
+
+    for pid, pos in starters:
+        cap = pid == captain
+        m = mult if cap else 1.0
+        if pid in done:
+            if pid in final:
+                add(pid, pos, final[pid] * m, captain=cap)
+                continue
+            sub = bench.get(pos)
+            if sub is not None and sub in done and sub in final:
+                del bench[pos]
+                add(pid, pos, None, captain=cap, benched=True)
+                add(sub, pos, final[sub], from_bench=True)
+            else:
+                add(pid, pos, None, captain=cap)
+        elif pid in live:
+            add(pid, pos, live[pid] * m, captain=cap)
+        else:
+            add(pid, pos, None, captain=cap)
+    if coach is not None:
+        add(coach, "TEC", final.get(coach) if coach in done else live.get(coach))
+    for pos, pid in bench.items():
+        lines.append(Linha(pid, pos, final.get(pid) if pid in done else live.get(pid)))
+    return Resultado(round(total, 2), lines)

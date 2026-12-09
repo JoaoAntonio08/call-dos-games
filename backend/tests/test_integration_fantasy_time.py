@@ -64,10 +64,13 @@ async def test_market_and_my_team(monkeypatch):
             clock = {"now": datetime(2026, 10, 18, 23, 0, tzinfo=timezone.utc)}
             col = Coleta(db, FakeFd(), FakeEspn(), Budget(limit=100), now=lambda: clock["now"])
             await col.tick()
-            clock["now"] = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
+            clock["now"] = datetime(2026, 10, 23, 12, 0, tzinfo=timezone.utc)
             await col.tick()
             # uma rodada 32 no futuro, entre dois times já casados
-            fd_a, fd_b = [r["fd_id"] for r in await db.fetch("SELECT fd_id FROM fantasy_team_map ORDER BY fd_id LIMIT 2")]
+            fd_a, fd_b = [r["fd_id"] for r in await db.fetch(
+                # os dois times que a fonte falsa tem jogadores
+                "SELECT tm.fd_id FROM fantasy_team_map tm JOIN fantasy_players p ON p.team_id = tm.team_id GROUP BY tm.fd_id ORDER BY count(*) DESC, tm.fd_id LIMIT 2"
+            )]
             kickoff = datetime.now(timezone.utc) + timedelta(days=3)
             match32 = core.new_id()
             await db.execute(
@@ -95,7 +98,13 @@ async def test_market_and_my_team(monkeypatch):
             r = await client.get(f"/servers/{srv}/fantasy/BSA/time", headers=h_me)
             assert r.status_code == 200 and r.json()["cash"] == 100 and r.json()["league"]["currency"] == "moedas"
 
+            # só os dois times do jogo 32 jogam a rodada: os outros não podem ser comprados
+            assert m["playing"] is not None and len(m["playing"]) == 2
+            off = next(p for p in players if p["team"] not in m["playing"] and p["pos"] == "TEC")
+            players = [p for p in players if p["team"] in m["playing"]]
             body = pick_451(players)
+            r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=dict(body, coach=off["id"]))
+            assert r.status_code == 400 and "Sem jogo nesta rodada" in r.json()["error"]
             bad = dict(body, captain=body["reserves"][0])
             r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=bad)
             assert r.status_code == 400 and "capitão" in r.json()["error"]

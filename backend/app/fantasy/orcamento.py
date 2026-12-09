@@ -20,12 +20,16 @@ def today(now: datetime | None = None) -> date:
 class Budget:
     """Contador do dia. Guarda no banco (fantasy_calls) para não zerar se o servidor reiniciar."""
 
-    def __init__(self, limit: int = DAILY_LIMIT, source: str = "espn") -> None:
+    def __init__(self, limit: int = DAILY_LIMIT, source: str = "espn", now=None) -> None:
         self.limit = limit
         self.source = source
+        self.now = now  # relógio (o da coleta); None = agora
+
+    def day(self, day: date | None = None) -> date:
+        return day or today(self.now() if self.now else None)
 
     async def used(self, db, day: date | None = None) -> int:
-        n = await db.fetchval("SELECT calls FROM fantasy_calls WHERE day = $1 AND source = $2", day or today(), self.source)
+        n = await db.fetchval("SELECT calls FROM fantasy_calls WHERE day = $1 AND source = $2", self.day(day), self.source)
         return int(n or 0)
 
     async def left(self, db, day: date | None = None) -> int:
@@ -40,7 +44,7 @@ class Budget:
                 WHERE fantasy_calls.calls + 1 + $3 <= $4
             RETURNING calls
             """,
-            day or today(),
+            self.day(day),
             self.source,
             reserve,
             self.limit,
@@ -48,7 +52,7 @@ class Budget:
         if n is None:
             return False
         if n + reserve > self.limit:  # primeira chamada do dia com reserva maior que o teto
-            await db.execute("UPDATE fantasy_calls SET calls = calls - 1 WHERE day = $1 AND source = $2", day or today(), self.source)
+            await db.execute("UPDATE fantasy_calls SET calls = calls - 1 WHERE day = $1 AND source = $2", self.day(day), self.source)
             return False
         return True
 

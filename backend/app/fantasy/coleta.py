@@ -33,7 +33,9 @@ ROSTER_EVERY = timedelta(days=14)
 ROSTER_SPARE = 20  # só busca elenco se sobrar isso além da reserva
 ROSTERS_PER_TICK = 5
 MATCH_LENGTH = timedelta(minutes=115)  # 90 + intervalo + acréscimos
-LOOK_BACK = timedelta(hours=8)  # jogo atrasado ou súmula que ficou para depois
+# jogo atrasado ou súmula que ficou para depois (teto do dia estourado, ESPN fora do ar): recupera em até 4 dias,
+# sempre do jogo mais antigo para o mais novo
+LOOK_BACK = timedelta(days=4)
 SKIP = ("POSTPONED", "CANCELLED", "SUSPENDED", "AWARDED")
 
 
@@ -48,6 +50,8 @@ class Coleta:
         self.espn = espn
         self.budget = budget
         self.now = now
+        if budget.now is None:
+            budget.now = now  # o teto do dia segue o mesmo relógio
 
     # ---------------------------------------------------------------- quando foi a última vez
     async def synced(self, key: str) -> datetime | None:
