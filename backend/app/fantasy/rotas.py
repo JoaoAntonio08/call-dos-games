@@ -9,10 +9,10 @@ from datetime import datetime, timezone
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
-from ..core import Auth, CurrentUser, err, parse_id, pool
+from ..core import Auth, CurrentUser, err, media, parse_id, pool, sid
 from ..perms import member as perms_member
 from .competicoes import COMPS
-from .escalacao import FORMACOES, SALDO_INICIAL, Invalid, Pedido, cost, validate
+from .escalacao import CAPITAO, FORMACOES, SALDO_INICIAL, Invalid, Pedido, cost, validate
 from .liga import DEFAULT_MULT
 from .preco import minimum_to_rise
 from .rodadas import current_round, round_matches
@@ -331,3 +331,165 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
     out = await squad_out(srv, me.id, comp, season)
     out.update({"comp": comp, "season": season, "rodada": rnd, "league": await league_cfg(srv), "formations": list(FORMACOES)})
     return out
+
+
+# ---------------------------------------------------------------- liga do servidor
+async def _member(server_id: int, user_id: int):
+    m = await perms_member(server_id, user_id)
+    if not m:
+        raise err(404, "Servidor não encontrado.")
+    return m
+
+
+@router.get("/servers/{server_id}/fantasy")
+async def liga(server_id: str, me: Auth = CurrentUser) -> dict:
+    srv = parse_id(server_id)
+    m = await _member(srv, me.id)
+    comps = [r["comp"] for r in await pool().fetch("SELECT comp FROM fantasy_server_comps WHERE server_id = $1 ORDER BY comp", srv)]
+    cfg = await league_cfg(srv)
+    return {
+        **cfg,
+        "comps": [{"code": c, "name": COMPS[c].name} for c in comps if c in COMPS],
+        "available": [{"code": c.code, "name": c.name} for c in COMPS.values()],
+        "captain_options": list(CAPITAO),
+        "can_edit": m.admin,
+    }
+
+
+class LigaIn(BaseModel):
+    comps: list[str] | None = Field(default=None, max_length=len(COMPS))
+    currency: str | None = Field(default=None, max_length=20)
+    prize: str | None = Field(default=None, max_length=500)
+    captain_mult: float | None = None
+
+
+@router.patch("/servers/{server_id}/fantasy")
+async def editar_liga(server_id: str, body: LigaIn, me: Auth = CurrentUser) -> dict:
+    srv = parse_id(server_id)
+    m = await _member(srv, me.id)
+    if not m.admin:
+        raise err(403, "Só o dono e os admins configuram o Fantasy.")
+    if body.captain_mult is not None and body.captain_mult not in CAPITAO:
+        raise err(400, "O capitão vale 1,5× ou 2×.")
+    if body.comps is not None and any(c.upper() not in COMPS for c in body.comps):
+        raise err(400, "Campeonato desconhecido.")
+    currency = None if body.currency is None else (" ".join(body.currency.split()) or "moedas")
+    prize = None if body.prize is None else body.prize.strip()
+    db = pool()
+    async with db.acquire() as con, con.transaction():
+        await con.execute("INSERT INTO fantasy_leagues (server_id) VALUES ($1) ON CONFLICT DO NOTHING", srv)
+        await con.execute(
+            """
+            UPDATE fantasy_leagues SET currency = COALESCE($2, currency), prize = COALESCE($3, prize),
+                captain_mult = COALESCE($4, captain_mult) WHERE server_id = $1
+            """,
+            srv, currency, prize, body.captain_mult,
+        )
+        if body.comps is not None:
+            want = sorted({c.upper() for c in body.comps})
+            await con.execute("DELETE FROM fantasy_server_comps WHERE server_id = $1 AND comp <> ALL($2::text[])", srv, want)
+            await con.executemany(
+                "INSERT INTO fantasy_server_comps (server_id, comp) VALUES ($1, $2) ON CONFLICT DO NOTHING", [(srv, c) for c in want]
+            )
+    return await liga(server_id, me)
+
+
+def _visible_round(rnd: dict, asked: int | None) -> int | None:
+    """Rodada cujas escalações todo mundo pode ver: a de agora se o mercado já fechou; senão, a anterior."""
+    cur, status = rnd["numero"], rnd["status"]
+    if cur is None:
+        return None
+    last_visible = cur if status in ("fechado", "fim") else cur - 1
+    if asked is None:
+        return last_visible if last_visible >= 1 else None
+    return asked if asked <= last_visible else None
+
+
+@router.get("/servers/{server_id}/fantasy/{comp}/ranking")
+async def ranking(server_id: str, comp: str, rodada: int | None = None, me: Auth = CurrentUser) -> dict:
+    srv, comp = parse_id(server_id), _comp(comp)
+    await _league_member(srv, me.id, comp)
+    season = await _season(comp)
+    rnd = await round_out(comp)
+    shown = _visible_round(rnd, rodada)
+    rows = await pool().fetch(
+        """
+        SELECT u.id, COALESCE(NULLIF(mb.nickname, ''), u.display_name) AS display_name, u.avatar_id, av.animated AS avatar_animated,
+               q.name AS team_name, q.cash,
+               (SELECT COALESCE(sum(fp.price), 0) FROM fantasy_picks k
+                  JOIN fantasy_prices fp ON fp.comp = k.comp AND fp.season = k.season AND fp.player_id = k.player_id
+                 WHERE (k.server_id, k.user_id, k.comp, k.season) = (q.server_id, q.user_id, q.comp, q.season)) AS value,
+               (SELECT COALESCE(sum(points), 0) FROM fantasy_lineups l
+                 WHERE (l.server_id, l.user_id, l.comp, l.season) = (q.server_id, q.user_id, q.comp, q.season)) AS total,
+               (SELECT count(*) FROM fantasy_lineups l
+                 WHERE (l.server_id, l.user_id, l.comp, l.season) = (q.server_id, q.user_id, q.comp, q.season) AND l.points IS NOT NULL) AS rounds,
+               (SELECT l.points FROM fantasy_lineups l
+                 WHERE (l.server_id, l.user_id, l.comp, l.season) = (q.server_id, q.user_id, q.comp, q.season) AND l.round = $4) AS round_points,
+               EXISTS (SELECT 1 FROM fantasy_lineups l
+                 WHERE (l.server_id, l.user_id, l.comp, l.season) = (q.server_id, q.user_id, q.comp, q.season) AND l.round = $4) AS played_round
+        FROM fantasy_squads q
+        JOIN members mb ON mb.server_id = q.server_id AND mb.user_id = q.user_id
+        JOIN users u ON u.id = q.user_id
+        LEFT JOIN files av ON av.id = u.avatar_id
+        WHERE q.server_id = $1 AND q.comp = $2 AND q.season = $3
+        """,
+        srv, comp, season, shown if shown is not None else -1,
+    )
+    f = lambda v: None if v is None else round(float(v), 2)  # noqa: E731
+    people = [
+        {
+            "user": {"id": sid(r["id"]), "display_name": r["display_name"], "avatar": media(r["avatar_id"], r["avatar_animated"])},
+            "team_name": r["team_name"],
+            "total": f(r["total"]),
+            "rounds": r["rounds"],
+            "round_points": f(r["round_points"]),
+            "played_round": r["played_round"],
+            "patrimonio": f(float(r["cash"]) + float(r["value"])),
+        }
+        for r in rows
+    ]
+    people.sort(key=lambda p: (-(p["total"] or 0), -(p["patrimonio"] or 0)))
+    return {"comp": comp, "season": season, "rodada": rnd, "shown_round": shown, "league": await league_cfg(srv), "people": people}
+
+
+@router.get("/servers/{server_id}/fantasy/{comp}/time/{user_id}")
+async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = None, me: Auth = CurrentUser) -> dict:
+    """Escalação de alguém numa rodada: dos outros, só depois que o mercado daquela rodada fechou."""
+    srv, comp, uid = parse_id(server_id), _comp(comp), parse_id(user_id)
+    await _league_member(srv, me.id, comp)
+    season = await _season(comp)
+    rnd = await round_out(comp)
+    shown = rodada if uid == me.id and rodada is not None else _visible_round(rnd, rodada)
+    if shown is None:
+        raise err(403, "A escalação dos outros aparece quando o mercado fecha.")
+    row = await pool().fetchrow(
+        "SELECT formation, captain, picks, points, detail FROM fantasy_lineups WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 AND round = $5",
+        srv, uid, comp, season, shown,
+    )
+    if not row:
+        raise err(404, "Esse time não jogou essa rodada.")
+    picks = row["picks"] if isinstance(row["picks"], list) else json.loads(row["picks"])
+    detail = row["detail"] if isinstance(row["detail"], list) else json.loads(row["detail"] or "[]")
+    names = {
+        r["id"]: r for r in await pool().fetch(
+            "SELECT id, name, pos, team_id FROM fantasy_players WHERE id = ANY($1::bigint[])", [x["id"] for x in picks]
+        )
+    }
+    by_id = {d["player_id"]: d for d in detail}
+    return {
+        "round": shown,
+        "formation": row["formation"],
+        "captain": row["captain"],
+        "points": None if row["points"] is None else round(float(row["points"]), 2),
+        "picks": [
+            {
+                "id": x["id"], "role": x["role"], "pos": x["pos"],
+                "name": names[x["id"]]["name"] if x["id"] in names else "?",
+                "team": names[x["id"]]["team_id"] if x["id"] in names else None,
+                "points": by_id.get(x["id"], {}).get("points"),
+                "from_bench": by_id.get(x["id"], {}).get("from_bench", False),
+                "benched": by_id.get(x["id"], {}).get("benched", False),
+            }
+            for x in picks
+        ],
+    }
