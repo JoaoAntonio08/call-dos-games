@@ -1,0 +1,127 @@
+"""Fantasy, fase 4: liga do servidor (configuração do dono, ranking e time dos outros só com o mercado fechado)."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from test_integration_fantasy_coleta import FakeEspn, FakeFd
+from test_integration_fantasy_time import TABLES, pick_451
+
+pytestmark = pytest.mark.skipif(os.environ.get("RUN_INTEGRATION") != "1", reason="requer PostgreSQL sintético isolado")
+
+
+@pytest.mark.asyncio
+async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
+    from app import core
+    from app.fantasy import rotas
+    from app.fantasy.coleta import Coleta
+    from app.fantasy.orcamento import Budget
+    from app.fantasy.rodadas import advance
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        db = core.pool()
+        for t in TABLES:
+            await db.execute(f"DELETE FROM {t}")
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            tag = core.new_id()
+            sessions = []
+            for n in (1, 2):
+                r = await client.post("/auth/register", json={
+                    "email": f"liga-{tag}-{n}@example.invalid", "username": f"liga{tag % 10**8}{n}",
+                    "display_name": f"Técnico {n}", "password": "correct horse battery staple",
+                })
+                assert r.status_code == 200, r.text
+                sessions.append(r.json())
+            owner, friend = (int(s["user"]["id"]) for s in sessions)
+            h_owner = {"Authorization": f"Bearer {sessions[0]['token']}"}
+            h_friend = {"Authorization": f"Bearer {sessions[1]['token']}"}
+            srv = core.new_id()
+            await db.execute("INSERT INTO servers (id, name, owner_id) VALUES ($1, 'Liga', $2)", srv, owner)
+            await db.execute("INSERT INTO members (server_id, user_id, role) VALUES ($1, $2, 'owner'), ($1, $3, 'member')", srv, owner, friend)
+
+            # o dono liga o Brasileirão, muda a moeda, o prêmio e o capitão; o membro não pode
+            r = await client.patch(f"/servers/{srv}/fantasy", headers=h_friend, json={"comps": ["BSA"]})
+            assert r.status_code == 403
+            r = await client.patch(f"/servers/{srv}/fantasy", headers=h_owner, json={"comps": ["BSA"], "currency": "  cartoletas ", "prize": "Pizza paga pelo último", "captain_mult": 2})
+            assert r.status_code == 200, r.text
+            cfg = r.json()
+            assert [c["code"] for c in cfg["comps"]] == ["BSA"] and cfg["currency"] == "cartoletas" and cfg["captain_mult"] == 2
+            assert (await client.patch(f"/servers/{srv}/fantasy", headers=h_owner, json={"captain_mult": 3})).status_code == 400
+            assert (await client.patch(f"/servers/{srv}/fantasy", headers=h_owner, json={"comps": ["XYZ"]})).status_code == 400
+            r = await client.get(f"/servers/{srv}/fantasy", headers=h_friend)
+            assert r.json()["prize"] == "Pizza paga pelo último" and r.json()["can_edit"] is False
+
+            # dados e uma rodada 32 no futuro
+            clock = {"now": datetime(2026, 10, 18, 23, 0, tzinfo=timezone.utc)}
+            col = Coleta(db, FakeFd(), FakeEspn(), Budget(limit=100), now=lambda: clock["now"])
+            await col.tick()
+            clock["now"] = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
+            await col.tick()
+            fd_a, fd_b = [r["fd_id"] for r in await db.fetch("SELECT fd_id FROM fantasy_team_map ORDER BY fd_id LIMIT 2")]
+            kickoff = datetime.now(timezone.utc) + timedelta(days=3)
+            match32 = core.new_id()
+            await db.execute(
+                "INSERT INTO fantasy_matches (id, comp, season, round, kickoff, status, home_fd, away_fd) VALUES ($1, 'BSA', 2026, 32, $2, 'TIMED', $3, $4)",
+                match32, kickoff, fd_a, fd_b,
+            )
+            rotas._market_cache.clear()
+            players = (await client.get("/fantasy/BSA/mercado", headers=h_owner)).json()["players"]
+            body = pick_451(players)
+            for h in (h_owner, h_friend):
+                r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h, json=body)
+                assert r.status_code == 200, r.text
+            # o amigo escolhe outro capitão
+            other_cap = body["starters"][0]
+            r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_friend, json=dict(body, captain=other_cap))
+            assert r.status_code == 200
+
+            # mercado aberto: ninguém vê o time do outro
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/time/{owner}?rodada=32", headers=h_friend)
+            assert r.status_code == 403
+            # sem dizer a rodada vale a última visível (31), que ele não jogou
+            assert (await client.get(f"/servers/{srv}/fantasy/BSA/time/{owner}", headers=h_friend)).status_code == 404
+            # o próprio dono vê a dele
+            assert (await client.get(f"/servers/{srv}/fantasy/BSA/time/{owner}?rodada=32", headers=h_owner)).status_code == 404
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/ranking", headers=h_friend)
+            assert r.status_code == 200 and r.json()["shown_round"] == 31 and len(r.json()["people"]) == 2  # a última fechada
+
+            # mercado fecha: congela e todo mundo vê
+            after = kickoff + timedelta(minutes=1)
+            monkeypatch.setattr(rotas, "now", lambda: after)
+            await advance(db, "BSA", after)
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/time/{owner}", headers=h_friend)
+            assert r.status_code == 200, r.text
+            seen = r.json()
+            assert seen["round"] == 32 and seen["captain"] == body["captain"] and len(seen["picks"]) == 13
+
+            # rodada acaba: o capitão do dono fez 10, o do amigo 1; capitão vale 2×
+            await db.execute("UPDATE fantasy_matches SET stats_done = true, scored = true, live_state = 'post', home_goals = 0, away_goals = 0 WHERE id = $1", match32)
+            for pid in body["starters"]:
+                await db.execute(
+                    "INSERT INTO fantasy_scores (match_id, player_id, comp, season, round, home, points, minutes) VALUES ($1, $2, 'BSA', 2026, 32, true, $3, 90)",
+                    match32, pid, 10.0 if pid == body["captain"] else 1.0,
+                )
+            end = kickoff + timedelta(hours=3)
+            await advance(db, "BSA", end)
+            monkeypatch.setattr(rotas, "now", lambda: end)
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/ranking", headers=h_friend)
+            rk = r.json()
+            assert rk["shown_round"] == 32
+            assert [p["user"]["id"] for p in rk["people"]] == [str(owner), str(friend)]
+            assert rk["people"][0]["total"] == pytest.approx(10 * 1 + 10 * 2)
+            assert rk["people"][1]["total"] == pytest.approx(9 * 1 + 1 * 2 + 10)
+            assert rk["league"]["currency"] == "cartoletas"
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/time/{owner}?rodada=32", headers=h_friend)
+            cap_line = next(p for p in r.json()["picks"] if p["id"] == body["captain"])
+            assert cap_line["points"] == 20
+
+            # desligar o campeonato tira o acesso
+            r = await client.patch(f"/servers/{srv}/fantasy", headers=h_owner, json={"comps": []})
+            assert r.status_code == 200 and r.json()["comps"] == []
+            assert (await client.get(f"/servers/{srv}/fantasy/BSA/ranking", headers=h_owner)).status_code == 404
