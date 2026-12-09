@@ -15,7 +15,7 @@ async def snapshot(db, comp: str, season: int, rnd: int) -> int:
     rows = await db.fetch(
         """
         SELECT q.server_id, q.user_id, q.formation, q.captain,
-               COALESCE(json_agg(json_build_object('id', k.player_id, 'pos', p.pos, 'role', k.role)) FILTER (WHERE k.player_id IS NOT NULL), '[]') AS picks
+               COALESCE(json_agg(json_build_object('id', k.player_id, 'pos', COALESCE(k.pos, p.pos), 'role', k.role)) FILTER (WHERE k.player_id IS NOT NULL), '[]') AS picks
         FROM fantasy_squads q
         LEFT JOIN fantasy_picks k ON (k.server_id, k.user_id, k.comp, k.season) = (q.server_id, q.user_id, q.comp, q.season)
         LEFT JOIN fantasy_players p ON p.id = k.player_id

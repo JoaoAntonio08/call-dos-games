@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellOff, CalendarDays, ChevronDown, Clock, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
+import { BellOff, CalendarDays, ChevronDown, Crown, Clock, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, type ServerPage } from "@/lib/ui";
@@ -154,6 +154,7 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
           <PageRow href={`/app/s/${server.id}/lista`} active={page === "lista"} icon={<TvMinimalPlay />} label="Onde paramos" />
           <PageRow href={`/app/s/${server.id}/noites`} active={page === "noites"} icon={<PartyPopper />} label="Noite da turma" />
           <PageRow href={`/app/s/${server.id}/retro`} active={page === "retro"} icon={<CalendarDays />} label="Retrospectiva" />
+          <PageRow href={`/app/s/${server.id}/fantasy`} active={page === "fantasy"} icon={<Crown />} label="Fantasy" />
         </div>
         <Group title="Texto" onAdd={admin ? () => openModal({ kind: "create-channel", serverId: server.id, type: "text" }) : undefined}>
           {text.map((c) => (

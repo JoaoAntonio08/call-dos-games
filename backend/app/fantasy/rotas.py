@@ -224,7 +224,7 @@ async def squad_out(server_id: int, user_id: int, comp: str, season: int) -> dic
     )
     picks = await db.fetch(
         """
-        SELECT k.player_id, k.role, p.name, p.pos, p.team_id, fp.price FROM fantasy_picks k
+        SELECT k.player_id, k.role, p.name, COALESCE(k.pos, p.pos) AS pos, p.team_id, fp.price FROM fantasy_picks k
         JOIN fantasy_players p ON p.id = k.player_id
         LEFT JOIN fantasy_prices fp ON fp.comp = k.comp AND fp.season = k.season AND fp.player_id = k.player_id
         WHERE k.server_id = $1 AND k.user_id = $2 AND k.comp = $3 AND k.season = $4
@@ -289,10 +289,11 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
             "SELECT cash FROM fantasy_squads WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 FOR UPDATE",
             srv, me.id, comp, season,
         )
-        old_ids = {r["player_id"] for r in await con.fetch(
-            "SELECT player_id FROM fantasy_picks WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
+        old_pos = {r["player_id"]: r["pos"] for r in await con.fetch(
+            "SELECT player_id, pos FROM fantasy_picks WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
             srv, me.id, comp, season,
         )}
+        old_ids = set(old_pos)
         rows = await con.fetch(
             """
             SELECT p.id, p.pos, fp.price, ct.team_id IS NOT NULL AS listed FROM fantasy_players p
@@ -304,7 +305,8 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
         )
         info = {r["id"]: r for r in rows}
         # compra nova só de quem está no campeonato agora; quem já era seu pode ficar
-        pos_of = {i: info[i]["pos"] for i in new_ids if i in info and (info[i]["listed"] or i in old_ids)}
+        # e quem já era seu mantém a posição da compra
+        pos_of = {i: old_pos.get(i) or info[i]["pos"] for i in new_ids if i in info and (info[i]["listed"] or i in old_ids)}
         try:
             validate(p, pos_of)
         except Invalid as e:
@@ -318,8 +320,8 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
         )
         role = {**{i: "titular" for i in p.starters}, **{i: "reserva" for i in p.reserves}, p.coach: "tecnico"}
         await con.executemany(
-            "INSERT INTO fantasy_picks (server_id, user_id, comp, season, player_id, role) VALUES ($1, $2, $3, $4, $5, $6)",
-            [(srv, me.id, comp, season, i, r) for i, r in role.items()],
+            "INSERT INTO fantasy_picks (server_id, user_id, comp, season, player_id, role, pos) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            [(srv, me.id, comp, season, i, r, pos_of[i]) for i, r in role.items()],
         )
         await con.execute(
             """

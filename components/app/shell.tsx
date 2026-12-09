@@ -27,6 +27,7 @@ import { GameInviteAlert, HypeAlert, StreamInviteAlert } from "./hype";
 import { ControleHost } from "./controle";
 import { NoiteAlert, NoitesView } from "./noites";
 import { RetroView } from "./retro";
+import { FantasyView } from "./fantasy/view";
 import { GameReporter } from "./jogo-app";
 import { Modals } from "./modals";
 import { UnlockCelebration } from "./flair";
@@ -130,7 +131,7 @@ export function Shell() {
     document.title = channel
       ? `${channel.type === "text" ? "#" : ""}${channel.name} · ${server?.name}`
       : page && server
-        ? `${page === "hall" ? "Hall da Fama" : page === "noites" ? "Noite da turma" : page === "retro" ? "Retrospectiva" : "Onde paramos"} · ${server.name}`
+        ? `${page === "hall" ? "Hall da Fama" : page === "noites" ? "Noite da turma" : page === "retro" ? "Retrospectiva" : page === "fantasy" ? "Fantasy" : "Onde paramos"} · ${server.name}`
       : dm
         ? `${dm.recipients.map((u) => u.display_name).join(", ")} · Call dos Games`
         : "Call dos Games";
@@ -145,6 +146,7 @@ export function Shell() {
   if (server && page === "lista") main = <ShowsView server={server} />;
   if (server && page === "noites") main = <NoitesView server={server} />;
   if (server && page === "retro") main = <RetroView server={server} />;
+  if (server && page === "fantasy") main = <FantasyView server={server} />;
 
   const members = server && channel?.type === "text" && showMembers;
   // cada tela tem sua rede de proteção: se uma quebrar, a call (que mora acima) não cai junto

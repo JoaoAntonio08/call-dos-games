@@ -685,3 +685,5 @@ CREATE TABLE IF NOT EXISTS fantasy_lineups (
     FOREIGN KEY (server_id, user_id, comp, season) REFERENCES fantasy_squads (server_id, user_id, comp, season) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS fantasy_lineups_round ON fantasy_lineups (comp, season, round);
+-- a posição fica a da compra (o elenco da ESPN ou os jogos podem mudar a do jogador depois)
+ALTER TABLE fantasy_picks ADD COLUMN IF NOT EXISTS pos TEXT;

@@ -108,6 +108,15 @@ async def test_market_and_my_team(monkeypatch):
             assert t["cash"] == pytest.approx(100 - spent, abs=0.01)
             assert t["name"] == "Os Brabos" and len(t["picks"]) == 13 and t["captain"] == body["captain"]
 
+            # a posição do jogador muda depois (elenco da ESPN corrigiu): no meu time ele segue na da compra
+            moved = body["starters"][1]
+            old = next(p["pos"] for p in players if p["id"] == moved)
+            await db.execute("UPDATE fantasy_players SET pos = 'ATA' WHERE id = $1", moved)
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/time", headers=h_me)
+            assert next(p["pos"] for p in r.json()["picks"] if p["id"] == moved) == old
+            r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=body)
+            assert r.status_code == 200, r.text
+
             # sem saldo, trocar um meia por um meia caro não dá
             await db.execute("UPDATE fantasy_squads SET cash = 0 WHERE user_id = $1", me)
             out_mei = next(i for i in body["starters"] if price[i] and next(p for p in players if p["id"] == i)["pos"] == "MEI")

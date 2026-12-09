@@ -1,0 +1,224 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Gift, Lock } from "lucide-react";
+import { api, errorText } from "@/lib/api";
+import { toast } from "@/lib/ui";
+import { FIELD_POS, money, pts, type FieldPos, type League, type LineupView, type Ranking, type Team } from "@/lib/fantasy";
+import type { Server } from "@/lib/types";
+import { Avatar, CloseButton, FormError, Modal, Section, Tip } from "../bits";
+import { Pitch, type SlotData } from "./campo";
+
+/* ------------------------------------------------------------------ */
+/* Ranking da liga                                                      */
+/* ------------------------------------------------------------------ */
+
+export function RankingPanel({ server, comp, teams, meId }: { server: Server; comp: string; teams: Map<number, Team>; meId: string }) {
+  const [round, setRound] = useState<number | null>(null);
+  const [data, setData] = useState<Ranking | null>(null);
+  const [error, setError] = useState("");
+  const [viewing, setViewing] = useState<{ id: string; name: string } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api<Ranking>(`/servers/${server.id}/fantasy/${comp}/ranking${round ? `?rodada=${round}` : ""}`)
+      .then((r) => {
+        if (!alive) return;
+        setData(r);
+        setError("");
+      })
+      .catch((e) => alive && setError(errorText(e)));
+    return () => {
+      alive = false;
+    };
+  }, [server.id, comp, round]);
+
+  if (error) return <p className="mt-6 text-[14px] text-ember-2">{error}</p>;
+  if (!data) return <p className="mt-6 text-[14px] text-oat/40">Montando a tabela…</p>;
+  const latest = data.rodada.status === "fechado" || data.rodada.status === "fim" ? data.rodada.numero : (data.rodada.numero ?? 1) - 1;
+  const rounds = latest && latest > 0 ? Array.from({ length: latest }, (_, i) => latest - i) : [];
+  const currency = data.league.currency;
+
+  return (
+    <div>
+      {data.league.prize && (
+        <div className="mb-5 flex gap-3 rounded-[14px] bg-gradient-to-r from-[#ffd24a]/15 to-transparent px-4 py-3 ring-1 ring-[#ffd24a]/20">
+          <Gift className="mt-0.5 size-5 shrink-0 text-[#ffd24a]" />
+          <div className="min-w-0">
+            <p className="label text-[#ffd24a]/80">Prêmio da liga</p>
+            <p className="mt-1 whitespace-pre-wrap break-words text-[14px] text-oat/85">{data.league.prize}</p>
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[13px] text-oat/50">Pontos da rodada</p>
+        <select
+          value={data.shown_round ?? ""}
+          onChange={(e) => setRound(e.target.value ? Number(e.target.value) : null)}
+          className="rounded-[8px] bg-cocoa-0/60 px-2 py-1 text-[13px] ring-1 ring-white/[0.06]"
+          disabled={!rounds.length}
+        >
+          {!rounds.length && <option value="">nenhuma ainda</option>}
+          {rounds.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+      </div>
+      {data.people.length === 0 ? (
+        <p className="mt-6 text-[14px] text-oat/45">Ninguém montou o time ainda. Seja o primeiro!</p>
+      ) : (
+        <ol className="mt-3 space-y-1">
+          {data.people.map((p, i) => {
+            const canSee = data.shown_round !== null && p.played_round;
+            return (
+              <li key={p.user.id}>
+                <button
+                  type="button"
+                  disabled={!canSee}
+                  onClick={() => setViewing({ id: p.user.id, name: p.team_name || p.user.display_name })}
+                  className={`press flex w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left enabled:hover:bg-cocoa-3 ${p.user.id === meId ? "bg-ember/10" : ""}`}
+                >
+                  <span className="w-6 shrink-0 text-center font-display text-[18px] text-oat/45">{i === 0 && p.total > 0 ? "👑" : i + 1}</span>
+                  <Avatar name={p.user.display_name} avatar={p.user.avatar} size={34} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-semibold">{p.team_name || p.user.display_name}</span>
+                    <span className="block truncate text-[12px] text-oat/45">
+                      {p.team_name ? `${p.user.display_name} · ` : ""}
+                      {money(p.patrimonio)} {currency}
+                    </span>
+                  </span>
+                  <span className="w-16 text-right">
+                    <span className="block text-[14px] font-semibold tabular-nums">{p.played_round ? pts(p.round_points) : "—"}</span>
+                    <span className="block text-[11px] text-oat/35">rodada</span>
+                  </span>
+                  <span className="w-20 text-right">
+                    <span className="block font-display text-[18px] font-bold tabular-nums">{pts(p.total)}</span>
+                    <span className="block text-[11px] text-oat/35">total</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {data.rodada.status === "aberto" && (
+        <p className="mt-4 flex items-center gap-1.5 text-[12.5px] text-oat/45">
+          <Lock className="size-3.5" /> Os times da rodada {data.rodada.numero} aparecem quando o mercado fechar.
+        </p>
+      )}
+      {viewing && data.shown_round !== null && (
+        <LineupModal server={server} comp={comp} userId={viewing.id} title={viewing.name} round={data.shown_round} teams={teams} onClose={() => setViewing(null)} />
+      )}
+    </div>
+  );
+}
+
+export function lineupSlots(l: LineupView, teams: Map<number, Team>) {
+  const slot = (x: LineupView["picks"][number]): SlotData => ({
+    id: x.id,
+    name: x.name,
+    pos: x.pos,
+    team: x.team !== null ? (teams.get(x.team) ?? null) : null,
+    points: x.points,
+    captain: x.id === l.captain,
+    fromBench: x.from_bench,
+    benched: x.benched,
+  });
+  const starters = l.picks.filter((x) => x.role === "titular").map(slot);
+  const reserves: Partial<Record<FieldPos, SlotData>> = {};
+  for (const x of l.picks) if (x.role === "reserva" && FIELD_POS.includes(x.pos as FieldPos)) reserves[x.pos as FieldPos] = slot(x);
+  const c = l.picks.find((x) => x.role === "tecnico");
+  return { starters, reserves, coach: c ? slot(c) : null };
+}
+
+function LineupModal({ server, comp, userId, title, round, teams, onClose }: { server: Server; comp: string; userId: string; title: string; round: number; teams: Map<number, Team>; onClose: () => void }) {
+  const [l, setL] = useState<LineupView | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api<LineupView>(`/servers/${server.id}/fantasy/${comp}/time/${userId}?rodada=${round}`)
+      .then(setL)
+      .catch((e) => setError(errorText(e)));
+  }, [server.id, comp, userId, round]);
+  const s = l ? lineupSlots(l, teams) : null;
+  return (
+    <Modal open onClose={onClose} label={`Time de ${title}`} className="w-[min(560px,100%)] p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="label text-ember-2">Rodada {round}</p>
+          <h2 className="truncate font-display text-[22px] font-bold">{title}</h2>
+        </div>
+        {l && <span className="font-display text-[26px] font-bold tabular-nums">{pts(l.points)}</span>}
+        <CloseButton onClick={onClose} />
+      </div>
+      {error && <p className="text-[14px] text-ember-2">{error}</p>}
+      {l && s && <Pitch formation={l.formation} starters={s.starters} reserves={s.reserves} coach={s.coach} show="points" />}
+      {l && l.points === null && <Tip>Os pontos aparecem quando os jogos terminam.</Tip>}
+    </Modal>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Ajustes do dono                                                      */
+/* ------------------------------------------------------------------ */
+
+export function ConfigPanel({ server, league, onSaved }: { server: Server; league: League; onSaved: (l: League) => void }) {
+  const [comps, setComps] = useState<string[]>(league.comps.map((c) => c.code));
+  const [currency, setCurrency] = useState(league.currency);
+  const [prize, setPrize] = useState(league.prize);
+  const [mult, setMult] = useState(league.captain_mult);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const l = await api<League>(`/servers/${server.id}/fantasy`, { method: "PATCH", json: { comps, currency, prize, captain_mult: mult } });
+      onSaved(l);
+      toast("Fantasy atualizado.");
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="max-w-[620px]">
+      <Section title="Campeonatos" hint="Cada campeonato é uma liga à parte: um time, um saldo e um ranking para cada.">
+        <div className="grid gap-1.5 sm:grid-cols-2">
+          {league.available.map((c) => {
+            const on = comps.includes(c.code);
+            return (
+              <label key={c.code} className={`press flex cursor-pointer items-center gap-2.5 rounded-[10px] px-3 py-2 ring-1 ${on ? "bg-ember/15 ring-ember/50" : "bg-cocoa-3 ring-transparent hover:bg-cocoa-4"}`}>
+                <input type="checkbox" checked={on} onChange={() => setComps(on ? comps.filter((x) => x !== c.code) : [...comps, c.code])} className="accent-[var(--color-ember)]" />
+                <span className="text-[14px]">{c.name}</span>
+              </label>
+            );
+          })}
+        </div>
+      </Section>
+      <Section title="Nome da moeda" hint="Só um nome para o dinheiro do jogo. Todo mundo começa com 100, e ele não vale nada fora daqui.">
+        <input value={currency} onChange={(e) => setCurrency(e.target.value)} maxLength={20} placeholder="moedas" className="w-full rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] outline-none ring-1 ring-white/[0.06] focus:ring-ember/60" />
+      </Section>
+      <Section title="Prêmio" hint="Texto livre que aparece no ranking (ex.: quem ganhar escolhe o próximo jogo). O app não guarda nem mexe com dinheiro.">
+        <textarea value={prize} onChange={(e) => setPrize(e.target.value)} maxLength={500} rows={3} className="w-full resize-y rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] outline-none ring-1 ring-white/[0.06] focus:ring-ember/60" />
+      </Section>
+      <Section title="Capitão" hint="Os pontos do capitão são multiplicados por este valor.">
+        <div className="flex gap-1.5">
+          {league.captain_options.map((m) => (
+            <button key={m} type="button" onClick={() => setMult(m)} className={`press rounded-full px-4 py-1.5 text-[14px] font-semibold ${m === mult ? "bg-oat text-cocoa-0" : "bg-cocoa-3 text-oat/60 hover:bg-cocoa-4"}`}>
+              {m.toLocaleString("pt-BR")}×
+            </button>
+          ))}
+        </div>
+      </Section>
+      <FormError>{error}</FormError>
+      <button type="button" onClick={save} disabled={busy} className="press mt-4 rounded-[10px] bg-ember px-5 py-2 text-[14px] font-semibold text-white disabled:opacity-50">
+        {busy ? "Salvando…" : "Salvar"}
+      </button>
+    </div>
+  );
+}
