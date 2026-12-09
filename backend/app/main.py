@@ -42,13 +42,14 @@ from .conquistas import router as conquistas_router, stats_loop
 from .minigames import router as minigames_router, games_cleanup_loop
 from .recados import router as recados_router, recados_loop
 from .retro import router as retro_router
+from .fantasy.coleta import fantasy_loop
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await connect_db()
     loop = asyncio.create_task(steam_loop()) if settings.steam_key else None
-    chores = [asyncio.create_task(expire_loop()), asyncio.create_task(reminder_loop()), asyncio.create_task(share_expire_loop()), asyncio.create_task(free_games_loop()), asyncio.create_task(discord_loop()), asyncio.create_task(noites_loop()), asyncio.create_task(stats_loop()), asyncio.create_task(games_cleanup_loop()), asyncio.create_task(recados_loop())]
+    chores = [asyncio.create_task(expire_loop()), asyncio.create_task(reminder_loop()), asyncio.create_task(share_expire_loop()), asyncio.create_task(free_games_loop()), asyncio.create_task(discord_loop()), asyncio.create_task(noites_loop()), asyncio.create_task(stats_loop()), asyncio.create_task(games_cleanup_loop()), asyncio.create_task(recados_loop()), asyncio.create_task(fantasy_loop())]
     yield
     if loop:
         loop.cancel()

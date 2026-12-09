@@ -1,0 +1,172 @@
+{
+"matches": [
+{
+"id": 555049,
+"utcDate": "2026-10-18T00:00:00Z",
+"status": "FINISHED",
+"matchday": 31,
+"stage": "REGULAR_SEASON",
+"season": {
+"startDate": "2026-01-28"
+},
+"homeTeam": {
+"id": 1776,
+"name": "São Paulo FC",
+"shortName": "São Paulo",
+"tla": "PAU"
+},
+"awayTeam": {
+"id": 1780,
+"name": "CR Vasco da Gama",
+"shortName": "Vasco da Gama",
+"tla": "VAS"
+},
+"score": {
+"fullTime": {
+"home": 1,
+"away": 0
+}
+}
+},
+{
+"id": 555045,
+"utcDate": "2026-10-18T19:00:00Z",
+"status": "FINISHED",
+"matchday": 31,
+"stage": "REGULAR_SEASON",
+"season": {
+"startDate": "2026-01-28"
+},
+"homeTeam": {
+"id": 1765,
+"name": "Fluminense FC",
+"shortName": "Fluminense",
+"tla": "FLU"
+},
+"awayTeam": {
+"id": 6685,
+"name": "Santos FC",
+"shortName": "Santos",
+"tla": "SAN"
+},
+"score": {
+"fullTime": {
+"home": 1,
+"away": 2
+}
+}
+},
+{
+"id": 555046,
+"utcDate": "2026-10-18T19:00:00Z",
+"status": "FINISHED",
+"matchday": 31,
+"stage": "REGULAR_SEASON",
+"season": {
+"startDate": "2026-01-28"
+},
+"homeTeam": {
+"id": 1767,
+"name": "Grêmio FBPA",
+"shortName": "Grêmio",
+"tla": "FBP"
+},
+"awayTeam": {
+"id": 1771,
+"name": "Cruzeiro EC",
+"shortName": "Cruzeiro",
+"tla": "CRU"
+},
+"score": {
+"fullTime": {
+"home": 2,
+"away": 4
+}
+}
+},
+{
+"id": 555042,
+"utcDate": "2026-10-18T21:30:00Z",
+"status": "FINISHED",
+"matchday": 31,
+"stage": "REGULAR_SEASON",
+"season": {
+"startDate": "2026-01-28"
+},
+"homeTeam": {
+"id": 1777,
+"name": "EC Bahia",
+"shortName": "Bahia",
+"tla": "BAH"
+},
+"awayTeam": {
+"id": 1783,
+"name": "CR Flamengo",
+"shortName": "Flamengo",
+"tla": "FLA"
+},
+"score": {
+"fullTime": {
+"home": 0,
+"away": 3
+}
+}
+},
+{
+"id": 555048,
+"utcDate": "2026-10-18T22:30:00Z",
+"status": "FINISHED",
+"matchday": 31,
+"stage": "REGULAR_SEASON",
+"season": {
+"startDate": "2026-01-28"
+},
+"homeTeam": {
+"id": 4287,
+"name": "Clube do Remo",
+"shortName": "Clube do Remo",
+"tla": "CRE"
+},
+"awayTeam": {
+"id": 4286,
+"name": "RB Bragantino",
+"shortName": "Bragantino",
+"tla": "RBB"
+},
+"score": {
+"fullTime": {
+"home": 1,
+"away": 1
+}
+}
+},
+{
+"id": 555044,
+"utcDate": "2026-10-19T23:00:00Z",
+"status": "FINISHED",
+"matchday": 31,
+"stage": "REGULAR_SEASON",
+"season": {
+"startDate": "2026-01-28"
+},
+"homeTeam": {
+"id": 1779,
+"name": "SC Corinthians Paulista",
+"shortName": "Corinthians",
+"tla": "COR"
+},
+"awayTeam": {
+"id": 1782,
+"name": "EC Vitória",
+"shortName": "Vitória",
+"tla": "VIT"
+},
+"score": {
+"fullTime": {
+"home": 1,
+"away": 1
+}
+}
+}
+]
+}

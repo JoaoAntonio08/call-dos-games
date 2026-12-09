@@ -1,0 +1,370 @@
+"""O laço que busca os dados do Fantasy gastando o mínimo de chamadas.
+
+Regras (do plano aprovado):
+1. Uma busca serve todos os servidores: nada é buscado por pessoa ou por servidor.
+2. Só os campeonatos que algum servidor ligou (fantasy_server_comps).
+3. Tabela (football-data): a temporada inteira numa chamada, de 6 em 6 horas.
+4. Sem jogo no dia, nenhuma chamada à ESPN.
+5. Ao vivo: 1 "placar do dia" por campeonato traz todos os jogos (gols e cartões).
+6. No fim de cada jogo: 1 súmula (os dois times) e nunca mais.
+7. As súmulas e a última olhada no placar ficam reservadas; a parcial ao vivo só usa o que sobra.
+8. Elencos: 1 vez por time, e de novo só depois de 14 dias, com folga no orçamento.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable
+
+from .competicoes import COMPS
+from .fontes import Espn, EspnEvent, EspnTeam, FdMatch, FootballData, MatchSheet, espn_day, parse_time
+from .ligacao import link
+from .orcamento import Budget, live_interval
+
+log = logging.getLogger("fantasy")
+
+CALENDAR_EVERY = timedelta(hours=6)
+ROSTER_EVERY = timedelta(days=14)
+ROSTER_SPARE = 20  # só busca elenco se sobrar isso além da reserva
+ROSTERS_PER_TICK = 5
+MATCH_LENGTH = timedelta(minutes=115)  # 90 + intervalo + acréscimos
+LOOK_BACK = timedelta(hours=8)  # jogo atrasado ou súmula que ficou para depois
+SKIP = ("POSTPONED", "CANCELLED", "SUSPENDED", "AWARDED")
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Coleta:
+    def __init__(self, db, fd: FootballData | None, espn: Espn, budget: Budget, now: Callable[[], datetime] = utcnow) -> None:
+        self.db = db
+        self.fd = fd
+        self.espn = espn
+        self.budget = budget
+        self.now = now
+
+    # ---------------------------------------------------------------- quando foi a última vez
+    async def synced(self, key: str) -> datetime | None:
+        return await self.db.fetchval("SELECT at FROM fantasy_sync WHERE key = $1", key)
+
+    async def mark(self, key: str) -> None:
+        await self.db.execute(
+            "INSERT INTO fantasy_sync (key, at) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET at = EXCLUDED.at", key, self.now()
+        )
+
+    async def due(self, key: str, every: timedelta) -> bool:
+        at = await self.synced(key)
+        return at is None or self.now() - at >= every
+
+    async def active_comps(self) -> list[str]:
+        rows = await self.db.fetch("SELECT DISTINCT comp FROM fantasy_server_comps")
+        return [r["comp"] for r in rows if r["comp"] in COMPS]
+
+    # ---------------------------------------------------------------- tabela (football-data)
+    async def refresh_calendar(self, code: str) -> int:
+        if not self.fd:
+            return 0
+        matches = await self.fd.season_matches(code)
+        await self.save_calendar(code, matches)
+        await self.mark(f"fd:{code}")
+        return len(matches)
+
+    async def save_calendar(self, code: str, matches: list[FdMatch]) -> None:
+        async with self.db.acquire() as con, con.transaction():
+            for m in matches:
+                await con.execute(
+                    """
+                    INSERT INTO fantasy_matches (id, comp, season, round, stage, kickoff, status, home_fd, away_fd,
+                                                 home_name, away_name, home_goals, away_goals, updated_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+                    ON CONFLICT (id) DO UPDATE SET
+                        round = EXCLUDED.round, stage = EXCLUDED.stage, kickoff = EXCLUDED.kickoff, status = EXCLUDED.status,
+                        home_fd = EXCLUDED.home_fd, away_fd = EXCLUDED.away_fd, home_name = EXCLUDED.home_name, away_name = EXCLUDED.away_name,
+                        -- o placar da súmula da ESPN vale mais que o do football-data (que pode atrasar)
+                        home_goals = CASE WHEN fantasy_matches.stats_done THEN fantasy_matches.home_goals ELSE EXCLUDED.home_goals END,
+                        away_goals = CASE WHEN fantasy_matches.stats_done THEN fantasy_matches.away_goals ELSE EXCLUDED.away_goals END,
+                        -- remarcado para outra data: a ligação com a ESPN e o ao vivo começam de novo
+                        espn_id = CASE WHEN fantasy_matches.kickoff = EXCLUDED.kickoff THEN fantasy_matches.espn_id END,
+                        updated_at = now()
+                    """,
+                    m.id, code, m.season, m.round, m.stage, m.kickoff, m.status, m.home.id, m.away.id,
+                    m.home.short or m.home.name, m.away.short or m.away.name, m.home_goals, m.away_goals,
+                )
+
+    async def season_of(self, code: str) -> int | None:
+        return await self.db.fetchval("SELECT max(season) FROM fantasy_matches WHERE comp = $1", code)
+
+    # ---------------------------------------------------------------- times e elencos (ESPN)
+    async def save_teams(self, code: str, season: int | None, teams: list[EspnTeam]) -> None:
+        for t in teams:
+            await self.db.execute(
+                """
+                INSERT INTO fantasy_teams (id, name, short, abbr, color, alt_color, updated_at) VALUES ($1, $2, $3, $4, $5, $6, now())
+                ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, short = EXCLUDED.short, abbr = EXCLUDED.abbr,
+                    color = COALESCE(NULLIF(EXCLUDED.color, ''), fantasy_teams.color),
+                    alt_color = COALESCE(NULLIF(EXCLUDED.alt_color, ''), fantasy_teams.alt_color), updated_at = now()
+                """,
+                t.id, t.name, t.short, t.abbr, t.color, t.alt_color,
+            )
+            if season:
+                await self.db.execute("INSERT INTO fantasy_comp_teams (comp, season, team_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", code, season, t.id)
+
+    async def ensure_teams(self, code: str, reserve: int) -> bool:
+        season = await self.season_of(code)
+        if season is None:
+            return False
+        have = await self.db.fetchval("SELECT count(*) FROM fantasy_comp_teams WHERE comp = $1 AND season = $2", code, season)
+        if have and not await self.due(f"teams:{code}:{season}", timedelta(days=30)):
+            return False
+        if not await self.budget.take(self.db, reserve):
+            return False
+        await self.save_teams(code, season, await self.espn.teams(COMPS[code].espn))
+        await self.mark(f"teams:{code}:{season}")
+        return True
+
+    async def fill_rosters(self, code: str, reserve: int) -> int:
+        season = await self.season_of(code)
+        if season is None or await self.budget.left(self.db) - reserve < ROSTER_SPARE:
+            return 0
+        rows = await self.db.fetch(
+            """
+            SELECT ct.team_id FROM fantasy_comp_teams ct
+            LEFT JOIN fantasy_sync s ON s.key = 'roster:' || ct.team_id
+            WHERE ct.comp = $1 AND ct.season = $2 AND (s.at IS NULL OR s.at < $3)
+            ORDER BY s.at NULLS FIRST LIMIT $4
+            """,
+            code, season, self.now() - ROSTER_EVERY, ROSTERS_PER_TICK,
+        )
+        done = 0
+        for r in rows:
+            if await self.budget.left(self.db) - reserve < ROSTER_SPARE or not await self.budget.take(self.db, reserve):
+                break
+            players = await self.espn.roster(COMPS[code].espn, r["team_id"])
+            for p in players:
+                await self.db.execute(
+                    """
+                    INSERT INTO fantasy_players (id, name, pos, team_id, updated_at) VALUES ($1, $2, $3, $4, now())
+                    ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, team_id = EXCLUDED.team_id, updated_at = now(),
+                        -- a posição aprendida nos jogos vale mais que a do elenco (que só diz G/D/M/F)
+                        pos = CASE WHEN fantasy_players.pos_seen = '{}'::jsonb THEN EXCLUDED.pos ELSE fantasy_players.pos END
+                    """,
+                    p.id, p.name, p.pos or "MEI", p.team_id,
+                )
+            await self.mark(f"roster:{r['team_id']}")
+            done += 1
+        return done
+
+    # ---------------------------------------------------------------- dia de jogo
+    async def pending(self) -> list[dict[str, Any]]:
+        """Jogos dos campeonatos ligados que já deviam estar rolando ou acabados e ainda não têm súmula."""
+        now = self.now()
+        rows = await self.db.fetch(
+            """
+            SELECT id, comp, kickoff, status, espn_id, live_state FROM fantasy_matches
+            WHERE NOT stats_done AND kickoff <= $1 AND kickoff >= $2 AND status <> ALL($3::text[])
+              AND live_state NOT IN ('postponed', 'canceled')
+              AND comp IN (SELECT DISTINCT comp FROM fantasy_server_comps)
+            ORDER BY kickoff
+            """,
+            now + timedelta(minutes=5), now - LOOK_BACK, list(SKIP),
+        )
+        return [dict(r) for r in rows]
+
+    @staticmethod
+    def reserve_for(pending: list[dict[str, Any]]) -> int:
+        """1 súmula por jogo + 1 última olhada no placar por campeonato e dia."""
+        slots = {(p["comp"], espn_day(p["kickoff"])) for p in pending}
+        return len(pending) + len(slots)
+
+    async def poll_scoreboards(self, pending: list[dict[str, Any]], reserve: int) -> int:
+        now = self.now()
+        groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        for p in pending:
+            if p["live_state"] != "post":
+                groups[(p["comp"], espn_day(p["kickoff"]))].append(p)
+        if not groups:
+            return 0
+        left = await self.budget.left(self.db)
+        last_end = max(p["kickoff"] for g in groups.values() for p in g) + MATCH_LENGTH
+        every = live_interval(left, reserve, len(groups), (last_end - now).total_seconds() / 60)
+        calls = 0
+        for (code, day), items in groups.items():
+            should_be_over = any(now - p["kickoff"] >= MATCH_LENGTH for p in items)
+            key = f"sb:{code}:{day}"
+            if every is not None:
+                if not await self.due(key, timedelta(seconds=every)):
+                    continue
+                ok = await self.budget.take(self.db, reserve)
+            elif should_be_over and await self.due(key, timedelta(minutes=15)):
+                # sem folga: só a última olhada, para saber que acabou (usa a reserva desta liga)
+                ok = await self.budget.take(self.db, max(0, reserve - 1))
+                reserve = max(0, reserve - 1)
+            else:
+                continue
+            if not ok:
+                continue
+            events = await self.espn.scoreboard(COMPS[code].espn, day)
+            await self.mark(key)
+            calls += 1
+            await self.apply_scoreboard(code, events)
+        return calls
+
+    async def apply_scoreboard(self, code: str, events: list[EspnEvent]) -> None:
+        if not events:
+            return
+        lo = min(e.kickoff for e in events) - timedelta(hours=3)
+        hi = max(e.kickoff for e in events) + timedelta(hours=3)
+        rows = await self.db.fetch(
+            "SELECT * FROM fantasy_matches WHERE comp = $1 AND kickoff BETWEEN $2 AND $3", code, lo, hi
+        )
+        from .fontes import FdTeam  # noqa: PLC0415
+
+        fd = [
+            FdMatch(r["id"], r["season"], r["round"], r["stage"], r["kickoff"], r["status"],
+                    FdTeam(r["home_fd"], r["home_name"]), FdTeam(r["away_fd"], r["away_name"]))
+            for r in rows
+        ]
+        known = {r["fd_id"]: r["team_id"] for r in await self.db.fetch("SELECT fd_id, team_id FROM fantasy_team_map")}
+        # quem já está casado com um evento fica com ele
+        by_id = {e.id: e for e in events}
+        pairs = {r["id"]: r["espn_id"] for r in rows if r["espn_id"] in by_id}
+        rest = [m for m in fd if m.id not in pairs]
+        new_pairs, learned = link(rest, [e for e in events if e.id not in pairs.values()], known)
+        pairs.update(new_pairs)
+        season = await self.season_of(code)
+        await self.save_teams(code, season, [t for e in events for t in (e.home.team, e.away.team)])
+        for fd_id, team_id in learned.items():
+            await self.db.execute("INSERT INTO fantasy_team_map (fd_id, team_id) VALUES ($1, $2) ON CONFLICT (fd_id) DO NOTHING", fd_id, team_id)
+        for match_id, event_id in pairs.items():
+            e = by_id[event_id]
+            live = [{"kind": x.kind, "player": x.player_id, "team": x.team_id, "minute": x.minute, "penalty": x.penalty} for x in e.events]
+            await self.db.execute(
+                """
+                UPDATE fantasy_matches SET espn_id = $2, live_state = $3, live = $4::jsonb,
+                    home_goals = CASE WHEN stats_done THEN home_goals ELSE COALESCE($5, home_goals) END,
+                    away_goals = CASE WHEN stats_done THEN away_goals ELSE COALESCE($6, away_goals) END,
+                    updated_at = now()
+                WHERE id = $1
+                """,
+                match_id, event_id, e.state, json.dumps(live), e.home.score, e.away.score,
+            )
+
+    async def fetch_sheets(self, reserve: int) -> int:
+        rows = await self.db.fetch(
+            """
+            SELECT id, comp, espn_id FROM fantasy_matches
+            WHERE NOT stats_done AND live_state = 'post' AND espn_id IS NOT NULL
+              AND comp IN (SELECT DISTINCT comp FROM fantasy_server_comps)
+            ORDER BY kickoff
+            """
+        )
+        done = 0
+        for r in rows:
+            # a reserva já conta com esta súmula: pode gastar até ela
+            reserve = max(0, reserve - 1)
+            if not await self.budget.take(self.db, reserve):
+                break
+            sheet = await self.espn.summary(COMPS[r["comp"]].espn, r["espn_id"])
+            if sheet:
+                await self.save_sheet(r["id"], sheet)
+                done += 1
+        return done
+
+    async def save_sheet(self, match_id: int, sheet: MatchSheet) -> None:
+        async with self.db.acquire() as con, con.transaction():
+            for p in sheet.players.values():
+                await con.execute(
+                    """
+                    INSERT INTO fantasy_players (id, name, pos, team_id, updated_at) VALUES ($1, $2, $3, $4, now())
+                    ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, team_id = EXCLUDED.team_id, updated_at = now()
+                    """,
+                    p.id, p.name, p.pos or "MEI", p.team_id,
+                )
+                if p.played and p.pos:
+                    # aprende a posição: a que ele mais jogou vira a dele no mercado
+                    await con.execute(
+                        """
+                        UPDATE fantasy_players SET pos_seen = jsonb_set(pos_seen, ARRAY[$2::text],
+                            to_jsonb(COALESCE((pos_seen ->> $2)::int, 0) + 1))
+                        WHERE id = $1
+                        """,
+                        p.id, p.pos,
+                    )
+                    await con.execute(
+                        """
+                        UPDATE fantasy_players SET pos = (SELECT key FROM jsonb_each_text(pos_seen) ORDER BY value::int DESC, key LIMIT 1)
+                        WHERE id = $1
+                        """,
+                        p.id,
+                    )
+                if not p.played:
+                    continue
+                await con.execute(
+                    """
+                    INSERT INTO fantasy_player_stats (match_id, player_id, team_id, started, played, minutes, pos, stats)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+                    ON CONFLICT (match_id, player_id) DO UPDATE SET team_id = EXCLUDED.team_id, started = EXCLUDED.started,
+                        played = EXCLUDED.played, minutes = EXCLUDED.minutes, pos = EXCLUDED.pos, stats = EXCLUDED.stats
+                    """,
+                    match_id, p.id, p.team_id, p.started, p.played, p.minutes, p.pos, json.dumps(p.stats),
+                )
+            await con.execute(
+                """
+                UPDATE fantasy_matches SET stats_done = $2, live_state = $3,
+                    home_goals = COALESCE($4, home_goals), away_goals = COALESCE($5, away_goals), updated_at = now()
+                WHERE id = $1
+                """,
+                match_id, sheet.state == "post", sheet.state, sheet.home_goals, sheet.away_goals,
+            )
+
+    # ---------------------------------------------------------------- uma volta do laço
+    async def tick(self) -> dict[str, int]:
+        out = {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0}
+        comps = await self.active_comps()
+        if not comps:
+            return out
+        for code in comps:
+            if self.fd and await self.due(f"fd:{code}", CALENDAR_EVERY):
+                try:
+                    await self.refresh_calendar(code)
+                    out["calendar"] += 1
+                except Exception as e:  # noqa: BLE001
+                    log.warning("fantasy: tabela %s falhou (%s)", code, type(e).__name__)
+        pending = await self.pending()
+        reserve = self.reserve_for(pending)
+        out["sheets"] += await self.fetch_sheets(reserve)
+        pending = await self.pending()
+        reserve = self.reserve_for(pending)
+        out["scoreboards"] += await self.poll_scoreboards(pending, reserve)
+        # placar novo pode ter fechado jogo: súmula já nesta volta
+        pending = await self.pending()
+        out["sheets"] += await self.fetch_sheets(self.reserve_for(pending))
+        reserve = self.reserve_for(await self.pending())
+        for code in comps:
+            if await self.ensure_teams(code, reserve):
+                out["teams"] += 1
+            out["rosters"] += await self.fill_rosters(code, reserve)
+        return out
+
+
+async def fantasy_loop() -> None:
+    """Roda junto com a API. Sem a chave do football-data, fica parado (não há tabela para seguir)."""
+    from ..core import pool, settings  # noqa: PLC0415
+
+    if not settings.football_data_token:
+        log.info("fantasy: sem FOOTBALL_DATA_TOKEN, coleta desligada")
+        return
+    col = Coleta(pool(), FootballData(settings.football_data_token), Espn(), Budget())
+    while True:
+        try:
+            await col.tick()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log.warning("fantasy: coleta falhou (%s)", type(e).__name__)
+        await asyncio.sleep(60)

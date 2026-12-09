@@ -55,6 +55,8 @@ class Settings:
     steam_key = env("STEAM_API_KEY")
     # opcional: /tocar pelo nome da música (console.cloud.google.com, YouTube Data API v3)
     youtube_key = env("YOUTUBE_API_KEY")
+    # opcional: Fantasy de futebol (football-data.org, chave grátis); sem ela a coleta fica parada
+    football_data_token = env("FOOTBALL_DATA_TOKEN")
     # ids imutáveis de quem administra a plataforma toda; vazio por padrão é fail-closed
     platform_admin_ids = {int(v) for v in env("PLATFORM_ADMIN_IDS").split(",") if v.strip().isdigit() and int(v) > 0}
 
