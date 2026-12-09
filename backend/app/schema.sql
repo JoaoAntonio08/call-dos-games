@@ -595,3 +595,46 @@ CREATE TABLE IF NOT EXISTS fantasy_server_comps (
     comp       TEXT NOT NULL,
     PRIMARY KEY (server_id, comp)
 );
+
+-- pontos de cada jogador (e técnico, id negativo do time) em cada jogo
+ALTER TABLE fantasy_matches ADD COLUMN IF NOT EXISTS scored BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS fantasy_scores (
+    match_id   BIGINT NOT NULL REFERENCES fantasy_matches(id) ON DELETE CASCADE,
+    player_id  BIGINT NOT NULL REFERENCES fantasy_players(id) ON DELETE CASCADE,
+    comp       TEXT NOT NULL,
+    season     INT NOT NULL,
+    round      INT,
+    home       BOOLEAN NOT NULL DEFAULT false,
+    points     REAL NOT NULL DEFAULT 0,
+    scouts     JSONB NOT NULL DEFAULT '{}'::jsonb,
+    minutes    INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (match_id, player_id)
+);
+CREATE INDEX IF NOT EXISTS fantasy_scores_player ON fantasy_scores (player_id, comp, season);
+-- preço atual de cada um no campeonato
+CREATE TABLE IF NOT EXISTS fantasy_prices (
+    comp       TEXT NOT NULL,
+    season     INT NOT NULL,
+    player_id  BIGINT NOT NULL REFERENCES fantasy_players(id) ON DELETE CASCADE,
+    price      REAL NOT NULL,
+    variation  REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (comp, season, player_id)
+);
+-- rodadas já fechadas (pontos contados e preços mudados)
+CREATE TABLE IF NOT EXISTS fantasy_rounds (
+    comp       TEXT NOT NULL,
+    season     INT NOT NULL,
+    round      INT NOT NULL,
+    closed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (comp, season, round)
+);
+CREATE TABLE IF NOT EXISTS fantasy_price_history (
+    comp          TEXT NOT NULL,
+    season        INT NOT NULL,
+    round         INT NOT NULL,
+    player_id     BIGINT NOT NULL REFERENCES fantasy_players(id) ON DELETE CASCADE,
+    points        REAL NOT NULL,
+    price_before  REAL NOT NULL,
+    price_after   REAL NOT NULL,
+    PRIMARY KEY (comp, season, round, player_id)
+);

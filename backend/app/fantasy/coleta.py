@@ -24,6 +24,7 @@ from .competicoes import COMPS
 from .fontes import Espn, EspnEvent, EspnTeam, FdMatch, FootballData, MatchSheet, espn_day, parse_time
 from .ligacao import link
 from .orcamento import Budget, live_interval
+from .rodadas import advance, assign_cup_rounds
 
 log = logging.getLogger("fantasy")
 
@@ -70,6 +71,7 @@ class Coleta:
         if not self.fd:
             return 0
         matches = await self.fd.season_matches(code)
+        assign_cup_rounds(matches)
         await self.save_calendar(code, matches)
         await self.mark(f"fd:{code}")
         return len(matches)
@@ -324,7 +326,7 @@ class Coleta:
 
     # ---------------------------------------------------------------- uma volta do laço
     async def tick(self) -> dict[str, int]:
-        out = {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0}
+        out = {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0, "rounds": 0}
         comps = await self.active_comps()
         if not comps:
             return out
@@ -349,6 +351,9 @@ class Coleta:
             if await self.ensure_teams(code, reserve):
                 out["teams"] += 1
             out["rosters"] += await self.fill_rosters(code, reserve)
+        # pontos, preços e rodadas: só banco, nenhuma chamada
+        for code in comps:
+            out["rounds"] += len(await advance(self.db, code, self.now()))
         return out
 
 
