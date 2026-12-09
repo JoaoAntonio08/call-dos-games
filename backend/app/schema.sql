@@ -512,3 +512,86 @@ CREATE TABLE IF NOT EXISTS store_reports (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (item_id, user_id)
 );
+
+-- Fantasy (futebol): tabela do football-data.org e jogadores da ESPN (os ids de time e jogador são os da ESPN)
+CREATE TABLE IF NOT EXISTS fantasy_teams (
+    id          BIGINT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    short       TEXT NOT NULL DEFAULT '',
+    abbr        TEXT NOT NULL DEFAULT '',
+    color       TEXT NOT NULL DEFAULT '',
+    alt_color   TEXT NOT NULL DEFAULT '',
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- time do football-data -> time da ESPN (casado pelo horário do jogo e pelo nome)
+CREATE TABLE IF NOT EXISTS fantasy_team_map (
+    fd_id    BIGINT PRIMARY KEY,
+    team_id  BIGINT NOT NULL REFERENCES fantasy_teams(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS fantasy_comp_teams (
+    comp     TEXT NOT NULL,
+    season   INT NOT NULL,
+    team_id  BIGINT NOT NULL REFERENCES fantasy_teams(id) ON DELETE CASCADE,
+    PRIMARY KEY (comp, season, team_id)
+);
+CREATE TABLE IF NOT EXISTS fantasy_players (
+    id          BIGINT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    pos         TEXT NOT NULL DEFAULT 'MEI',          -- GOL ZAG LAT MEI ATA
+    pos_seen    JSONB NOT NULL DEFAULT '{}'::jsonb,   -- posições em que já jogou: {"LAT": 3, "ZAG": 1}
+    team_id     BIGINT REFERENCES fantasy_teams(id) ON DELETE SET NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS fantasy_players_team ON fantasy_players (team_id);
+CREATE TABLE IF NOT EXISTS fantasy_matches (
+    id          BIGINT PRIMARY KEY,                   -- id do jogo no football-data
+    comp        TEXT NOT NULL,
+    season      INT NOT NULL,
+    round       INT,
+    stage       TEXT NOT NULL DEFAULT '',
+    kickoff     TIMESTAMPTZ NOT NULL,
+    status      TEXT NOT NULL,
+    home_fd     BIGINT NOT NULL,
+    away_fd     BIGINT NOT NULL,
+    home_name   TEXT NOT NULL DEFAULT '',
+    away_name   TEXT NOT NULL DEFAULT '',
+    home_goals  INT,
+    away_goals  INT,
+    espn_id     BIGINT,
+    live_state  TEXT NOT NULL DEFAULT 'pre',          -- pre | in | post | postponed | canceled (da ESPN)
+    live        JSONB NOT NULL DEFAULT '[]'::jsonb,   -- gols e cartões ao vivo (do placar do dia)
+    stats_done  BOOLEAN NOT NULL DEFAULT false,       -- súmula final já lida
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS fantasy_matches_round ON fantasy_matches (comp, season, round);
+CREATE INDEX IF NOT EXISTS fantasy_matches_kickoff ON fantasy_matches (kickoff);
+CREATE TABLE IF NOT EXISTS fantasy_player_stats (
+    match_id   BIGINT NOT NULL REFERENCES fantasy_matches(id) ON DELETE CASCADE,
+    player_id  BIGINT NOT NULL REFERENCES fantasy_players(id) ON DELETE CASCADE,
+    team_id    BIGINT NOT NULL,
+    started    BOOLEAN NOT NULL DEFAULT false,
+    played     BOOLEAN NOT NULL DEFAULT false,
+    minutes    INT NOT NULL DEFAULT 0,
+    pos        TEXT,
+    stats      JSONB NOT NULL DEFAULT '{}'::jsonb,
+    PRIMARY KEY (match_id, player_id)
+);
+CREATE INDEX IF NOT EXISTS fantasy_player_stats_player ON fantasy_player_stats (player_id);
+-- chamadas feitas por dia (horário de Brasília) em cada fonte: o teto da ESPN mora aqui
+CREATE TABLE IF NOT EXISTS fantasy_calls (
+    day     DATE NOT NULL,
+    source  TEXT NOT NULL,
+    calls   INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, source)
+);
+-- quando cada coisa foi buscada pela última vez ("fd:BSA", "teams:bra.1", ...)
+CREATE TABLE IF NOT EXISTS fantasy_sync (
+    key  TEXT PRIMARY KEY,
+    at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- campeonatos que cada servidor joga (só esses são buscados)
+CREATE TABLE IF NOT EXISTS fantasy_server_comps (
+    server_id  BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    comp       TEXT NOT NULL,
+    PRIMARY KEY (server_id, comp)
+);
