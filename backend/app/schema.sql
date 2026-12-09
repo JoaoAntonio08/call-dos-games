@@ -638,3 +638,50 @@ CREATE TABLE IF NOT EXISTS fantasy_price_history (
     price_after   REAL NOT NULL,
     PRIMARY KEY (comp, season, round, player_id)
 );
+
+-- liga do Fantasy = o servidor: o dono escolhe o nome da moeda, o texto do prêmio e o peso do capitão
+CREATE TABLE IF NOT EXISTS fantasy_leagues (
+    server_id     BIGINT PRIMARY KEY REFERENCES servers(id) ON DELETE CASCADE,
+    currency      TEXT NOT NULL DEFAULT 'moedas',
+    prize         TEXT NOT NULL DEFAULT '',
+    captain_mult  REAL NOT NULL DEFAULT 1.5
+);
+-- o time de cada pessoa, por servidor e campeonato (saldo em dinheiro do jogo; não vale nada fora do app)
+CREATE TABLE IF NOT EXISTS fantasy_squads (
+    server_id   BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    comp        TEXT NOT NULL,
+    season      INT NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',
+    cash        REAL NOT NULL DEFAULT 100,
+    formation   TEXT NOT NULL DEFAULT '4-3-3',
+    captain     BIGINT,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (server_id, user_id, comp, season)
+);
+CREATE TABLE IF NOT EXISTS fantasy_picks (
+    server_id  BIGINT NOT NULL,
+    user_id    BIGINT NOT NULL,
+    comp       TEXT NOT NULL,
+    season     INT NOT NULL,
+    player_id  BIGINT NOT NULL REFERENCES fantasy_players(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL,                        -- titular | reserva | tecnico
+    PRIMARY KEY (server_id, user_id, comp, season, player_id),
+    FOREIGN KEY (server_id, user_id, comp, season) REFERENCES fantasy_squads (server_id, user_id, comp, season) ON DELETE CASCADE
+);
+-- a escalação congelada quando o mercado fecha (é ela que pontua e que os outros podem ver)
+CREATE TABLE IF NOT EXISTS fantasy_lineups (
+    server_id  BIGINT NOT NULL,
+    user_id    BIGINT NOT NULL,
+    comp       TEXT NOT NULL,
+    season     INT NOT NULL,
+    round      INT NOT NULL,
+    formation  TEXT NOT NULL,
+    captain    BIGINT,
+    picks      JSONB NOT NULL DEFAULT '[]'::jsonb,     -- [{"id": 1, "pos": "ATA", "role": "titular"}]
+    points     REAL,                                   -- fica nulo até a rodada fechar
+    detail     JSONB NOT NULL DEFAULT '[]'::jsonb,
+    PRIMARY KEY (server_id, user_id, comp, season, round),
+    FOREIGN KEY (server_id, user_id, comp, season) REFERENCES fantasy_squads (server_id, user_id, comp, season) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS fantasy_lineups_round ON fantasy_lineups (comp, season, round);

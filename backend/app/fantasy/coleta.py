@@ -22,7 +22,7 @@ from typing import Any, Callable
 
 from .competicoes import COMPS
 from .fontes import Espn, EspnEvent, EspnTeam, FdMatch, FootballData, MatchSheet, espn_day, parse_time
-from .ligacao import link
+from .ligacao import link, name_score
 from .orcamento import Budget, live_interval
 from .rodadas import advance, assign_cup_rounds
 
@@ -128,6 +128,42 @@ class Coleta:
         await self.save_teams(code, season, await self.espn.teams(COMPS[code].espn))
         await self.mark(f"teams:{code}:{season}")
         return True
+
+    async def map_by_name(self, code: str) -> int:
+        """Casa pelo nome os times do football-data que ainda não jogaram (para o mercado mostrar o adversário já
+        na 1ª rodada). Só quando um time da ESPN é claramente o mais parecido. Não gasta chamada."""
+        from .fontes import EspnTeam, FdTeam  # noqa: PLC0415
+
+        season = await self.season_of(code)
+        if season is None:
+            return 0
+        fd = await self.db.fetch(
+            """
+            SELECT DISTINCT ON (fd_id) fd_id, name FROM (
+                SELECT home_fd AS fd_id, home_name AS name FROM fantasy_matches WHERE comp = $1 AND season = $2
+                UNION ALL SELECT away_fd, away_name FROM fantasy_matches WHERE comp = $1 AND season = $2) x
+            WHERE fd_id NOT IN (SELECT fd_id FROM fantasy_team_map)
+            """,
+            code, season,
+        )
+        if not fd:
+            return 0
+        espn = await self.db.fetch(
+            """
+            SELECT t.* FROM fantasy_teams t JOIN fantasy_comp_teams ct ON ct.team_id = t.id AND ct.comp = $1 AND ct.season = $2
+            WHERE t.id NOT IN (SELECT team_id FROM fantasy_team_map)
+            """,
+            code, season,
+        )
+        teams = [EspnTeam(r["id"], r["name"], r["short"], r["abbr"]) for r in espn]
+        n = 0
+        for r in fd:
+            ranked = sorted(((name_score(FdTeam(r["fd_id"], r["name"]), t), t.id) for t in teams), reverse=True)
+            if ranked and ranked[0][0] >= 0.75 and (len(ranked) == 1 or ranked[0][0] - ranked[1][0] >= 0.15):
+                await self.db.execute("INSERT INTO fantasy_team_map (fd_id, team_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", r["fd_id"], ranked[0][1])
+                teams = [t for t in teams if t.id != ranked[0][1]]
+                n += 1
+        return n
 
     async def fill_rosters(self, code: str, reserve: int) -> int:
         season = await self.season_of(code)
@@ -351,6 +387,7 @@ class Coleta:
             if await self.ensure_teams(code, reserve):
                 out["teams"] += 1
             out["rosters"] += await self.fill_rosters(code, reserve)
+            await self.map_by_name(code)
         # pontos, preços e rodadas: só banco, nenhuma chamada
         for code in comps:
             out["rounds"] += len(await advance(self.db, code, self.now()))

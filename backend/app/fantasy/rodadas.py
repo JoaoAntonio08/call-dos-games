@@ -16,6 +16,7 @@ import statistics
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .liga import score_lineups, snapshot
 from .pontos import TEC, coach_id, score_coach, score_player
 from .preco import initial_price, next_price
 
@@ -252,10 +253,14 @@ async def advance(db, comp: str, now: datetime) -> list[int]:
         elif info.status == "aberto":
             break
         else:
+            # mercado fechou: a escalação de cada um congela (idempotente)
+            await snapshot(db, comp, info.season, info.round)
             ms = await round_matches(db, comp, info.season, info.round)
             if not round_done(ms, now):
                 break
-            await close_round(db, comp, info.season, info.round, [m["id"] for m in ms])
+            ids = [m["id"] for m in ms]
+            await close_round(db, comp, info.season, info.round, ids)
+            await score_lineups(db, comp, info.season, info.round, ids)
             closed.append(info.round)
         info = await current_round(db, comp, now)
     return closed
