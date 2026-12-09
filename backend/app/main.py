@@ -43,6 +43,7 @@ from .minigames import router as minigames_router, games_cleanup_loop
 from .recados import router as recados_router, recados_loop
 from .retro import router as retro_router
 from .fantasy.coleta import fantasy_loop
+from .fantasy.rotas import router as fantasy_router
 
 
 @asynccontextmanager
@@ -132,5 +133,5 @@ async def health() -> dict:
     return {"ok": True}
 
 
-for r in (auth_router, users_router, servers_router, messages_router, extras_router, session_router, files_router, realtime_router, voz_router, extras2_router, comandos_router, bots_router, uso_router, musica_router, discord_router, noites_router, templates_router, conquistas_router, minigames_router, recados_router, retro_router, loja_router):
+for r in (auth_router, users_router, servers_router, messages_router, extras_router, session_router, files_router, realtime_router, voz_router, extras2_router, comandos_router, bots_router, uso_router, musica_router, discord_router, noites_router, templates_router, conquistas_router, minigames_router, recados_router, retro_router, loja_router, fantasy_router):
     app.include_router(r)
