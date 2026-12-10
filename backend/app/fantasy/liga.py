@@ -14,13 +14,15 @@ async def snapshot(db, comp: str, season: int, rnd: int) -> int:
     """Copia a escalação atual de todo time completo deste campeonato para a rodada (uma vez só)."""
     rows = await db.fetch(
         """
-        SELECT q.server_id, q.user_id, q.formation, q.captain,
-               COALESCE(json_agg(json_build_object('id', k.player_id, 'pos', COALESCE(k.pos, p.pos), 'role', k.role)) FILTER (WHERE k.player_id IS NOT NULL), '[]') AS picks
+        SELECT q.server_id, q.user_id, q.formation, q.captain, q.cash,
+               COALESCE(json_agg(json_build_object('id', k.player_id, 'pos', COALESCE(k.pos, p.pos), 'role', k.role, 'price', fp.price))
+                        FILTER (WHERE k.player_id IS NOT NULL), '[]') AS picks
         FROM fantasy_squads q
         LEFT JOIN fantasy_picks k ON (k.server_id, k.user_id, k.comp, k.season) = (q.server_id, q.user_id, q.comp, q.season)
         LEFT JOIN fantasy_players p ON p.id = k.player_id
+        LEFT JOIN fantasy_prices fp ON fp.comp = q.comp AND fp.season = q.season AND fp.player_id = k.player_id
         WHERE q.comp = $1 AND q.season = $2
-        GROUP BY q.server_id, q.user_id, q.formation, q.captain
+        GROUP BY q.server_id, q.user_id, q.formation, q.captain, q.cash
         """,
         comp, season,
     )
@@ -31,10 +33,10 @@ async def snapshot(db, comp: str, season: int, rnd: int) -> int:
             continue  # time incompleto não joga a rodada
         done = await db.fetchval(
             """
-            INSERT INTO fantasy_lineups (server_id, user_id, comp, season, round, formation, captain, picks)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb) ON CONFLICT DO NOTHING RETURNING round
+            INSERT INTO fantasy_lineups (server_id, user_id, comp, season, round, formation, captain, picks, cash)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9) ON CONFLICT DO NOTHING RETURNING round
             """,
-            r["server_id"], r["user_id"], comp, season, rnd, r["formation"], r["captain"], json.dumps(picks),
+            r["server_id"], r["user_id"], comp, season, rnd, r["formation"], r["captain"], json.dumps(picks), r["cash"],
         )
         n += done is not None
     return n

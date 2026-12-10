@@ -55,6 +55,8 @@ export interface League {
   comps: Comp[];
   available: Comp[];
   captain_options: number[];
+  /** canal do resumo da rodada (null = o primeiro canal de texto aberto) */
+  channel_id: string | null;
   can_edit: boolean;
 }
 export interface Round {
@@ -124,14 +126,50 @@ export interface Squad {
   value: number;
   formation: string;
   captain: number | null;
+  crest: MyCrest | null;
   picks: Pick[];
   history: { round: number; points: number | null }[];
   rodada: Round;
   league: { currency: string; prize: string; captain_mult: number };
 }
+/** Escudo que a pessoa desenhou para o time dela. */
+export interface MyCrest {
+  color: string;
+  alt_color: string;
+  abbr: string;
+}
+/** O escudo da pessoa no formato dos escudos dos clubes (para reaproveitar o desenho). */
+export function crestTeam(c: MyCrest | null | undefined, name: string): Team | null {
+  if (!c) return null;
+  return { id: -1, name, short: name, abbr: c.abbr, color: c.color, alt_color: c.alt_color };
+}
+export interface DuelSide {
+  id: string;
+  display_name: string;
+  avatar: Media | null;
+  team_name: string;
+  crest: MyCrest | null;
+  points?: number | null;
+}
+export interface Duels {
+  round: number | null;
+  live: boolean;
+  pairs: { a: DuelSide; b: DuelSide; result: 1 | 0 | -1 | null }[];
+  bye: DuelSide | null;
+  table: { user: DuelSide; v: number; e: number; d: number; pts: number; pro: number }[];
+}
+export interface Trophy {
+  key: string;
+  emoji: string;
+  name: string;
+  rule: string;
+  count: number;
+}
+
 export interface RankPerson {
   user: { id: string; display_name: string; avatar: Media | null };
   team_name: string;
+  crest?: MyCrest | null;
   total: number;
   rounds: number;
   round_points: number | null;

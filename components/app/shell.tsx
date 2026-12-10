@@ -26,6 +26,7 @@ import { UpdateBanner } from "./update-banner";
 import { GameInviteAlert, HypeAlert, StreamInviteAlert } from "./hype";
 import { ControleHost } from "./controle";
 import { NoiteAlert, NoitesView } from "./noites";
+import { FantasyAlerts } from "./fantasy/alertas";
 import { RetroView } from "./retro";
 import { FantasyView } from "./fantasy/view";
 import { GameReporter } from "./jogo-app";
@@ -200,6 +201,7 @@ export function Shell() {
         <StreamInviteAlert />
         <ControleHost />
         <NoiteAlert />
+        <FantasyAlerts />
       </ScreenGuard>
       <ScreenGuard compact>
         <PersistentPlayer />

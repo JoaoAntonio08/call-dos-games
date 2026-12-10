@@ -691,3 +691,21 @@ CREATE TABLE IF NOT EXISTS fantasy_lineups (
 CREATE INDEX IF NOT EXISTS fantasy_lineups_round ON fantasy_lineups (comp, season, round);
 -- a posição fica a da compra (o elenco da ESPN ou os jogos podem mudar a do jogador depois)
 ALTER TABLE fantasy_picks ADD COLUMN IF NOT EXISTS pos TEXT;
+
+-- Fantasy com a cara do Call dos Games (fases 8 a 10)
+-- canal onde sai o resumo da rodada (NULL = o primeiro canal de texto aberto do servidor)
+ALTER TABLE fantasy_leagues ADD COLUMN IF NOT EXISTS channel_id BIGINT;
+-- saldo que sobrou quando o mercado fechou (troféu "Mão de vaca")
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS cash REAL;
+-- escudo do time de cada um: {"color": "#hex", "alt_color": "#hex", "abbr": "ABC"}
+ALTER TABLE fantasy_squads ADD COLUMN IF NOT EXISTS crest JSONB NOT NULL DEFAULT '{}'::jsonb;
+-- campeões de cada temporada (vão para o Hall da Fama do servidor)
+CREATE TABLE IF NOT EXISTS fantasy_champions (
+    server_id   BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    comp        TEXT NOT NULL,
+    season      INT NOT NULL,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    points      REAL NOT NULL,
+    message_id  BIGINT,
+    PRIMARY KEY (server_id, comp, season)
+);
