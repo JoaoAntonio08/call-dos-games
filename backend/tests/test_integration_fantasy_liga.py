@@ -124,6 +124,27 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
             assert next(p for p in r.json()["picks"] if p["id"] == body["captain"])["points"] == 16
             parciais._cache.clear()
 
+            # chegou a súmula ao vivo: parcial completa (gol + finalização para fora + desarmes do setor)
+            cap_team = await db.fetchval("SELECT team_id FROM fantasy_players WHERE id = $1", body["captain"])
+            await db.execute(
+                "UPDATE fantasy_matches SET sheet_at = now(), tackles = $2::jsonb WHERE id = $1",
+                match32, __import__("json").dumps({str(cap_team): 10}),
+            )
+            await db.execute(
+                """
+                INSERT INTO fantasy_player_stats (match_id, player_id, team_id, started, played, minutes, pos, stats)
+                VALUES ($1, $2, $3, true, true, 90, NULL, '{"gols": 1, "no_gol": 1, "finalizacoes": 2}'::jsonb)
+                """,
+                match32, body["captain"], cap_team,
+            )
+            rk = (await client.get(f"/servers/{srv}/fantasy/BSA/ranking", headers=h_friend)).json()
+            owner_row = next(p for p in rk["people"] if p["user"]["id"] == str(owner))
+            # sozinho no time, o capitão leva os 10 desarmes; (8 + 0,8 + 10) × 2 + empate do técnico
+            assert owner_row["round_points"] == pytest.approx((8 + 0.8 + 10) * 2 + 1)
+            await db.execute("DELETE FROM fantasy_player_stats WHERE match_id = $1", match32)
+            await db.execute("UPDATE fantasy_matches SET sheet_at = NULL WHERE id = $1", match32)
+            parciais._cache.clear()
+
             # rodada acaba: o capitão do dono fez 10, o do amigo 1; capitão vale 2×
             await db.execute("UPDATE fantasy_matches SET stats_done = true, scored = true, live_state = 'post', home_goals = 0, away_goals = 0 WHERE id = $1", match32)
             for pid in body["starters"]:

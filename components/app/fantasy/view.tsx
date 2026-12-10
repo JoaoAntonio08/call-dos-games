@@ -6,6 +6,7 @@ import { ApiError, api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { toast, useUI } from "@/lib/ui";
 import {
+  BONUSES,
   FORMATIONS,
   POS_NAME,
   addToDraft,
@@ -34,7 +35,7 @@ import {
 import type { Server } from "@/lib/types";
 import { FormError, Popover } from "../bits";
 import { Pitch, type SlotData, type SlotWhere } from "./campo";
-import { ConfigPanel, RankingPanel, lineupSlots } from "./liga";
+import { BonusChips, ConfigPanel, RankingPanel, lineupSlots } from "./liga";
 import { MarketList } from "./mercado";
 
 /* ------------------------------------------------------------------ */
@@ -398,6 +399,9 @@ function TeamEditor({
       <div className="min-w-0">
         <Pitch formation={draft.formation} starters={starters} reserves={reserves} coach={coach} show="price" onSlot={onSlot} />
         <p className="mt-2 text-center text-[12.5px] text-oat/40">Toque numa vaga vazia para escolher no mercado. Toque num jogador para capitão, banco ou venda.</p>
+        <p className="mt-1 text-center text-[12.5px] text-oat/40">
+          ⚡ Bônus: {BONUSES.ataque.rule}; {BONUSES.garcom.rule}. O capitão não multiplica bônus.
+        </p>
       </div>
 
       <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
@@ -623,7 +627,12 @@ function FrozenTeam({ server, comp, meId, round, teams, squad }: { server: Serve
           {l.live && <span className="size-2 animate-pulse rounded-full bg-[#ff5b5b]" />}
           {l.live ? "parcial · ao vivo" : l.points === null ? "Os pontos aparecem quando os jogos começam." : "pontos na rodada"}
         </p>
-        {l.live && <p className="mt-2 text-[12.5px] text-oat/40">Ao vivo contam gols, cartões e gol contra. O resto (finalizações, defesas, sem sofrer gol…) entra quando cada jogo termina.</p>}
+        <BonusChips l={l} />
+        {l.live && (
+          <p className="mt-2 text-[12.5px] text-oat/40">
+            Atualiza com a súmula de cada jogo a cada 20 minutos, mais ou menos. Até a primeira chegar, contam só gols e cartões. &quot;Sem sofrer gol&quot; e bônus ainda podem mudar até o apito final.
+          </p>
+        )}
         <p className="mt-4 text-[12.5px] text-oat/40">A escalação congelou quando o primeiro jogo começou. O reserva entra sozinho se o titular da mesma posição não jogar.</p>
       </aside>
     </div>

@@ -598,6 +598,10 @@ CREATE TABLE IF NOT EXISTS fantasy_server_comps (
 
 -- pontos de cada jogador (e técnico, id negativo do time) em cada jogo
 ALTER TABLE fantasy_matches ADD COLUMN IF NOT EXISTS scored BOOLEAN NOT NULL DEFAULT false;
+-- desarmes certos de cada time ({"time da ESPN": n}); viram pontos divididos por setor
+ALTER TABLE fantasy_matches ADD COLUMN IF NOT EXISTS tackles JSONB NOT NULL DEFAULT '{}';
+-- última súmula lida (inclusive ao vivo, para a parcial completa)
+ALTER TABLE fantasy_matches ADD COLUMN IF NOT EXISTS sheet_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS fantasy_scores (
     match_id   BIGINT NOT NULL REFERENCES fantasy_matches(id) ON DELETE CASCADE,
     player_id  BIGINT NOT NULL REFERENCES fantasy_players(id) ON DELETE CASCADE,

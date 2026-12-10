@@ -16,8 +16,9 @@ DOWN_CAP = 0.25   # cai no máximo 25% do preço (ou 2, o que for maior)
 
 # preço de quem aparece sem histórico: o mínimo para valorizar fica perto da média da posição
 # (medido em 23 jogos do Brasileirão 2026: GOL 4,4  ZAG 1,8  LAT 2,8  MEI 2,3  ATA 5,3; técnico ~1,4)
-# com 100 de saldo sobra espaço para alguns caros
-DEFAULT_PRICE: dict[str, float] = {"GOL": 9.0, "ZAG": 4.0, "LAT": 6.0, "MEI": 5.0, "ATA": 11.0, "TEC": 4.0}
+# com 100 de saldo sobra espaço para alguns caros.
+# Os desarmes por setor somam em média ~1,1 (defesa), ~0,9 (meio) e ~0,3 (ataque) por jogo: entram no preço.
+DEFAULT_PRICE: dict[str, float] = {"GOL": 9.0, "ZAG": 5.5, "LAT": 7.5, "MEI": 6.0, "ATA": 11.5, "TEC": 4.0}
 MIN_GAMES_FOR_HISTORY = 5
 
 

@@ -28,6 +28,7 @@ TABELA: dict[str, float] = {
     "CA": -1.0,    # cartão amarelo
     "CV": -3.0,    # cartão vermelho
     "GC": -3.0,    # gol contra
+    "DS": 1.0,     # desarme (estimado: os desarmes certos do time divididos por setor)
     "V": 3.0,      # técnico: vitória
     "E": 1.0,      # técnico: empate
 }
@@ -36,8 +37,12 @@ NOMES: dict[str, str] = {
     "G": "Gol", "A": "Assistência", "FD": "Finalização no gol", "FF": "Finalização para fora", "FT": "Bola na trave",
     "PS": "Pênalti sofrido", "PC": "Pênalti cometido", "PP": "Pênalti perdido", "DP": "Defesa de pênalti",
     "FS": "Falta sofrida", "DE": "Defesa", "SG": "Sem sofrer gol", "GS": "Gol sofrido", "FC": "Falta cometida",
-    "I": "Impedimento", "CA": "Cartão amarelo", "CV": "Cartão vermelho", "GC": "Gol contra", "V": "Vitória", "E": "Empate",
+    "I": "Impedimento", "CA": "Cartão amarelo", "CV": "Cartão vermelho", "GC": "Gol contra", "DS": "Desarme (do setor)", "V": "Vitória", "E": "Empate",
 }
+
+# desarmes: a ESPN só dá o total do time; vai para cada setor nesta proporção e, dentro dele, pelos minutos
+SETOR_DESARME: dict[str, float] = {"DEF": 0.55, "MEI": 0.35, "ATA": 0.10}
+SETOR_DE: dict[str, str] = {"ZAG": "DEF", "LAT": "DEF", "MEI": "MEI", "ATA": "ATA"}
 
 SG_MINUTES = 60
 SG_POSITIONS = ("GOL", "ZAG", "LAT")
@@ -54,8 +59,33 @@ def _total(scouts: dict[str, int]) -> float:
     return round(sum(TABELA[k] * n for k, n in scouts.items()), 2)
 
 
-def score_player(stats: dict[str, int], pos: str | None, minutes: int, conceded: int | None) -> Score:
-    """Pontos de um jogador num jogo. `conceded` = gols que o time dele levou (None = placar desconhecido)."""
+def split_tackles(lines: list[tuple[int, int, str | None, int]], tackles: dict[int, int]) -> dict[int, float]:
+    """Desarmes estimados de cada jogador: (id, time, posição, minutos) + desarmes certos de cada time.
+
+    Cada setor (defesa, meio, ataque) leva sua fatia do total do time, e dentro do setor a divisão é pelos minutos.
+    Se um setor do time não tem ninguém em campo, a fatia dele vai para os outros. Goleiro e técnico ficam de fora.
+    """
+    out: dict[int, float] = {}
+    for team, total in tackles.items():
+        if not total:
+            continue
+        by_sector: dict[str, list[tuple[int, int]]] = {}
+        for pid, tid, pos, minutes in lines:
+            sector = SETOR_DE.get(pos or "")
+            if tid == team and sector and minutes > 0:
+                by_sector.setdefault(sector, []).append((pid, minutes))
+        weight = sum(SETOR_DESARME[s] for s in by_sector)
+        for sector, people in by_sector.items():
+            share = total * SETOR_DESARME[sector] / weight
+            mins = sum(m for _, m in people)
+            for pid, m in people:
+                out[pid] = round(share * m / mins, 1)
+    return out
+
+
+def score_player(stats: dict[str, int], pos: str | None, minutes: int, conceded: int | None, tackles: float = 0.0) -> Score:
+    """Pontos de um jogador num jogo. `conceded` = gols que o time dele levou (None = placar desconhecido).
+    `tackles` = desarmes estimados dele (ver split_tackles)."""
     s = lambda k: int(stats.get(k) or 0)  # noqa: E731
     gols, no_gol, trave = s("gols"), s("no_gol"), s("trave")
     scouts = {
@@ -76,6 +106,7 @@ def score_player(stats: dict[str, int], pos: str | None, minutes: int, conceded:
         "CA": s("amarelos") if not s("vermelhos") else 0,
         "CV": s("vermelhos"),
         "GC": s("gols_contra"),
+        "DS": round(tackles, 1),
     }
     if pos == "GOL":
         scouts["DE"] = s("defesas")

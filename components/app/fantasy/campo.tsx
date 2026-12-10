@@ -60,6 +60,8 @@ export interface SlotData {
   benched?: boolean;
   /** o time dele não joga nesta rodada (jogo adiado) */
   noGame?: boolean;
+  /** bônus de setor que ele ganhou (entra nos pontos mostrados) */
+  bonus?: number;
 }
 
 type Show = "price" | "points";
@@ -88,7 +90,7 @@ function Slot({ s, pos, show, onClick, dim }: { s?: SlotData; pos: Pos; show: Sh
       </button>
     );
   }
-  const value = show === "points" ? s.points : s.price;
+  const value = show === "points" ? (s.points === null || s.points === undefined ? s.points : s.points + (s.bonus ?? 0)) : s.price;
   const tone =
     show !== "points" || value === null || value === undefined
       ? "text-white/70"
@@ -113,6 +115,11 @@ function Slot({ s, pos, show, onClick, dim }: { s?: SlotData; pos: Pos; show: Sh
         {s.noGame && (
           <span className="absolute -bottom-1 -right-2 grid size-[18px] place-items-center rounded-full bg-[#ff6b6b] text-[11px] font-black text-white shadow ring-2 ring-black/30" title="Sem jogo nesta rodada">
             !
+          </span>
+        )}
+        {!!s.bonus && (
+          <span className="absolute -bottom-1 -left-2 grid size-[18px] place-items-center rounded-full bg-[#ffd24a] text-[10px] shadow ring-2 ring-black/30" title={`Bônus de setor +${s.bonus}`}>
+            ⚡
           </span>
         )}
         {s.fromBench && (

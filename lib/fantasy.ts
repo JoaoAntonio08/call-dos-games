@@ -28,6 +28,7 @@ export const SCOUTS: { key: string; name: string; good: boolean }[] = [
   { key: "FT", name: "Bolas na trave", good: true },
   { key: "PS", name: "Pênaltis sofridos", good: true },
   { key: "FS", name: "Faltas sofridas", good: true },
+  { key: "DS", name: "Desarmes (do setor)", good: true },
   { key: "DE", name: "Defesas", good: true },
   { key: "DP", name: "Pênaltis defendidos", good: true },
   { key: "SG", name: "Jogos sem sofrer gol", good: true },
@@ -154,13 +155,23 @@ export interface LineupPick {
   points: number | null;
   from_bench: boolean;
   benched: boolean;
+  /** bônus de setor (ataque, garçom), fora o capitão */
+  bonus?: number;
 }
+export type Bonus = "ataque" | "garcom";
+/** Bônus de setor: nome e regra, para a tela explicar. */
+export const BONUSES: Record<Bonus, { name: string; rule: string }> = {
+  ataque: { name: "Bônus de ataque", rule: "todos os atacantes escalados marcam (no mínimo 2): +3 para cada atacante" },
+  garcom: { name: "Bônus garçom", rule: "2 ou mais meias dão assistência: +1,5 para cada meia" },
+};
+
 export interface LineupView {
   round: number;
   formation: string;
   captain: number | null;
   points: number | null;
   live?: boolean;
+  bonuses?: Bonus[];
   picks: LineupPick[];
 }
 export interface PlayerHistory {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Gift, Lock } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { toast } from "@/lib/ui";
-import { FIELD_POS, money, pts, type FieldPos, type League, type LineupView, type Ranking, type Team } from "@/lib/fantasy";
+import { BONUSES, FIELD_POS, money, pts, type Bonus, type FieldPos, type League, type LineupView, type Ranking, type Team } from "@/lib/fantasy";
 import type { Server } from "@/lib/types";
 import { Avatar, CloseButton, FormError, Modal, Section, Tip } from "../bits";
 import { Pitch, type SlotData } from "./campo";
@@ -128,6 +128,24 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
   );
 }
 
+/** Bônus de setor que o time ganhou (com o quanto renderam). */
+export function BonusChips({ l }: { l: LineupView }) {
+  if (!l.bonuses?.length) return null;
+  const pos: Record<Bonus, string> = { ataque: "ATA", garcom: "MEI" };
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      {l.bonuses.map((b) => {
+        const sum = l.picks.filter((x) => x.pos === pos[b] && x.bonus).reduce((a, x) => a + (x.bonus ?? 0), 0);
+        return (
+          <span key={b} title={BONUSES[b].rule} className="flex items-center gap-1.5 rounded-full bg-[#ffd24a]/12 px-2.5 py-1 text-[12.5px] font-semibold text-[#ffd98a]">
+            ⚡ {BONUSES[b].name} <span className="tabular-nums">+{pts(sum)}</span>
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function lineupSlots(l: LineupView, teams: Map<number, Team>) {
   const slot = (x: LineupView["picks"][number]): SlotData => ({
     id: x.id,
@@ -138,6 +156,7 @@ export function lineupSlots(l: LineupView, teams: Map<number, Team>) {
     captain: x.id === l.captain,
     fromBench: x.from_bench,
     benched: x.benched,
+    bonus: x.bonus ?? 0,
   });
   const starters = l.picks.filter((x) => x.role === "titular").map(slot);
   const reserves: Partial<Record<FieldPos, SlotData>> = {};
@@ -167,7 +186,8 @@ function LineupModal({ server, comp, userId, title, round, teams, onClose }: { s
       </div>
       {error && <p className="text-[14px] text-ember-2">{error}</p>}
       {l && s && <Pitch formation={l.formation} starters={s.starters} reserves={s.reserves} coach={s.coach} show="points" />}
-      {l?.live && <Tip>Parcial ao vivo: gols, cartões e gol contra agora; o resto quando cada jogo termina.</Tip>}
+      {l && <BonusChips l={l} />}
+      {l?.live && <Tip>Parcial ao vivo: atualiza com a súmula de cada jogo a cada 20 minutos, mais ou menos (até a primeira chegar, contam só gols e cartões).</Tip>}
       {l && !l.live && l.points === null && <Tip>Os pontos aparecem quando os jogos começam.</Tip>}
     </Modal>
   );

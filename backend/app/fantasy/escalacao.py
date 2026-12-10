@@ -73,6 +73,13 @@ def cost(old: set[int], new: set[int], price: dict[int, float]) -> float:
     return round(sold - bought, 2)
 
 
+# bônus de setor (da escalação de cada um; não mexem no preço e o capitão não multiplica)
+BONUS_ATAQUE = 3.0   # para cada atacante, quando todos os atacantes escalados marcam (no mínimo 2)
+BONUS_GARCOM = 1.5   # para cada meia, quando 2 ou mais meias dão assistência
+MIN_ATACANTES = 2
+MIN_GARCONS = 2
+
+
 @dataclass
 class Linha:
     player_id: int
@@ -81,23 +88,52 @@ class Linha:
     captain: bool = False
     from_bench: bool = False  # reserva que entrou
     benched: bool = False  # titular que não jogou e foi substituído
+    bonus: float = 0.0  # bônus de setor (fora o capitão)
 
 
 @dataclass
 class Resultado:
     total: float
     lines: list[Linha] = field(default_factory=list)
+    bonuses: list[str] = field(default_factory=list)  # "ataque", "garcom"
+
+
+def apply_bonus(lines: list[Linha], slots: list[tuple[str, int | None]], goals: dict[int, int], assists: dict[int, int]) -> tuple[float, list[str]]:
+    """Bônus de setor. slots: cada vaga de titular e quem jogou nela (o titular ou o reserva que entrou; None = ninguém)."""
+    by_id = {ln.player_id: ln for ln in lines if not ln.benched and ln.points is not None}
+    out = 0.0
+    names: list[str] = []
+    ata = [pid for pos, pid in slots if pos == "ATA"]
+    if len(ata) >= MIN_ATACANTES and all(pid is not None and goals.get(pid, 0) > 0 for pid in ata):
+        for pid in ata:
+            by_id[pid].bonus += BONUS_ATAQUE
+            out += BONUS_ATAQUE
+        names.append("ataque")
+    meis = [pid for pos, pid in slots if pos == "MEI" and pid is not None and pid in by_id]
+    if sum(1 for pid in meis if assists.get(pid, 0) > 0) >= MIN_GARCONS:
+        for pid in meis:
+            by_id[pid].bonus += BONUS_GARCOM
+            out += BONUS_GARCOM
+        names.append("garcom")
+    return out, names
+
+
+def _finish(lines: list[Linha], slots, total: float, goals, assists) -> Resultado:
+    extra, names = apply_bonus(lines, slots, goals or {}, assists or {})
+    return Resultado(round(total + extra, 2), lines, names)
 
 
 def lineup_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str]], coach: int | None,
-                  captain: int | None, played: dict[int, float], mult: float) -> Resultado:
+                  captain: int | None, played: dict[int, float], mult: float,
+                  goals: dict[int, int] | None = None, assists: dict[int, int] | None = None) -> Resultado:
     """Pontos do time na rodada. played: pontos de quem jogou (quem não está aí não jogou).
 
     O reserva entra no lugar do titular da mesma posição que não jogou (se o reserva jogou).
-    O capitão multiplica; se ele não jogou, ninguém multiplica.
+    O capitão multiplica; se ele não jogou, ninguém multiplica. goals/assists: para os bônus de setor.
     """
     bench = {pos: pid for pid, pos in reserves}
     lines: list[Linha] = []
+    slots: list[tuple[str, int | None]] = []
     total = 0.0
     for pid, pos in starters:
         if pid in played:
@@ -106,36 +142,43 @@ def lineup_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str
             if is_cap:
                 pts *= mult
             lines.append(Linha(pid, pos, round(pts, 2), captain=is_cap))
+            slots.append((pos, pid))
             total += pts
             continue
         sub = bench.pop(pos, None)
         if sub is not None and sub in played:
             lines.append(Linha(pid, pos, None, captain=pid == captain, benched=True))
             lines.append(Linha(sub, pos, played[sub], from_bench=True))
+            slots.append((pos, sub))
             total += played[sub]
         else:
             if sub is not None:
                 bench[pos] = sub  # não jogou também: continua no banco
             lines.append(Linha(pid, pos, None, captain=pid == captain))
+            slots.append((pos, None))
     if coach is not None:
         pts = played.get(coach)
         lines.append(Linha(coach, TEC, pts))
         total += pts or 0.0
+    res = _finish(lines, slots, total, goals, assists)
     for pos, pid in bench.items():
-        lines.append(Linha(pid, pos, played.get(pid)))
-    return Resultado(round(total, 2), lines)
+        res.lines.append(Linha(pid, pos, played.get(pid)))
+    return res
 
 
 def partial_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str]], coach: int | None, captain: int | None,
-                   final: dict[int, float], done: set[int], live: dict[int, float], mult: float) -> Resultado:
+                   final: dict[int, float], done: set[int], live: dict[int, float], mult: float,
+                   goals: dict[int, int] | None = None, assists: dict[int, int] | None = None) -> Resultado:
     """Parcial da rodada em andamento.
 
-    done: jogadores cujo jogo já tem súmula (vale a regra de fim: pontos completos e reserva no lugar de quem não jogou).
-    live: pontos ao vivo de quem está em jogo rolando (só gols e cartões); quem ainda não pontuou fica com 0.
+    done: jogadores cujo jogo já tem súmula final (vale a regra de fim: pontos completos e reserva no lugar de quem não jogou).
+    live: pontos ao vivo de quem está em jogo rolando; quem ainda não pontuou fica com 0.
     Quem ainda não entrou em campo (jogo não começou) não aparece em nenhum dos dois.
+    Os bônus de setor também saem na parcial (provisórios).
     """
     bench = {pos: pid for pid, pos in reserves}
     lines: list[Linha] = []
+    slots: list[tuple[str, int | None]] = []
     total = 0.0
 
     def add(pid: int, pos: str, pts: float | None, **kw) -> None:
@@ -149,20 +192,26 @@ def partial_points(starters: list[tuple[int, str]], reserves: list[tuple[int, st
         if pid in done:
             if pid in final:
                 add(pid, pos, final[pid] * m, captain=cap)
+                slots.append((pos, pid))
                 continue
             sub = bench.get(pos)
             if sub is not None and sub in done and sub in final:
                 del bench[pos]
                 add(pid, pos, None, captain=cap, benched=True)
                 add(sub, pos, final[sub], from_bench=True)
+                slots.append((pos, sub))
             else:
                 add(pid, pos, None, captain=cap)
+                slots.append((pos, None))
         elif pid in live:
             add(pid, pos, live[pid] * m, captain=cap)
+            slots.append((pos, pid))
         else:
             add(pid, pos, None, captain=cap)
+            slots.append((pos, None))
     if coach is not None:
         add(coach, "TEC", final.get(coach) if coach in done else live.get(coach))
+    res = _finish(lines, slots, total, goals, assists)
     for pos, pid in bench.items():
-        lines.append(Linha(pid, pos, final.get(pid) if pid in done else live.get(pid)))
-    return Resultado(round(total, 2), lines)
+        res.lines.append(Linha(pid, pos, final.get(pid) if pid in done else live.get(pid)))
+    return res

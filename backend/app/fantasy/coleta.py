@@ -36,6 +36,8 @@ MATCH_LENGTH = timedelta(minutes=115)  # 90 + intervalo + acréscimos
 # jogo atrasado ou súmula que ficou para depois (teto do dia estourado, ESPN fora do ar): recupera em até 4 dias,
 # sempre do jogo mais antigo para o mais novo
 LOOK_BACK = timedelta(days=4)
+# súmula de jogo rolando (parcial completa): de quanto em quanto tempo, se o teto do dia deixar
+LIVE_SHEET_EVERY = timedelta(minutes=20)
 SKIP = ("POSTPONED", "CANCELLED", "SUSPENDED", "AWARDED")
 
 
@@ -317,6 +319,30 @@ class Coleta:
                 done += 1
         return done
 
+    async def fetch_live_sheets(self, reserve: int) -> int:
+        """Súmula dos jogos rolando, para a parcial completa. Só gasta o que sobra além da reserva das súmulas finais."""
+        rows = await self.db.fetch(
+            """
+            SELECT id, comp, espn_id FROM fantasy_matches
+            WHERE NOT stats_done AND live_state = 'in' AND espn_id IS NOT NULL
+              AND comp IN (SELECT DISTINCT comp FROM fantasy_server_comps)
+            ORDER BY kickoff
+            """
+        )
+        done = 0
+        for r in rows:
+            key = f"live:{r['id']}"
+            if not await self.due(key, LIVE_SHEET_EVERY):
+                continue
+            if not await self.budget.take(self.db, reserve):
+                break
+            sheet = await self.espn.summary(COMPS[r["comp"]].espn, r["espn_id"])
+            await self.mark(key)
+            if sheet:
+                await self.save_sheet(r["id"], sheet)
+                done += 1
+        return done
+
     async def save_sheet(self, match_id: int, sheet: MatchSheet) -> None:
         async with self.db.acquire() as con, con.transaction():
             for p in sheet.players.values():
@@ -327,7 +353,7 @@ class Coleta:
                     """,
                     p.id, p.name, p.pos or "MEI", p.team_id,
                 )
-                if p.played and p.pos:
+                if p.played and p.pos and sheet.state == "post":  # súmula ao vivo sai várias vezes: só a final ensina
                     # aprende a posição: a que ele mais jogou vira a dele no mercado
                     await con.execute(
                         """
@@ -358,15 +384,17 @@ class Coleta:
             await con.execute(
                 """
                 UPDATE fantasy_matches SET stats_done = $2, live_state = $3,
-                    home_goals = COALESCE($4, home_goals), away_goals = COALESCE($5, away_goals), updated_at = now()
+                    home_goals = COALESCE($4, home_goals), away_goals = COALESCE($5, away_goals),
+                    tackles = $6::jsonb, sheet_at = now(), updated_at = now()
                 WHERE id = $1
                 """,
                 match_id, sheet.state == "post", sheet.state, sheet.home_goals, sheet.away_goals,
+                json.dumps({str(k): v for k, v in sheet.tackles.items()}),
             )
 
     # ---------------------------------------------------------------- uma volta do laço
     async def tick(self) -> dict[str, int]:
-        out = {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0, "rounds": 0}
+        out = {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0, "live_sheets": 0, "rounds": 0}
         comps = await self.active_comps()
         if not comps:
             return out
@@ -387,6 +415,7 @@ class Coleta:
         pending = await self.pending()
         out["sheets"] += await self.fetch_sheets(self.reserve_for(pending))
         reserve = self.reserve_for(await self.pending())
+        out["live_sheets"] += await self.fetch_live_sheets(reserve)
         for code in comps:
             if await self.ensure_teams(code, reserve):
                 out["teams"] += 1
