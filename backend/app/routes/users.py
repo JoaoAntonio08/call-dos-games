@@ -203,6 +203,10 @@ async def get_user(user_id: str, me: Auth = CurrentUser) -> dict:
         me.id, uid,
     )
     out["mutual_servers"] = [{"id": sid(r["id"]), "name": r["name"]} for r in rows]
+    # troféus de zoeira do Fantasy, só dos servidores que vocês dividem
+    from ..fantasy.social import trophies  # noqa: PLC0415
+
+    out["fantasy_trophies"] = await trophies(pool(), uid, [r["id"] for r in rows])
     rel = await relation(me.id, uid)
     out["relation"] = rel
     return out

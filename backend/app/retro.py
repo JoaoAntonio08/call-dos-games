@@ -11,6 +11,7 @@ Privacidade: só membros do servidor veem. Mensagens e reações contam só nos 
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -102,6 +103,50 @@ async def seen_in_call(server_id: str, me: Auth = CurrentUser) -> list[dict]:
     ]
 
 
+async def _fantasy(srv: int, me: int, start: datetime, end: datetime) -> dict | None:
+    """Fantasy no mês: quem mais pontuou, a melhor rodada, o capitão mais certeiro e o jogador que mais te deu pontos.
+    Conta as rodadas que fecharam no mês."""
+    rows = await pool().fetch(
+        """
+        SELECT l.user_id, l.comp, l.round, l.points, l.detail FROM fantasy_lineups l
+        JOIN fantasy_rounds fr ON (fr.comp, fr.season, fr.round) = (l.comp, l.season, l.round)
+        WHERE l.server_id = $1 AND l.points IS NOT NULL AND fr.closed_at >= $2 AND fr.closed_at < $3
+        """,
+        srv, start, end,
+    )
+    if not rows:
+        return None
+    from .fantasy.competicoes import COMPS  # noqa: PLC0415
+
+    total: dict[int, float] = {}
+    caps: dict[int, list[float]] = {}
+    mine: dict[int, float] = {}
+    best = max(rows, key=lambda r: r["points"])
+    for r in rows:
+        total[r["user_id"]] = total.get(r["user_id"], 0.0) + float(r["points"])
+        detail = r["detail"] if isinstance(r["detail"], list) else json.loads(r["detail"] or "[]")
+        for ln in detail:
+            if ln.get("captain") and not ln.get("benched"):
+                caps.setdefault(r["user_id"], []).append(float(ln.get("points") or 0))
+            if r["user_id"] == me and ln.get("points") is not None and not ln.get("benched") and ln.get("pos") != "TEC":
+                mine[ln["player_id"]] = mine.get(ln["player_id"], 0.0) + float(ln["points"])
+    cap_avg = {u: sum(v) / len(v) for u, v in caps.items() if v}
+    cap_top = max(cap_avg, key=lambda u: cap_avg[u]) if cap_avg else None
+    people = await _people(list(total) + ([cap_top] if cap_top else []))
+    my_top = max(mine, key=lambda p: mine[p]) if mine else None
+    my_name = await pool().fetchval("SELECT name FROM fantasy_players WHERE id = $1", my_top) if my_top else None
+    r1 = lambda v: round(v, 1)  # noqa: E731
+    return {
+        "top": [{"user": people[u], "value": r1(v)} for u, v in sorted(total.items(), key=lambda x: -x[1])[:5] if u in people],
+        "best_round": {
+            "user": people.get(best["user_id"]), "value": r1(float(best["points"])), "round": best["round"],
+            "comp": COMPS[best["comp"]].name if best["comp"] in COMPS else best["comp"],
+        },
+        "captain": {"user": people[cap_top], "value": r1(cap_avg[cap_top])} if cap_top and cap_top in people else None,
+        "my_player": {"name": my_name, "value": r1(mine[my_top])} if my_top and my_name else None,
+    }
+
+
 @router.get("/servers/{server_id}/retrospectiva")
 async def retrospective(server_id: str, mes: str | None = None, me: Auth = CurrentUser) -> dict:
     srv = parse_id(server_id)
@@ -171,6 +216,8 @@ async def retrospective(server_id: str, mes: str | None = None, me: Auth = Curre
     def board(key: str) -> list[dict]:
         return [{"user": people[u], "value": v} for u, v in top(key) if u in people]
 
+    fantasy = await _fantasy(srv, me.id, start, end)
+
     return {
         "month": month,
         "messages": {"total": total_msgs, "top": [{"user": people[r["author_id"]], "value": r["n"]} for r in talkers if r["author_id"] in people]},
@@ -186,6 +233,7 @@ async def retrospective(server_id: str, mes: str | None = None, me: Auth = Curre
         "games": board("games_won"),
         "call_total": sum(r["call_seconds"] for r in stats),
         "songs": [{"video_id": r["video_id"], "title": r["title"], "author": r["author"], "value": r["n"]} for r in songs],
+        "fantasy": fantasy,
         "me": {
             "messages": my_msgs,
             "call_seconds": mine["call_seconds"] if mine else 0,

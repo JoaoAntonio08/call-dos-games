@@ -21,6 +21,7 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
     from app.fantasy.coleta import Coleta
     from app.fantasy.orcamento import Budget
     from app.fantasy.rodadas import advance
+    from app.fantasy.rodadas import current_round as rodadas_current
     from app.main import app
 
     async with app.router.lifespan_context(app):
@@ -165,6 +166,92 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
             r = await client.get(f"/servers/{srv}/fantasy/BSA/time/{owner}?rodada=32", headers=h_friend)
             cap_line = next(p for p in r.json()["picks"] if p["id"] == body["captain"])
             assert cap_line["points"] == 20
+
+            # ---- fases 8 a 10: resumo no chat, campeão no Hall, confrontos, escudo, troféus, lembrete e gol na call
+            from app.fantasy import social
+
+            text_ch, voice_ch = core.new_id(), core.new_id()
+            await db.execute(
+                "INSERT INTO channels (id, server_id, type, name, position) VALUES ($1, $3, 'text', 'geral', 0), ($2, $3, 'voice', 'Sala', 1)",
+                text_ch, voice_ch, srv,
+            )
+            assert await social.round_closed(db, "BSA", 2026, 32) == 1
+            assert await social.round_closed(db, "BSA", 2026, 32) == 0  # uma vez só
+            msg = await db.fetchrow("SELECT content, embeds, author_name FROM messages WHERE channel_id = $1 AND webhook_id = $2", text_ch, social.BOT_ID)
+            card = __import__("json").loads(msg["embeds"])[0] if isinstance(msg["embeds"], str) else msg["embeds"][0]
+            assert msg["author_name"] == "Fantasy" and card["title"].startswith("Rodada 32 fechada")
+            assert "Mito da rodada:** Técnico 1" in card["description"]
+
+            # o dono escolhe outro canal para o resumo; canal de voz não vale
+            assert (await client.patch(f"/servers/{srv}/fantasy", headers=h_owner, json={"channel_id": str(voice_ch)})).status_code == 400
+            r = await client.patch(f"/servers/{srv}/fantasy", headers=h_owner, json={"channel_id": str(text_ch)})
+            assert r.status_code == 200 and r.json()["channel_id"] == str(text_ch)
+
+            # fim de temporada: campeão no Hall da Fama
+            totals = await social.season_totals(db, srv, "BSA", 2026, 32)
+            await social.crown(db, srv, "BSA", 2026, totals, await social.names_of(db, srv, list(totals)))
+            champ = await db.fetchrow("SELECT user_id, message_id FROM fantasy_champions WHERE server_id = $1", srv)
+            assert champ["user_id"] == owner
+            assert await db.fetchval("SELECT count(*) FROM hall_entries WHERE message_id = $1", champ["message_id"]) == 1
+            hall = (await client.get(f"/servers/{srv}/hall", headers=h_friend)).json()
+            assert "campeão do Fantasy" in hall[0]["message"]["content"] and "Pizza" in hall[0]["message"]["content"]
+
+            # confronto direto: dono 30 x 21 amigo
+            r = await client.get(f"/servers/{srv}/fantasy/BSA/confrontos?rodada=32", headers=h_friend)
+            duel = r.json()
+            assert r.status_code == 200 and len(duel["pairs"]) == 1 and duel["bye"] is None
+            pair = duel["pairs"][0]
+            winner = pair["a"] if pair["result"] == 1 else pair["b"]
+            assert winner["id"] == str(owner)
+            assert duel["table"][0]["user"]["id"] == str(owner) and duel["table"][0]["pts"] == 3 and duel["table"][1]["d"] == 1
+
+            # escudo do time
+            r = await client.put(f"/servers/{srv}/fantasy/BSA/escudo", headers=h_owner, json={"color": "#112233", "alt_color": "#FFFFFF", "abbr": "b-r"})
+            assert r.status_code == 200 and r.json()["crest"] == {"color": "#112233", "alt_color": "#ffffff", "abbr": "BR"}
+            assert (await client.put(f"/servers/{srv}/fantasy/BSA/escudo", headers=h_owner, json={"color": "red", "alt_color": "#ffffff", "abbr": "X"})).status_code == 400
+            rk = (await client.get(f"/servers/{srv}/fantasy/BSA/ranking", headers=h_friend)).json()
+            assert next(p for p in rk["people"] if p["user"]["id"] == str(owner))["crest"]["abbr"] == "BR"
+
+            # troféus no perfil (o amigo vê os do dono) e o Fantasy na retrospectiva do mês
+            prof = (await client.get(f"/users/{owner}", headers=h_friend)).json()
+            keys = {t["key"] for t in prof["fantasy_trophies"]}
+            assert {"campeao", "mito"} <= keys
+            r = await client.get(f"/servers/{srv}/retrospectiva", headers=h_friend)
+            assert r.status_code == 200, r.text
+            retro = r.json()
+            assert retro["fantasy"]["top"][0]["user"]["id"] == str(owner)
+            assert retro["fantasy"]["best_round"]["value"] == pytest.approx(30)
+            assert retro["fantasy"]["captain"]["user"]["id"] == str(owner)
+
+            # gol ao vivo: só quem está na call do servidor recebe, com os pontos de cada dono
+            sent = []
+
+            async def fake_send(users, event, data):
+                sent.append((set(users), event, data))
+
+            monkeypatch.setattr(social.hub, "send", fake_send)
+            monkeypatch.setattr(social.hub, "voice", {voice_ch: {friend: {}}})
+            n = await social.goals_in_call(db, match32, [{"kind": "gol", "player": body["captain"], "minute": 10}])
+            assert n == 1 and sent[0][0] == {friend} and sent[0][1] == "fantasy_goal"
+            owners = {o["user_id"]: o["points"] for o in sent[0][2]["owners"]}
+            assert owners == {str(owner): 16.0, str(friend): 8.0}
+            monkeypatch.setattr(social.hub, "voice", {})
+            assert await social.goals_in_call(db, match32, [{"kind": "gol", "player": body["captain"], "minute": 11}]) == 0
+
+            # lembrete: 1 h antes do próximo mercado fechar, quem não mexeu no time desde a última rodada
+            sent.clear()
+            await db.execute("DELETE FROM fantasy_matches WHERE comp = 'BSA' AND season = 2026 AND round > 32")
+            k33 = end + timedelta(hours=5)
+            await db.execute(
+                "INSERT INTO fantasy_matches (id, comp, season, round, kickoff, status, home_fd, away_fd) VALUES ($1, 'BSA', 2026, 33, $2, 'TIMED', $3, $4)",
+                core.new_id(), k33, fd_a, fd_b,
+            )
+            nxt = await rodadas_current(db, "BSA", k33 - timedelta(hours=1))
+            assert nxt.round == 33 and nxt.status == "aberto"
+            assert await social.remind(db, "BSA", k33 - timedelta(hours=3)) == 0  # ainda cedo
+            assert await social.remind(db, "BSA", k33 - timedelta(hours=1)) == 2
+            assert {e for _, e, _ in sent} == {"fantasy_reminder"} and sent[0][2]["round"] == 33
+            assert await social.remind(db, "BSA", k33 - timedelta(minutes=30)) == 0  # uma vez só
 
             # desligar o campeonato tira o acesso
             r = await client.patch(f"/servers/{srv}/fantasy", headers=h_owner, json={"comps": []})

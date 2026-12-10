@@ -606,6 +606,8 @@ function handleEvent(t: string, d: any) {
     case "jogo_resposta":
     case "tela_convite":
     case "tela_resposta":
+    case "fantasy_reminder":
+    case "fantasy_goal":
       window.dispatchEvent(new CustomEvent(`cdg:${t.replace("_", "-")}`, { detail: d }));
       break;
   }

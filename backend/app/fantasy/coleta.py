@@ -284,9 +284,12 @@ class Coleta:
         await self.save_teams(code, season, [t for e in events for t in (e.home.team, e.away.team)])
         for fd_id, team_id in learned.items():
             await self.db.execute("INSERT INTO fantasy_team_map (fd_id, team_id) VALUES ($1, $2) ON CONFLICT (fd_id) DO NOTHING", fd_id, team_id)
+        old_live = {r["id"]: (r["live"] if isinstance(r["live"], list) else json.loads(r["live"] or "[]")) for r in rows}
         for match_id, event_id in pairs.items():
             e = by_id[event_id]
             live = [{"kind": x.kind, "player": x.player_id, "team": x.team_id, "minute": x.minute, "penalty": x.penalty} for x in e.events]
+            if e.state == "in":
+                await self.goal_alerts(match_id, old_live.get(match_id, []), live)
             await self.db.execute(
                 """
                 UPDATE fantasy_matches SET espn_id = $2, live_state = $3, live = $4::jsonb,
@@ -297,6 +300,14 @@ class Coleta:
                 """,
                 match_id, event_id, e.state, json.dumps(live), e.home.score, e.away.score,
             )
+
+    async def goal_alerts(self, match_id: int, old: list[dict], new: list[dict]) -> None:
+        from .social import goals_in_call, new_goals  # noqa: PLC0415
+
+        try:
+            await goals_in_call(self.db, match_id, new_goals(old, new))
+        except Exception:  # noqa: BLE001
+            log.exception("fantasy: aviso de gol falhou")
 
     async def fetch_sheets(self, reserve: int) -> int:
         rows = await self.db.fetch(
@@ -423,8 +434,23 @@ class Coleta:
             await self.map_by_name(code)
         # pontos, preços e rodadas: só banco, nenhuma chamada
         for code in comps:
-            out["rounds"] += len(await advance(self.db, code, self.now()))
+            closed = await advance(self.db, code, self.now())
+            out["rounds"] += len(closed)
+            await self.social(code, closed)
         return out
+
+    async def social(self, code: str, closed: list[int]) -> None:
+        """Resumo no chat das rodadas que fecharam e lembrete do mercado (nunca derruba o laço)."""
+        from .social import remind, round_closed  # noqa: PLC0415
+
+        try:
+            if closed:
+                season = await self.season_of(code)
+                for rnd in closed:
+                    await round_closed(self.db, code, season, rnd)
+            await remind(self.db, code, self.now())
+        except Exception:  # noqa: BLE001
+            log.exception("fantasy: resumo/lembrete de %s falhou", code)
 
 
 async def fantasy_loop() -> None:

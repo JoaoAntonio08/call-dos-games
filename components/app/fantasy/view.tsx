@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { toast, useUI } from "@/lib/ui";
 import {
   BONUSES,
+  crestTeam,
   FORMATIONS,
   POS_NAME,
   addToDraft,
@@ -26,6 +27,7 @@ import {
   type League,
   type LineupView,
   type Market,
+  type MyCrest,
   type Player,
   type Pos,
   type Round,
@@ -34,7 +36,7 @@ import {
 } from "@/lib/fantasy";
 import type { Server } from "@/lib/types";
 import { FormError, Popover } from "../bits";
-import { Pitch, type SlotData, type SlotWhere } from "./campo";
+import { Crest, Pitch, type SlotData, type SlotWhere } from "./campo";
 import { BonusChips, ConfigPanel, RankingPanel, lineupSlots } from "./liga";
 import { MarketList } from "./mercado";
 
@@ -245,6 +247,7 @@ function Game({ server, comp, tab, setTab }: { server: Server; comp: string; tab
             }}
             remove={remove}
             playing={market.playing}
+            onCrest={(c) => setSquad({ ...squad, crest: c })}
           />
         ) : (
           <FrozenTeam server={server} comp={comp} meId={me?.id ?? ""} round={market.rodada} teams={teams} squad={squad} />
@@ -328,6 +331,7 @@ function TeamEditor({
   goMarket,
   remove,
   playing,
+  onCrest,
 }: {
   server: Server;
   comp: string;
@@ -344,6 +348,7 @@ function TeamEditor({
   goMarket: (p: Pos | "") => void;
   remove: (id: number) => void;
   playing: number[] | null;
+  onCrest: (c: MyCrest) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -409,14 +414,17 @@ function TeamEditor({
           <label className="label text-oat/45" htmlFor="ft-name">
             Nome do time
           </label>
-          <input
-            id="ft-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={40}
-            placeholder="Ex.: Os Brabos FC"
-            className="mt-2 w-full rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] outline-none ring-1 ring-white/[0.06] focus:ring-ember/60"
-          />
+          <div className="mt-2 flex items-center gap-2">
+            <CrestEditor server={server} comp={comp} crest={squad.crest} name={name} onSaved={onCrest} />
+            <input
+              id="ft-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={40}
+              placeholder="Ex.: Os Brabos FC"
+              className="min-w-0 flex-1 rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] outline-none ring-1 ring-white/[0.06] focus:ring-ember/60"
+            />
+          </div>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <Money label="Saldo" value={cash} currency={currency} bad={cash < 0} />
             <Money label="Valor do time" value={value} currency={currency} />
@@ -636,5 +644,84 @@ function FrozenTeam({ server, comp, meId, round, teams, squad }: { server: Serve
         <p className="mt-4 text-[12.5px] text-oat/40">A escalação congelou quando o primeiro jogo começou. O reserva entra sozinho se o titular da mesma posição não jogar.</p>
       </aside>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Escudo do seu time                                                   */
+/* ------------------------------------------------------------------ */
+
+function initials(name: string): string {
+  const words = name.replace(/[^\p{L}\p{N} ]/gu, "").split(/\s+/).filter((w) => w.length > 2 || /\d/.test(w));
+  const out = (words.length >= 2 ? words.map((w) => w[0]).join("") : (words[0] ?? name)).slice(0, 3).toUpperCase();
+  return out || "FC";
+}
+
+function CrestEditor({ server, comp, crest, name, onSaved }: { server: Server; comp: string; crest: MyCrest | null; name: string; onSaved: (c: MyCrest) => void }) {
+  const [open, setOpen] = useState(false);
+  const [c, setC] = useState<MyCrest>(crest ?? { color: "#5865f2", alt_color: "#ffd24a", abbr: initials(name) });
+  const [busy, setBusy] = useState(false);
+  const [anchor, setAnchor] = useState<DOMRect | null>(null);
+  const shown = crest ?? c;
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ crest: MyCrest }>(`/servers/${server.id}/fantasy/${comp}/escudo`, { method: "PUT", json: c });
+      onSaved(r.crest);
+      setC(r.crest);
+      setOpen(false);
+      toast("Escudo salvo.");
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        onClick={(e) => {
+          setAnchor(e.currentTarget.getBoundingClientRect());
+          setOpen(true);
+        }}
+        className="press shrink-0 rounded-[10px] p-1 hover:bg-cocoa-3"
+        title={crest ? "Mudar o escudo" : "Criar o escudo do seu time"}
+        aria-label="Escudo do time"
+      >
+        <Crest team={crestTeam(shown, name)} size={30} className={crest ? "" : "opacity-60"} />
+      </button>
+      {open && anchor && (
+        <Popover anchor={anchor} onClose={() => setOpen(false)} side="bottom" className="w-[260px]">
+          <div className="rounded-[14px] bg-cocoa-0 p-3.5 ring-1 ring-white/[0.06]">
+            <p className="label text-oat/45">Escudo do seu time</p>
+            <div className="mt-3 flex items-center gap-3">
+              <Crest team={crestTeam(c, name)} size={56} />
+              <div className="grid flex-1 gap-2 text-[13px]">
+                <label className="flex items-center justify-between gap-2">
+                  Cor principal
+                  <input type="color" value={c.color} onChange={(e) => setC({ ...c, color: e.target.value })} className="h-7 w-10 cursor-pointer rounded bg-transparent" />
+                </label>
+                <label className="flex items-center justify-between gap-2">
+                  Faixa
+                  <input type="color" value={c.alt_color} onChange={(e) => setC({ ...c, alt_color: e.target.value })} className="h-7 w-10 cursor-pointer rounded bg-transparent" />
+                </label>
+              </div>
+            </div>
+            <label className="mt-3 block text-[13px]">
+              Sigla (até 3 letras)
+              <input
+                value={c.abbr}
+                onChange={(e) => setC({ ...c, abbr: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) })}
+                className="mt-1 w-full rounded-[10px] bg-cocoa-2 px-3 py-1.5 text-[14px] font-bold tracking-wider outline-none ring-1 ring-white/[0.06] focus:ring-ember/60"
+              />
+            </label>
+            <button type="button" disabled={busy || !c.abbr} onClick={save} className="press mt-3 w-full rounded-[10px] bg-ember py-2 text-[14px] font-semibold text-white disabled:opacity-50">
+              {busy ? "Salvando…" : "Salvar escudo"}
+            </button>
+          </div>
+        </Popover>
+      )}
+    </>
   );
 }

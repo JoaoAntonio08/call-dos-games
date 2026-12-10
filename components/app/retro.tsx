@@ -29,7 +29,15 @@ interface Retro {
   call_total: number;
   songs: { video_id: string; title: string; author: string; value: number }[];
   me: { messages: number; call_seconds: number; share_seconds: number; watch_seconds: number; games_won: number };
+  fantasy?: {
+    top: Row[];
+    best_round: { user: User | null; value: number; round: number; comp: string };
+    captain: Row | null;
+    my_player: { name: string; value: number } | null;
+  } | null;
 }
+
+const pts1 = (n: number) => n.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 
@@ -102,7 +110,7 @@ export function RetroView({ server }: { server: Server }) {
 }
 
 function RetroBody({ data }: { data: Retro }) {
-  const empty = !data.call_total && !data.messages.total && !data.songs.length;
+  const empty = !data.call_total && !data.messages.total && !data.songs.length && !data.fantasy;
   if (empty) return <p className="mt-10 text-[15px] text-oat/50">Esse mês ficou em silêncio. Bora marcar uma call?</p>;
   return (
     <>
@@ -150,6 +158,22 @@ function RetroBody({ data }: { data: Retro }) {
           </section>
         )}
       </div>
+
+      {data.fantasy && (
+        <section className="mt-8 rounded-[14px] bg-gradient-to-br from-[#ffd24a]/10 to-transparent p-4 ring-1 ring-[#ffd24a]/15">
+          <h3 className="label text-[#ffd24a]">Fantasy no mês</h3>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {data.fantasy.best_round.user && (
+              <Small label={`melhor rodada: ${data.fantasy.best_round.user.display_name} (rodada ${data.fantasy.best_round.round})`} value={`${pts1(data.fantasy.best_round.value)} pts`} />
+            )}
+            {data.fantasy.captain && <Small label={`capitão mais certeiro: ${data.fantasy.captain.user.display_name} (média)`} value={`${pts1(data.fantasy.captain.value)} pts`} />}
+            {data.fantasy.my_player && <Small label={`quem mais te deu pontos: ${data.fantasy.my_player.name}`} value={`${pts1(data.fantasy.my_player.value)} pts`} />}
+          </div>
+          <div className="mt-5">
+            <Board title="Mais pontos no Fantasy" rows={data.fantasy.top} fmt={(n) => `${pts1(n)} pts`} />
+          </div>
+        </section>
+      )}
 
       {data.star && data.star.user && (
         <section className="mt-8 rounded-[14px] bg-cocoa-3 p-4">

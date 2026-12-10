@@ -15,7 +15,12 @@ import { AnimImg, Avatar, Popover, statusLabel } from "./bits";
 import { useOpenDm } from "./friends";
 import { InviteToPlay, InviteToStream } from "./hype";
 
-type Full = User & { relation: Relation; mutual_servers: { id: string; name: string }[] };
+type Full = User & {
+  relation: Relation;
+  mutual_servers: { id: string; name: string }[];
+  /** troféus de zoeira do Fantasy, nos servidores em comum */
+  fantasy_trophies?: { key: string; emoji: string; name: string; rule: string; count: number }[];
+};
 
 /** Cartão de perfil: banner, foto (animada aqui sempre), frase, bio e ações. */
 export function ProfilePopover() {
@@ -77,6 +82,16 @@ export function ProfilePopover() {
             )}
           </div>
           <BadgeRow user={u} className="mt-2" />
+          {!!full?.fantasy_trophies?.length && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {full.fantasy_trophies.map((t) => (
+                <span key={t.key} title={`Fantasy · ${t.rule}`} className="flex items-center gap-1 rounded-full bg-[#ffd24a]/10 px-2 py-0.5 text-[12px] font-semibold text-[#ffd98a] ring-1 ring-[#ffd24a]/15">
+                  <span aria-hidden>{t.emoji}</span> {t.name}
+                  {t.count > 1 && <span className="text-[#ffd98a]/60">×{t.count}</span>}
+                </span>
+              ))}
+            </div>
+          )}
           <Plate id={u.flair?.plate} className="mt-2" />
           <div className={`mt-2 rounded-[14px] p-3.5 ${themeBg ? "bg-black/40 backdrop-blur-sm" : "bg-cocoa-2"}`}>
             <p className={`font-display text-[24px] font-semibold leading-tight ${nameStyle(u).className}`} style={{ ...nameStyle(u).style, color: u.name_color || undefined }}>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -16,6 +17,7 @@ from .competicoes import COMPS
 from .escalacao import CAPITAO, FORMACOES, SALDO_INICIAL, Invalid, Pedido, cost, validate
 from .liga import DEFAULT_MULT
 from .parciais import partials
+from .social import duel_result, duel_table, pairs_for, seed_of
 from .preco import minimum_to_rise
 from .rodadas import current_round, round_matches
 
@@ -226,10 +228,14 @@ async def jogador(comp: str, player_id: int, me: Auth = CurrentUser) -> dict:
 
 # ---------------------------------------------------------------- meu time
 async def league_cfg(server_id: int) -> dict:
-    r = await pool().fetchrow("SELECT currency, prize, captain_mult FROM fantasy_leagues WHERE server_id = $1", server_id)
+    r = await pool().fetchrow("SELECT currency, prize, captain_mult, channel_id FROM fantasy_leagues WHERE server_id = $1", server_id)
     if not r:
-        return {"currency": "moedas", "prize": "", "captain_mult": DEFAULT_MULT}
-    return {"currency": r["currency"], "prize": r["prize"], "captain_mult": float(r["captain_mult"])}
+        return {"currency": "moedas", "prize": "", "captain_mult": DEFAULT_MULT, "channel_id": None}
+    return {
+        "currency": r["currency"], "prize": r["prize"], "captain_mult": float(r["captain_mult"]),
+        # canal do resumo da rodada (None = o primeiro canal de texto aberto)
+        "channel_id": sid(r["channel_id"]) if r["channel_id"] else None,
+    }
 
 
 async def ensure_squad(server_id: int, user_id: int, comp: str, season: int) -> None:
@@ -242,7 +248,7 @@ async def ensure_squad(server_id: int, user_id: int, comp: str, season: int) -> 
 async def squad_out(server_id: int, user_id: int, comp: str, season: int) -> dict:
     db = pool()
     q = await db.fetchrow(
-        "SELECT name, cash, formation, captain FROM fantasy_squads WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
+        "SELECT name, cash, formation, captain, crest FROM fantasy_squads WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
         server_id, user_id, comp, season,
     )
     picks = await db.fetch(
@@ -265,6 +271,7 @@ async def squad_out(server_id: int, user_id: int, comp: str, season: int) -> dic
         "value": value,
         "formation": q["formation"] if q else "4-3-3",
         "captain": q["captain"] if q else None,
+        "crest": crest_of(q["crest"]) if q else None,
         "picks": [
             {"id": p["player_id"], "role": p["role"], "name": p["name"], "pos": p["pos"], "team": p["team_id"],
              "price": round(float(p["price"] or 0), 2)}
@@ -393,6 +400,7 @@ class LigaIn(BaseModel):
     currency: str | None = Field(default=None, max_length=20)
     prize: str | None = Field(default=None, max_length=500)
     captain_mult: float | None = None
+    channel_id: str | None = Field(default=None, max_length=24)  # "" = volta para o padrão
 
 
 @router.patch("/servers/{server_id}/fantasy")
@@ -408,6 +416,13 @@ async def editar_liga(server_id: str, body: LigaIn, me: Auth = CurrentUser) -> d
     currency = None if body.currency is None else (" ".join(body.currency.split()) or "moedas")
     prize = None if body.prize is None else body.prize.strip()
     db = pool()
+    channel: int | None = None
+    if body.channel_id:
+        channel = await db.fetchval(
+            "SELECT id FROM channels WHERE id = $1 AND server_id = $2 AND type = 'text'", parse_id(body.channel_id), srv
+        )
+        if channel is None:
+            raise err(400, "Escolha um canal de texto deste servidor.")
     async with db.acquire() as con, con.transaction():
         await con.execute("INSERT INTO fantasy_leagues (server_id) VALUES ($1) ON CONFLICT DO NOTHING", srv)
         await con.execute(
@@ -417,6 +432,8 @@ async def editar_liga(server_id: str, body: LigaIn, me: Auth = CurrentUser) -> d
             """,
             srv, currency, prize, body.captain_mult,
         )
+        if body.channel_id is not None:
+            await con.execute("UPDATE fantasy_leagues SET channel_id = $2 WHERE server_id = $1", srv, channel)
         if body.comps is not None:
             want = sorted({c.upper() for c in body.comps})
             await con.execute("DELETE FROM fantasy_server_comps WHERE server_id = $1 AND comp <> ALL($2::text[])", srv, want)
@@ -447,7 +464,7 @@ async def ranking(server_id: str, comp: str, rodada: int | None = None, me: Auth
     rows = await pool().fetch(
         """
         SELECT u.id, COALESCE(NULLIF(mb.nickname, ''), u.display_name) AS display_name, u.avatar_id, av.animated AS avatar_animated,
-               q.name AS team_name, q.cash,
+               q.name AS team_name, q.cash, q.crest,
                (SELECT COALESCE(sum(fp.price), 0) FROM fantasy_picks k
                   JOIN fantasy_prices fp ON fp.comp = k.comp AND fp.season = k.season AND fp.player_id = k.player_id
                  WHERE (k.server_id, k.user_id, k.comp, k.season) = (q.server_id, q.user_id, q.comp, q.season)) AS value,
@@ -472,6 +489,7 @@ async def ranking(server_id: str, comp: str, rodada: int | None = None, me: Auth
         {
             "user": {"id": sid(r["id"]), "display_name": r["display_name"], "avatar": media(r["avatar_id"], r["avatar_animated"])},
             "team_name": r["team_name"],
+            "crest": crest_of(r["crest"]),
             "total": f(r["total"]),
             "rounds": r["rounds"],
             "round_points": f(r["round_points"]),
@@ -544,5 +562,107 @@ async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = 
                 "bonus": by_id.get(x["id"], {}).get("bonus", 0.0),
             }
             for x in picks
+        ],
+    }
+
+
+# ---------------------------------------------------------------- escudo do seu time
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def crest_of(raw) -> dict | None:
+    d = raw if isinstance(raw, dict) else json.loads(raw or "{}")
+    return d or None
+
+
+class EscudoIn(BaseModel):
+    color: str = Field(max_length=7)
+    alt_color: str = Field(max_length=7)
+    abbr: str = Field(max_length=3)
+
+
+@router.put("/servers/{server_id}/fantasy/{comp}/escudo")
+async def salvar_escudo(server_id: str, comp: str, body: EscudoIn, me: Auth = CurrentUser) -> dict:
+    srv, comp = parse_id(server_id), _comp(comp)
+    await _league_member(srv, me.id, comp)
+    season = await _season(comp)
+    abbr = "".join(ch for ch in body.abbr.upper() if ch.isalnum())[:3]
+    if not HEX.match(body.color) or not HEX.match(body.alt_color):
+        raise err(400, "Cor inválida.")
+    if not abbr:
+        raise err(400, "Escreva a sigla do time (até 3 letras).")
+    await ensure_squad(srv, me.id, comp, season)
+    crest = {"color": body.color.lower(), "alt_color": body.alt_color.lower(), "abbr": abbr}
+    await pool().execute(
+        "UPDATE fantasy_squads SET crest = $5::jsonb WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
+        srv, me.id, comp, season, json.dumps(crest),
+    )
+    return {"crest": crest}
+
+
+# ---------------------------------------------------------------- confronto direto
+@router.get("/servers/{server_id}/fantasy/{comp}/confrontos")
+async def confrontos(server_id: str, comp: str, rodada: int | None = None, me: Auth = CurrentUser) -> dict:
+    """Duelos sorteados da rodada (aparecem quando o mercado fecha) e a tabela dos confrontos da temporada."""
+    srv, comp = parse_id(server_id), _comp(comp)
+    await _league_member(srv, me.id, comp)
+    season = await _season(comp)
+    rnd = await round_out(comp)
+    shown = _visible_round(rnd, rodada)
+    db = pool()
+    rows = await db.fetch(
+        "SELECT user_id, round, points FROM fantasy_lineups WHERE server_id = $1 AND comp = $2 AND season = $3 ORDER BY round",
+        srv, comp, season,
+    )
+    by_round: dict[int, dict[int, float | None]] = {}
+    for r in rows:
+        by_round.setdefault(r["round"], {})[r["user_id"]] = None if r["points"] is None else float(r["points"])
+    done = [
+        (pairs_for(list(pts), seed_of(srv, comp, season, n))[0], {u: p or 0.0 for u, p in pts.items()})
+        for n, pts in sorted(by_round.items()) if all(p is not None for p in pts.values())
+    ]
+    table = duel_table(done)
+    live = shown is not None and shown == rnd["numero"] and rnd["status"] == "fechado"
+    now_pts = dict(by_round.get(shown, {})) if shown is not None else {}
+    if live and now_pts:
+        for u, res in (await partials(db, srv, comp, season, shown)).items():
+            now_pts[u] = res.total
+    pairs, bye = pairs_for(list(now_pts), seed_of(srv, comp, season, shown)) if now_pts else ([], None)
+    ids = list(set(table) | set(now_pts))
+    people = {
+        r["id"]: {
+            "id": sid(r["id"]), "display_name": r["display_name"], "avatar": media(r["avatar_id"], r["avatar_animated"]),
+            "team_name": r["team_name"] or "", "crest": crest_of(r["crest"]),
+        }
+        for r in await db.fetch(
+            """
+            SELECT u.id, COALESCE(NULLIF(mb.nickname, ''), u.display_name) AS display_name, u.avatar_id, av.animated AS avatar_animated,
+                   q.name AS team_name, q.crest
+            FROM users u LEFT JOIN files av ON av.id = u.avatar_id
+            LEFT JOIN members mb ON mb.server_id = $1 AND mb.user_id = u.id
+            LEFT JOIN fantasy_squads q ON q.server_id = $1 AND q.user_id = u.id AND q.comp = $2 AND q.season = $3
+            WHERE u.id = ANY($4::bigint[])
+            """,
+            srv, comp, season, ids,
+        )
+    }
+    f = lambda v: None if v is None else round(float(v), 2)  # noqa: E731
+    order = sorted(table, key=lambda u: (-table[u]["pts"], -table[u]["v"], -table[u]["pro"], u))
+    return {
+        "round": shown,
+        "live": live,
+        "pairs": [
+            {
+                "a": {**people[a], "points": f(now_pts.get(a))},
+                "b": {**people[b], "points": f(now_pts.get(b))},
+                "result": duel_result(now_pts.get(a), now_pts.get(b)) if (live or all(now_pts.get(x) is not None for x in (a, b))) else None,
+            }
+            for a, b in pairs if a in people and b in people
+        ],
+        "bye": people.get(bye) if bye is not None else None,
+        "table": [
+            {"user": people[u], "v": int(table[u]["v"]), "e": int(table[u]["e"]), "d": int(table[u]["d"]),
+             "pts": int(table[u]["pts"]), "pro": f(table[u]["pro"])}
+            for u in order if u in people
         ],
     }

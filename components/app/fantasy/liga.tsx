@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Gift, Lock } from "lucide-react";
+import { Gift, Lock, Swords } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { toast } from "@/lib/ui";
-import { BONUSES, FIELD_POS, money, pts, type Bonus, type FieldPos, type League, type LineupView, type Ranking, type Team } from "@/lib/fantasy";
+import { BONUSES, FIELD_POS, crestTeam, money, pts, type Bonus, type DuelSide, type Duels, type FieldPos, type League, type LineupView, type Ranking, type Team } from "@/lib/fantasy";
 import type { Server } from "@/lib/types";
 import { Avatar, CloseButton, FormError, Modal, Section, Tip } from "../bits";
-import { Pitch, type SlotData } from "./campo";
+import { Crest, Pitch, type SlotData } from "./campo";
 
 /* ------------------------------------------------------------------ */
 /* Ranking da liga                                                      */
@@ -96,7 +96,10 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
                   <span className="w-6 shrink-0 text-center font-display text-[18px] text-oat/45">{i === 0 && p.total > 0 ? "👑" : i + 1}</span>
                   <Avatar name={p.user.display_name} avatar={p.user.avatar} size={34} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-semibold">{p.team_name || p.user.display_name}</span>
+                    <span className="flex items-center gap-1.5 truncate text-[14px] font-semibold">
+                      {p.crest && <Crest team={crestTeam(p.crest, p.team_name)} size={16} />}
+                      <span className="truncate">{p.team_name || p.user.display_name}</span>
+                    </span>
                     <span className="block truncate text-[12px] text-oat/45">
                       {p.team_name ? `${p.user.display_name} · ` : ""}
                       {money(p.patrimonio)} {currency}
@@ -121,6 +124,7 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
           <Lock className="size-3.5" /> Os times da rodada {data.rodada.numero} aparecem quando o mercado fechar.
         </p>
       )}
+      {data.shown_round !== null && <DuelsPanel server={server} comp={comp} round={data.shown_round} meId={meId} tick={tick} />}
       {viewing && data.shown_round !== null && (
         <LineupModal server={server} comp={comp} userId={viewing.id} title={viewing.name} round={data.shown_round} teams={teams} onClose={() => setViewing(null)} />
       )}
@@ -194,6 +198,78 @@ function LineupModal({ server, comp, userId, title, round, teams, onClose }: { s
 }
 
 /* ------------------------------------------------------------------ */
+/* Confronto direto: duelos sorteados a cada rodada                     */
+/* ------------------------------------------------------------------ */
+
+function DuelsPanel({ server, comp, round, meId, tick }: { server: Server; comp: string; round: number; meId: string; tick: number }) {
+  const [d, setD] = useState<Duels | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api<Duels>(`/servers/${server.id}/fantasy/${comp}/confrontos?rodada=${round}`)
+      .then((x) => alive && setD(x))
+      .catch(() => alive && setD(null));
+    return () => {
+      alive = false;
+    };
+  }, [server.id, comp, round, tick]);
+  if (!d || (!d.pairs.length && !d.table.length)) return null;
+  const side = (x: DuelSide, win: boolean | null, right = false) => (
+    <span className={`flex min-w-0 flex-1 items-center gap-2 ${right ? "flex-row-reverse text-right" : ""}`}>
+      {x.crest ? <Crest team={crestTeam(x.crest, x.team_name)} size={22} /> : <Avatar name={x.display_name} avatar={x.avatar} size={24} />}
+      <span className="min-w-0">
+        <span className={`block truncate text-[13.5px] font-semibold ${x.id === meId ? "text-ember-2" : ""}`}>{x.team_name || x.display_name}</span>
+        <span className={`block text-[12px] tabular-nums ${win === true ? "text-[#7ef0b4]" : win === false ? "text-oat/35" : "text-oat/55"}`}>{pts(x.points ?? null)}</span>
+      </span>
+    </span>
+  );
+  return (
+    <div className="mt-7">
+      <p className="flex items-center gap-2 font-display text-[18px] font-bold">
+        <Swords className="size-5 text-ember-2" /> Confrontos da rodada {d.round}
+        {d.live && <span className="rounded-full bg-[#ff5b5b]/12 px-2 py-0.5 text-[11.5px] font-semibold text-[#ff9b9b]">ao vivo</span>}
+      </p>
+      <p className="mt-1 text-[12.5px] text-oat/45">Toda rodada a turma é sorteada em duelos: quem fizer mais pontos ganha (vitória vale 3, empate 1).</p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        {d.pairs.map((p) => (
+          <div key={`${p.a.id}-${p.b.id}`} className="flex items-center gap-2 rounded-[12px] bg-cocoa-2 px-3 py-2.5">
+            {side(p.a, p.result === null ? null : p.result === 1 ? true : p.result === -1 ? false : null)}
+            <span className="shrink-0 text-[11px] font-bold text-oat/35">X</span>
+            {side(p.b, p.result === null ? null : p.result === -1 ? true : p.result === 1 ? false : null, true)}
+          </div>
+        ))}
+      </div>
+      {d.bye && <p className="mt-2 text-[12.5px] text-oat/45">De folga nesta rodada: {d.bye.team_name || d.bye.display_name}.</p>}
+      {d.table.length > 0 && (
+        <table className="mt-4 w-full text-[13px]">
+          <thead>
+            <tr className="text-left text-[11.5px] text-oat/40">
+              <th className="py-1 font-medium">Tabela dos confrontos</th>
+              <th className="w-9 text-center font-medium">P</th>
+              <th className="w-9 text-center font-medium">V</th>
+              <th className="w-9 text-center font-medium">E</th>
+              <th className="w-9 text-center font-medium">D</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.table.map((t, i) => (
+              <tr key={t.user.id} className={`border-t border-white/[0.04] ${t.user.id === meId ? "text-ember-2" : ""}`}>
+                <td className="truncate py-1.5">
+                  {i + 1}. {t.user.team_name || t.user.display_name}
+                </td>
+                <td className="text-center font-bold tabular-nums">{t.pts}</td>
+                <td className="text-center tabular-nums text-oat/60">{t.v}</td>
+                <td className="text-center tabular-nums text-oat/60">{t.e}</td>
+                <td className="text-center tabular-nums text-oat/60">{t.d}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Ajustes do dono                                                      */
 /* ------------------------------------------------------------------ */
 
@@ -202,6 +278,8 @@ export function ConfigPanel({ server, league, onSaved }: { server: Server; leagu
   const [currency, setCurrency] = useState(league.currency);
   const [prize, setPrize] = useState(league.prize);
   const [mult, setMult] = useState(league.captain_mult);
+  const [channel, setChannel] = useState(league.channel_id ?? "");
+  const textChannels = server.channels.filter((c) => c.type === "text");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -209,7 +287,7 @@ export function ConfigPanel({ server, league, onSaved }: { server: Server; leagu
     setBusy(true);
     setError("");
     try {
-      const l = await api<League>(`/servers/${server.id}/fantasy`, { method: "PATCH", json: { comps, currency, prize, captain_mult: mult } });
+      const l = await api<League>(`/servers/${server.id}/fantasy`, { method: "PATCH", json: { comps, currency, prize, captain_mult: mult, channel_id: channel } });
       onSaved(l);
       toast("Fantasy atualizado.");
     } catch (e) {
@@ -248,6 +326,16 @@ export function ConfigPanel({ server, league, onSaved }: { server: Server; leagu
             </button>
           ))}
         </div>
+      </Section>
+      <Section title="Resumo da rodada" hint="Quando a rodada fecha, o Fantasy posta neste canal o mito, o lanterna, o capitão que zerou e quem mais subiu. No fim da temporada, o campeão vai para o Hall da Fama.">
+        <select value={channel} onChange={(e) => setChannel(e.target.value)} className="w-full rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] outline-none ring-1 ring-white/[0.06] focus:ring-ember/60">
+          <option value="">Primeiro canal de texto ({textChannels[0] ? `#${textChannels[0].name}` : "nenhum"})</option>
+          {textChannels.map((c) => (
+            <option key={c.id} value={c.id}>
+              #{c.name}
+            </option>
+          ))}
+        </select>
       </Section>
       <FormError>{error}</FormError>
       <button type="button" onClick={save} disabled={busy} className="press mt-4 rounded-[10px] bg-ember px-5 py-2 text-[14px] font-semibold text-white disabled:opacity-50">
