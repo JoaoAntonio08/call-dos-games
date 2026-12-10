@@ -287,6 +287,7 @@ class MatchSheet:
     home_goals: int | None
     away_goals: int | None
     players: dict[int, PlayerLine]
+    tackles: dict[int, int] = field(default_factory=dict)  # desarmes certos de cada time (a ESPN não dá por jogador)
 
 
 def _team_names(data: dict[str, Any]) -> dict[str, int]:
@@ -388,6 +389,15 @@ def parse_espn_summary(data: dict[str, Any]) -> MatchSheet | None:
         else:
             players[pid].stats[kind] += 1
 
+    tackles: dict[int, int] = {}
+    for t in (data.get("boxscore") or {}).get("teams") or []:
+        tid = _int((t.get("team") or {}).get("id"))
+        st = {s.get("name"): s for s in t.get("statistics") or []}
+        if tid is not None and "effectiveTackles" in st:
+            v = st["effectiveTackles"]
+            n = _int(v.get("value")) if v.get("value") is not None else _int(v.get("displayValue"))
+            tackles[tid] = n or 0
+
     comp_status = header.get("status") or {}
     return MatchSheet(
         event_id=int(header.get("id") or (data.get("header") or {}).get("id") or 0),
@@ -397,6 +407,7 @@ def parse_espn_summary(data: dict[str, Any]) -> MatchSheet | None:
         home_goals=_int(sides["home"].get("score")),
         away_goals=_int(sides["away"].get("score")),
         players=players,
+        tackles=tackles,
     )
 
 

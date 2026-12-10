@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .liga import score_lineups, snapshot
-from .pontos import TEC, coach_id, score_coach, score_player
+from .pontos import TEC, coach_id, score_coach, score_player, split_tackles
 from .preco import initial_price, next_price
 
 WINDOW = timedelta(days=4)
@@ -58,7 +58,7 @@ def assign_cup_rounds(matches: list) -> None:
 async def score_matches(db) -> int:
     """Pontua os jogos com súmula ainda não pontuados (jogadores e os dois técnicos)."""
     rows = await db.fetch(
-        "SELECT id, comp, season, round, home_goals, away_goals, espn_id FROM fantasy_matches WHERE stats_done AND NOT scored ORDER BY kickoff LIMIT 40"
+        "SELECT id, comp, season, round, home_goals, away_goals, espn_id, tackles FROM fantasy_matches WHERE stats_done AND NOT scored ORDER BY kickoff LIMIT 40"
     )
     for m in rows:
         # quem entrou do banco vem sem posição na súmula: vale a posição conhecida dele
@@ -73,12 +73,13 @@ async def score_matches(db) -> int:
             "SELECT DISTINCT team_id FROM fantasy_player_stats WHERE match_id = $1", m["id"]
         )
         home_team = await _home_team(db, m["id"])
+        ds = split_tackles([(ln["player_id"], ln["team_id"], ln["pos"], ln["minutes"]) for ln in lines], team_tackles(m["tackles"]))
         async with db.acquire() as con, con.transaction():
             for ln in lines:
                 stats = ln["stats"] if isinstance(ln["stats"], dict) else json.loads(ln["stats"] or "{}")
                 is_home = ln["team_id"] == home_team
                 conceded = m["away_goals"] if is_home else m["home_goals"]
-                sc = score_player(stats, ln["pos"], ln["minutes"], conceded)
+                sc = score_player(stats, ln["pos"], ln["minutes"], conceded, ds.get(ln["player_id"], 0.0))
                 await _save_score(con, m, ln["player_id"], is_home, sc.points, sc.scouts, ln["minutes"])
             for t in teams:
                 tid = t["team_id"]
@@ -89,6 +90,11 @@ async def score_matches(db) -> int:
                 await _save_score(con, m, coach_id(tid), is_home, sc.points, sc.scouts, 90)
             await con.execute("UPDATE fantasy_matches SET scored = true WHERE id = $1", m["id"])
     return len(rows)
+
+
+def team_tackles(raw) -> dict[int, int]:
+    d = raw if isinstance(raw, dict) else json.loads(raw or "{}")
+    return {int(k): int(v or 0) for k, v in d.items()}
 
 
 async def _home_team(db, match_id: int) -> int | None:

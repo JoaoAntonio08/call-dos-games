@@ -524,12 +524,15 @@ async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = 
         )
     }
     by_id = {d["player_id"]: d for d in detail}
+    bonus_pos = {d["pos"] for d in detail if d.get("bonus")}
     return {
         "round": shown,
         "formation": row["formation"],
         "captain": row["captain"],
         "points": points,
         "live": live,
+        # bônus de setor que o time ganhou na rodada
+        "bonuses": [name for name, pos in (("ataque", "ATA"), ("garcom", "MEI")) if pos in bonus_pos],
         "picks": [
             {
                 "id": x["id"], "role": x["role"], "pos": x["pos"],
@@ -538,6 +541,7 @@ async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = 
                 "points": by_id.get(x["id"], {}).get("points"),
                 "from_bench": by_id.get(x["id"], {}).get("from_bench", False),
                 "benched": by_id.get(x["id"], {}).get("benched", False),
+                "bonus": by_id.get(x["id"], {}).get("bonus", 0.0),
             }
             for x in picks
         ],

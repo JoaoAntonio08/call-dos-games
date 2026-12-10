@@ -86,7 +86,7 @@ async def test_coleta_fetches_only_what_is_needed_and_respects_the_cap():
         col = Coleta(db, fd, espn, Budget(limit=100), now=lambda: clock["now"])
 
         # nenhum servidor joga: nenhuma chamada
-        assert await col.tick() == {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0, "rounds": 0}
+        assert await col.tick() == {"calendar": 0, "teams": 0, "rosters": 0, "scoreboards": 0, "sheets": 0, "live_sheets": 0, "rounds": 0}
         assert fd.calls == 0 and espn.calls == []
 
         await db.execute("INSERT INTO fantasy_server_comps (server_id, comp) VALUES ($1, 'BSA')", sid)

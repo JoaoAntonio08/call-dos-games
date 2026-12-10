@@ -49,16 +49,29 @@ async def played_in(db, match_ids: list[int]) -> dict[int, float]:
     return {r["player_id"]: float(r["points"]) for r in rows}
 
 
-def compute(lineup: dict, played: dict[int, float], mult: float):
+async def goals_assists(db, match_ids: list[int]) -> tuple[dict[int, int], dict[int, int]]:
+    """Gols e assistências de cada jogador nos jogos (para os bônus de setor)."""
+    rows = await db.fetch(
+        """
+        SELECT player_id, sum(COALESCE((scouts ->> 'G')::int, 0)) AS g, sum(COALESCE((scouts ->> 'A')::int, 0)) AS a
+        FROM fantasy_scores WHERE match_id = ANY($1::bigint[]) AND minutes > 0 GROUP BY player_id
+        """,
+        match_ids,
+    )
+    return {r["player_id"]: int(r["g"]) for r in rows if r["g"]}, {r["player_id"]: int(r["a"]) for r in rows if r["a"]}
+
+
+def compute(lineup: dict, played: dict[int, float], mult: float, goals: dict[int, int] | None = None, assists: dict[int, int] | None = None):
     picks = lineup["picks"] if isinstance(lineup["picks"], list) else json.loads(lineup["picks"])
     starters = [(x["id"], x["pos"]) for x in picks if x["role"] == "titular"]
     reserves = [(x["id"], x["pos"]) for x in picks if x["role"] == "reserva"]
     coach = next((x["id"] for x in picks if x["role"] == "tecnico"), None)
-    return lineup_points(starters, reserves, coach, lineup["captain"], played, mult)
+    return lineup_points(starters, reserves, coach, lineup["captain"], played, mult, goals, assists)
 
 
 async def score_lineups(db, comp: str, season: int, rnd: int, match_ids: list[int]) -> int:
     played = await played_in(db, match_ids)
+    goals, assists = await goals_assists(db, match_ids)
     rows = await db.fetch(
         """
         SELECT l.server_id, l.user_id, l.captain, l.picks, COALESCE(g.captain_mult, $4) AS mult
@@ -68,7 +81,7 @@ async def score_lineups(db, comp: str, season: int, rnd: int, match_ids: list[in
         comp, season, rnd, DEFAULT_MULT,
     )
     for r in rows:
-        res = compute(dict(r), played, float(r["mult"]))
+        res = compute(dict(r), played, float(r["mult"]), goals, assists)
         await db.execute(
             "UPDATE fantasy_lineups SET points = $6, detail = $7::jsonb WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 AND round = $5",
             r["server_id"], r["user_id"], comp, season, rnd, res.total, json.dumps([asdict(x) for x in res.lines]),

@@ -1,7 +1,10 @@
-"""Parciais ao vivo: pontos da rodada enquanto os jogos rolam, sem nenhuma chamada a mais.
+"""Parciais ao vivo: pontos da rodada enquanto os jogos rolam.
 
-Jogo com súmula: pontos completos (fantasy_scores). Jogo rolando: gols, cartões e gol contra do placar
-ao vivo que o laço já busca (fantasy_matches.live), e o técnico pelo placar parcial.
+Jogo terminado e pontuado: pontos completos (fantasy_scores).
+Jogo rolando com súmula ao vivo (a coleta lê a cada ~20 min): pontos completos até ali, com desarmes do setor e
+"sem sofrer gol" provisório de quem está em campo.
+Jogo rolando ainda sem súmula: gols, cartões e gol contra do placar ao vivo (fantasy_matches.live).
+O técnico pontua pelo placar parcial.
 """
 
 from __future__ import annotations
@@ -10,10 +13,9 @@ import json
 import time
 
 from .escalacao import partial_points
-from .liga import DEFAULT_MULT, played_in
-from .pontos import TABELA, coach_id
-from .rodadas import round_matches
-
+from .liga import DEFAULT_MULT, goals_assists, played_in
+from .pontos import TABELA, coach_id, score_player, split_tackles
+from .rodadas import round_matches, team_tackles
 LIVE_KIND = {"gol": "G", "amarelo": "CA", "vermelho": "CV", "gol_contra": "GC"}
 CACHE_SECONDS = 30.0
 _cache: dict[tuple, tuple[float, dict]] = {}
@@ -39,7 +41,7 @@ def coach_live(gf: int | None, ga: int | None) -> float | None:
 
 
 async def round_state(db, comp: str, season: int, rnd: int) -> dict:
-    """Pontos de cada jogador na rodada agora: {"final": {...}, "done": set, "live": {...}}."""
+    """Pontos de cada jogador na rodada agora: final, done (súmula final), live, goals, assists."""
     key = (comp, season, rnd)
     hit = _cache.get(key)
     if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
@@ -48,14 +50,17 @@ async def round_state(db, comp: str, season: int, rnd: int) -> dict:
     ids = [m["id"] for m in ms]
     rows = await db.fetch(
         """
-        SELECT m.id, m.scored, m.live_state, m.live, m.home_goals, m.away_goals, hm.team_id AS home, am.team_id AS away
+        SELECT m.id, m.scored, m.live_state, m.live, m.home_goals, m.away_goals, m.tackles, m.sheet_at,
+               hm.team_id AS home, am.team_id AS away
         FROM fantasy_matches m
         LEFT JOIN fantasy_team_map hm ON hm.fd_id = m.home_fd LEFT JOIN fantasy_team_map am ON am.fd_id = m.away_fd
         WHERE m.id = ANY($1::bigint[])
         """,
         ids,
     )
-    final = await played_in(db, [r["id"] for r in rows if r["scored"]])
+    scored = [r["id"] for r in rows if r["scored"]]
+    final = await played_in(db, scored)
+    goals, assists = await goals_assists(db, scored)
     done_teams: set[int] = set()
     live: dict[int, float] = {}
     live_teams: set[int] = set()
@@ -67,9 +72,15 @@ async def round_state(db, comp: str, season: int, rnd: int) -> dict:
         if r["live_state"] not in ("in", "post"):
             continue
         live_teams.update(teams)
-        events = r["live"] if isinstance(r["live"], list) else json.loads(r["live"] or "[]")
-        for pid, pts in live_points(events).items():
-            live[pid] = live.get(pid, 0.0) + pts
+        if r["sheet_at"] is not None:
+            await _from_sheet(db, r, live, goals, assists)
+        else:
+            events = r["live"] if isinstance(r["live"], list) else json.loads(r["live"] or "[]")
+            for pid, pts in live_points(events).items():
+                live[pid] = live.get(pid, 0.0) + pts
+            for e in events:
+                if e.get("kind") == "gol" and e.get("player") is not None:
+                    goals[int(e["player"])] = goals.get(int(e["player"]), 0) + 1
         for team, gf, ga in ((r["home"], r["home_goals"], r["away_goals"]), (r["away"], r["away_goals"], r["home_goals"])):
             c = coach_live(gf, ga)
             if team is not None and c is not None:
@@ -82,9 +93,31 @@ async def round_state(db, comp: str, season: int, rnd: int) -> dict:
     for p in players:
         if p["team_id"] in live_teams and p["id"] not in done:
             live.setdefault(p["id"], 0.0)
-    out = {"final": final, "done": done, "live": live}
+    out = {"final": final, "done": done, "live": live, "goals": goals, "assists": assists}
     _cache[key] = (time.monotonic(), out)
     return out
+
+
+async def _from_sheet(db, m, live: dict[int, float], goals: dict[int, int], assists: dict[int, int]) -> None:
+    """Pontos até agora de um jogo rolando, pela última súmula ao vivo."""
+    lines = await db.fetch(
+        """
+        SELECT s.player_id, s.team_id, s.minutes, COALESCE(s.pos, p.pos) AS pos, s.stats
+        FROM fantasy_player_stats s JOIN fantasy_players p ON p.id = s.player_id WHERE s.match_id = $1
+        """,
+        m["id"],
+    )
+    ds = split_tackles([(x["player_id"], x["team_id"], x["pos"], x["minutes"]) for x in lines], team_tackles(m["tackles"]))
+    for x in lines:
+        stats = x["stats"] if isinstance(x["stats"], dict) else json.loads(x["stats"] or "{}")
+        conceded = m["away_goals"] if x["team_id"] == m["home"] else m["home_goals"]
+        # "sem sofrer gol" provisório: na súmula ao vivo quem segue em campo aparece com o jogo inteiro
+        sc = score_player(stats, x["pos"], x["minutes"], conceded, ds.get(x["player_id"], 0.0))
+        live[x["player_id"]] = live.get(x["player_id"], 0.0) + sc.points
+        if sc.scouts.get("G"):
+            goals[x["player_id"]] = goals.get(x["player_id"], 0) + int(sc.scouts["G"])
+        if sc.scouts.get("A"):
+            assists[x["player_id"]] = assists.get(x["player_id"], 0) + int(sc.scouts["A"])
 
 
 def lineup_partial(lineup: dict, state: dict, mult: float):
@@ -92,7 +125,8 @@ def lineup_partial(lineup: dict, state: dict, mult: float):
     starters = [(x["id"], x["pos"]) for x in picks if x["role"] == "titular"]
     reserves = [(x["id"], x["pos"]) for x in picks if x["role"] == "reserva"]
     coach = next((x["id"] for x in picks if x["role"] == "tecnico"), None)
-    return partial_points(starters, reserves, coach, lineup["captain"], state["final"], state["done"], state["live"], mult)
+    return partial_points(starters, reserves, coach, lineup["captain"], state["final"], state["done"], state["live"], mult,
+                          state["goals"], state["assists"])
 
 
 async def partials(db, server_id: int, comp: str, season: int, rnd: int) -> dict[int, object]:
