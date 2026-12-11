@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { API_READY, api, errorText, getToken, setToken } from "@/lib/api";
 import { FormError } from "@/components/app/bits";
@@ -27,9 +27,13 @@ const LINES = [
   "A turma toda num lugar só, sem limite de tela.",
 ];
 
+// a frase do abajur é sorteada uma vez por página aberta; no HTML do servidor vai a primeira (sem divergir na hidratação)
+let pickedLine: string | null = null;
+const pickLine = () => (pickedLine ??= LINES[Math.floor(Math.random() * LINES.length)]);
+const noSubscribe = () => () => {};
+
 export function AuthFrame({ title, kicker, children }: { title: React.ReactNode; kicker: string; children: React.ReactNode }) {
-  const [line, setLine] = useState(LINES[0]);
-  useEffect(() => setLine(LINES[Math.floor(Math.random() * LINES.length)]), []);
+  const line = useSyncExternalStore(noSubscribe, pickLine, () => LINES[0]);
   return (
     <main className="grid min-h-svh flex-1 lg:grid-cols-[1.1fr_1fr]">
       {/* lado do abajur */}
@@ -131,20 +135,34 @@ function GoogleButton({ onSession, onError }: { onSession: (s: Session) => void;
           }
         },
       });
-      window.google!.accounts.id.renderButton(el, { theme: "filled_black", size: "large", shape: "pill", text: "continue_with", locale: "pt-BR", width: 400 });
+      draw();
     };
-    if (window.google) return render();
-    const s = document.createElement("script");
-    s.src = "https://accounts.google.com/gsi/client";
-    s.async = true;
-    s.onload = render;
-    document.head.appendChild(s);
+    // o Google desenha o botão com largura fixa (de 200 a 400 px): usa a largura do formulário, senão estoura no celular
+    let drawn = 0;
+    const draw = () => {
+      const width = Math.max(200, Math.min(400, Math.floor(el.clientWidth)));
+      if (!window.google || width === drawn) return;
+      drawn = width;
+      el.replaceChildren();
+      window.google.accounts.id.renderButton(el, { theme: "filled_black", size: "large", shape: "pill", text: "continue_with", locale: "pt-BR", width });
+    };
+    const ro = new ResizeObserver(draw);
+    ro.observe(el);
+    if (window.google) render();
+    else {
+      const s = document.createElement("script");
+      s.src = "https://accounts.google.com/gsi/client";
+      s.async = true;
+      s.onload = render;
+      document.head.appendChild(s);
+    }
+    return () => ro.disconnect();
   }, [clientId, onSession, onError]);
 
   if (!clientId) return null;
   return (
     <>
-      <div ref={ref} className="flex min-h-11 justify-center [color-scheme:light]" />
+      <div ref={ref} className="flex min-h-11 w-full max-w-full justify-center overflow-hidden [color-scheme:light]" />
       <div className="my-6 flex items-center gap-3 text-[12px] text-oat/35">
         <span className="h-px flex-1 bg-oat/10" />
         ou com e-mail

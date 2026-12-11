@@ -15,7 +15,7 @@ from ..core import Auth, CurrentUser, err, media, parse_id, pool, sid
 from ..perms import member as perms_member
 from .competicoes import COMPS
 from .escalacao import CAPITAO, FORMACOES, SALDO_INICIAL, Invalid, Pedido, cost, validate
-from .liga import DEFAULT_MULT
+from .liga import DEFAULT_MULT, market_lock
 from .parciais import partials
 from .social import duel_result, duel_table, pairs_for, seed_of
 from .preco import minimum_to_rise
@@ -315,6 +315,16 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
     new_ids = set(p.starters) | set(p.reserves) | ({p.coach} if p.coach is not None else set())
     db = pool()
     async with db.acquire() as con, con.transaction():
+        # o congelamento das escalações espera este salvamento acabar (e vice-versa); com a trava na mão,
+        # confere de novo: o mercado pode ter fechado entre a primeira olhada e agora
+        await con.execute("SELECT pg_advisory_xact_lock_shared(hashtext($1))", market_lock(comp, season))
+        info = await current_round(con, comp, now())
+        frozen = info is not None and await con.fetchval(
+            "SELECT 1 FROM fantasy_lineups WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 AND round = $5",
+            srv, me.id, comp, season, info.round,
+        )
+        if info is None or info.status != "aberto" or info.round != rnd["numero"] or frozen:
+            raise err(409, "O mercado acabou de fechar. Seu time desta rodada é o que estava salvo antes.")
         q = await con.fetchrow(
             "SELECT cash FROM fantasy_squads WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 FOR UPDATE",
             srv, me.id, comp, season,

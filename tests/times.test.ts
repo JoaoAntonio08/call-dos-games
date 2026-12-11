@@ -19,6 +19,8 @@ test("times ficam equilibrados e ninguém some nem repete", () => {
 test("quantidade de times fica entre 2 e 4 e a mesma pessoa duas vezes conta uma", () => {
   assert.equal(splitTeams(people(5), 9).length, 4);
   assert.equal(splitTeams(people(5), 0).length, 2);
+  // nunca mais times que pessoas: 3 pessoas pedindo 4 times viram 3 times de 1
+  assert.deepEqual(splitTeams(people(3), 4).map((t) => t.members.length), [1, 1, 1]);
   const dup = [...people(3), { identity: "u0", name: "De novo" }];
   assert.equal(splitTeams(dup, 2).flatMap((t) => t.members).length, 3);
 });
@@ -61,4 +63,14 @@ test("sorteio com gente repetida, de fora da call ou desequilibrado é recusado"
   assert.equal(readTeams(draw(["a", 3 as unknown as string], ["c"]), c), null, "membro inválido");
   assert.equal(readTeams(draw(["a", "b"], ["c", "d"]), ctx(["a", "b", "c", "d"], "intruso")), null, "quem mandou não está na call");
   assert.ok(readTeams(draw(["a", "b"], ["c"]), c), "3 pessoas em 2 times vale");
+  assert.equal(readTeams(draw(["a"], ["b"], ["c"], []), c), null, "time vazio");
+  assert.equal(readTeams(draw(["b"], ["c"]), c), null, "quem sorteou ficou de fora do próprio sorteio");
+  assert.equal(readTeams({ ...draw(["a", "b"], ["c", "d"]), id: "<script>" }, c), null, "id estranho");
+  // o que a própria tela sorteia sempre passa na conferência de quem recebe
+  for (const [total, n] of [[2, 2], [3, 4], [5, 3], [8, 4]] as const) {
+    const ids = people(total).map((p) => p.identity);
+    const mine = splitTeams(people(total), n);
+    const got = readTeams({ id: "abc123", at: 1, teams: mine }, ctx(ids));
+    assert.ok(got, `${total}/${n}`);
+  }
 });

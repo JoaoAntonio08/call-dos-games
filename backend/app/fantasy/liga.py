@@ -10,8 +10,20 @@ from .escalacao import CAPITAO, lineup_points
 DEFAULT_MULT = CAPITAO[0]
 
 
+def market_lock(comp: str, season: int) -> str:
+    """Chave da trava entre salvar o time (compartilhada) e congelar as escalações (exclusiva)."""
+    return f"fantasy-market:{comp}:{season}"
+
+
 async def snapshot(db, comp: str, season: int, rnd: int) -> int:
-    """Copia a escalação atual de todo time completo deste campeonato para a rodada (uma vez só)."""
+    """Copia a escalação atual de todo time completo deste campeonato para a rodada (uma vez só).
+    Espera quem está salvando o time terminar: o que a pessoa viu como salvo é o que entra na rodada."""
+    async with db.acquire() as con, con.transaction():
+        await con.execute("SELECT pg_advisory_xact_lock(hashtext($1))", market_lock(comp, season))
+        return await _snapshot(con, comp, season, rnd)
+
+
+async def _snapshot(db, comp: str, season: int, rnd: int) -> int:
     rows = await db.fetch(
         """
         SELECT q.server_id, q.user_id, q.formation, q.captain, q.cash,

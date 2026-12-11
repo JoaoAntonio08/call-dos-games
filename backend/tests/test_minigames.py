@@ -647,6 +647,43 @@ async def test_telepatia_touches_turns_and_end(call):
 
 
 @pytest.mark.asyncio
+async def test_telepatia_turn_passes_when_no_one_can_touch(call):
+    h = mg.hub
+    g = await _telepatia(call)
+    g.first = g.turn = "azul"
+    g.key = ["azul"] * 9 + ["amarelo"] * 8 + ["neutra"] * 7 + ["bomba"]  # 17 a 23 são neutras
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="2"), Auth(1, 1))
+    assert g.phase == "guess"
+    # o único adivinhador do azul (2) sai da call no meio da vez: a vez vai para o amarelo
+    h.voice[9].pop(2)
+    h.user_voice.pop(2)
+    assert g.check() and g.turn == "amarelo" and g.phase == "clue"
+    assert "azul" in g.notice and g.log[-1] == {"type": "pulou", "team": "azul"}
+    assert not g.check(), "o amarelo tem quem toque: nada muda"
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="1"), Auth(3, 1))
+    await mg.act_game("9", mg.ActIn(action="toque", target="17"), Auth(4, 1))
+    # a vez voltaria para o azul, que só tem o telepata: pula de novo na hora, sem travar
+    assert g.turn == "amarelo" and g.phase == "clue"
+    # quem volta para a call e entra no azul destrava o time
+    h.voice[9][2] = {"stream": False, "laugh": True}
+    h.user_voice[2] = 9
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="1"), Auth(3, 1))
+    await mg.act_game("9", mg.ActIn(action="toque", target="18"), Auth(4, 1))
+    assert g.turn == "azul"
+
+
+@pytest.mark.asyncio
+async def test_telepatia_waits_when_neither_team_can_touch(call):
+    h = mg.hub
+    g = await _telepatia(call)
+    for uid in (2, 4):
+        h.voice[9].pop(uid)
+        h.user_voice.pop(uid)
+    turn = g.turn
+    assert not g.check() and g.turn == turn, "ninguém de nenhum lado: espera, sem ficar trocando a vez"
+
+
+@pytest.mark.asyncio
 async def test_telepatia_finding_all_words_wins_even_the_other_team(call):
     g = await _telepatia(call)
     g.first = g.turn = "azul"
