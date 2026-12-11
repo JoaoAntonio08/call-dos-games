@@ -133,6 +133,10 @@ class Game:
         # call com cargo na visão: vitória não entra na retrospectiva do servidor
         self.public = True
 
+    def check(self) -> bool:
+        """Ajusta a partida a quem saiu da call. True se mudou algo (aí avisa todo mundo)."""
+        return False
+
     def join(self, uid: int) -> None:
         if uid not in self.players:
             self.players.append(uid)
@@ -1121,6 +1125,21 @@ class Telepatia(Game):
     def remaining(self, team: str) -> int:
         return sum(1 for k, o in zip(self.key, self.open) if k == team and not o)
 
+    def guessers(self, team: str) -> list[int]:
+        """Quem do time está na call e pode tocar nas cartas (o telepata não toca)."""
+        return [p for p in self.members(team) if p != self.master.get(team) and in_call(p, self.cid)]
+
+    def check(self) -> bool:
+        # time da vez sem ninguém para tocar (todo mundo saiu, ou só sobrou o telepata): a vez passa,
+        # senão a partida trava. Se nenhum dos dois tem quem toque, espera alguém entrar num time.
+        if self.phase not in ("clue", "guess") or self.guessers(self.turn) or not self.guessers(_other(self.turn)):
+            return False
+        team = self.turn
+        self._switch()
+        self.notice = f"Ninguém do time {team} para tocar nas cartas: a vez passou."
+        self.log.append({"type": "pulou", "team": team})
+        return True
+
     def deal(self) -> None:
         self.words = random.sample(palavras.TELEPATIA, 25)
         key = [self.first] * 9 + [_other(self.first)] * 8 + ["neutra"] * 7 + ["bomba"]
@@ -1411,7 +1430,9 @@ async def act_game(channel_id: str, body: ActIn, me: Auth = CurrentUser) -> dict
         if games.get(cid) is not g:
             raise err(409, "Esse jogo acabou de mudar. Olhe de novo.")
         g.notice = ""
+        g.check()
         out = await g.act(me.id, body) or {}
+        g.check()
         await push(g)
     return {"ok": True, **out}
 
@@ -1447,6 +1468,13 @@ async def games_cleanup_loop() -> None:
         for cid in list(games):
             if not call_members(cid):
                 await finish(cid)
+                continue
+            g = games.get(cid)
+            if g:
+                async with g.lock:
+                    changed = games.get(cid) is g and g.check()
+                if changed:
+                    await push(g)
         now = time.monotonic()
         for uid, t in list(_last_act.items()):
             if now - t > 600:

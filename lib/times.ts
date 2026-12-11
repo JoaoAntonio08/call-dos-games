@@ -29,8 +29,9 @@ export const MAX_TEAMS = TEAM_STYLES.length;
 
 /** Embaralha e reparte: os times ficam com o mesmo tamanho (no máximo 1 de diferença), e a sobra cai num time qualquer. */
 export function splitTeams(people: TeamMember[], n: number, rng: () => number = Math.random): Team[] {
-  const count = Math.max(2, Math.min(MAX_TEAMS, Math.floor(n) || 2));
   const pool = [...new Map(people.map((p) => [p.identity, p])).values()];
+  // nunca mais times que pessoas (time vazio não é time); com 0 ou 1 pessoa ainda saem 2 times
+  const count = Math.max(2, Math.min(MAX_TEAMS, Math.floor(n) || 2, pool.length));
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -56,13 +57,16 @@ export interface TeamsContext {
  * - o formato estiver errado ou houver menos de 2 / mais de 4 times;
  * - quem mandou não estiver na call;
  * - alguém aparecer duas vezes, ou alguém que não está na call;
- * - menos de 2 pessoas no total, ou times desequilibrados (mais de 1 de diferença).
+ * - menos de 2 pessoas no total, algum time vazio, ou times desequilibrados (mais de 1 de diferença);
+ * - quem mandou não estiver no próprio sorteio (a tela sempre sorteia todo mundo da call, inclusive quem sorteia);
+ * - o id não for um id curto de letras e números.
  * Nomes e autor vêm do que esta tela sabe, nunca do texto da mensagem.
  */
 export function readTeams(msg: unknown, ctx: TeamsContext): Teams | null {
   if (!msg || typeof msg !== "object") return null;
   const m = msg as Record<string, unknown>;
-  if (typeof m.id !== "string" || !Array.isArray(m.teams) || m.teams.length < 2 || m.teams.length > MAX_TEAMS) return null;
+  if (typeof m.id !== "string" || !/^[a-z0-9]{1,40}$/i.test(m.id)) return null;
+  if (!Array.isArray(m.teams) || m.teams.length < 2 || m.teams.length > MAX_TEAMS) return null;
   if (!ctx.present.has(ctx.sender)) return null;
   const seen = new Set<string>();
   const teams: Team[] = [];
@@ -79,7 +83,8 @@ export function readTeams(msg: unknown, ctx: TeamsContext): Teams | null {
     teams.push({ name: TEAM_STYLES[i].name, color: TEAM_STYLES[i].color, members });
   }
   const sizes = teams.map((t) => t.members.length);
-  if (seen.size < 2 || Math.max(...sizes) - Math.min(...sizes) > 1) return null;
+  if (seen.size < 2 || Math.min(...sizes) < 1 || Math.max(...sizes) - Math.min(...sizes) > 1) return null;
+  if (!seen.has(ctx.sender)) return null;
   const at = Number(m.at);
   return {
     id: m.id.slice(0, 40),

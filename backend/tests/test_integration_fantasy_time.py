@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -35,6 +36,7 @@ async def test_market_and_my_team(monkeypatch):
     from app.fantasy import rotas
     from app.fantasy.coleta import Coleta
     from app.fantasy.orcamento import Budget
+    from app.fantasy.liga import snapshot
     from app.fantasy.rodadas import advance
     from app.main import app
 
@@ -136,6 +138,31 @@ async def test_market_and_my_team(monkeypatch):
             r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=swap)
             assert r.status_code == 400 and "Saldo insuficiente" in r.json()["error"]
             await db.execute("UPDATE fantasy_squads SET cash = $2 WHERE user_id = $1", me, t["cash"])
+
+            # corrida: a primeira olhada vê o mercado aberto, mas ele fecha antes da gravação; não grava nada
+            ticks = iter([kickoff - timedelta(seconds=1), kickoff + timedelta(seconds=1)])
+            monkeypatch.setattr(rotas, "now", lambda: next(ticks, kickoff + timedelta(seconds=1)))
+            before = await db.fetchval("SELECT updated_at FROM fantasy_squads WHERE user_id = $1", me)
+            r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=dict(body, name="Tarde Demais"))
+            assert r.status_code == 409 and "acabou de fechar" in r.json()["error"]
+            assert await db.fetchval("SELECT updated_at FROM fantasy_squads WHERE user_id = $1", me) == before
+            monkeypatch.setattr(rotas, "now", lambda: kickoff - timedelta(hours=1))
+
+            # salvamento em andamento: o congelamento da rodada espera ele terminar e pega o time novo
+            async with db.acquire() as con, con.transaction():
+                await con.execute("SELECT pg_advisory_xact_lock_shared(hashtext($1))", "fantasy-market:BSA:2026")
+                frozen = asyncio.create_task(snapshot(db, "BSA", 2026, 32))
+                await asyncio.sleep(0.3)
+                assert not frozen.done(), "o congelamento esperou o salvamento"
+                new_cap = next(i for i in body["starters"] if i != body["captain"])
+                await con.execute("UPDATE fantasy_squads SET captain = $2 WHERE user_id = $1", me, new_cap)
+            assert await asyncio.wait_for(frozen, 5) == 1
+            assert await db.fetchval("SELECT captain FROM fantasy_lineups WHERE round = 32") == new_cap
+            # time já congelado nesta rodada: salvar de novo (relógio ainda aberto) também não passa
+            r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=body)
+            assert r.status_code == 409
+            await db.execute("DELETE FROM fantasy_lineups WHERE round = 32")
+            await db.execute("UPDATE fantasy_squads SET captain = $2 WHERE user_id = $1", me, body["captain"])
 
             # mercado fecha no 1º jogo da rodada
             monkeypatch.setattr(rotas, "now", lambda: kickoff + timedelta(minutes=1))

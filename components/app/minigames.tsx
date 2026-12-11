@@ -987,7 +987,7 @@ interface Carta {
   key?: string;
 }
 interface Lance {
-  type: "dica" | "toque" | "mestre";
+  type: "dica" | "toque" | "mestre" | "pulou";
   team: Time;
   word?: string;
   n?: number | null;
