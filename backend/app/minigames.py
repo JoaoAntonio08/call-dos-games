@@ -1075,6 +1075,9 @@ def _roots(word: str) -> set[str]:
     return out
 
 
+CLUE_NUMBERS = frozenset("0123456789")
+
+
 class Telepatia(Game):
     """Dois times, 25 palavras. O telepata de cada time vê de quem é cada carta e dá uma dica de uma
     palavra com um número; o time toca nas cartas. 9 do time que começa, 8 do outro, 7 neutras e
@@ -1250,7 +1253,7 @@ class Telepatia(Game):
             raw = (body.target or "").strip()
             if raw == "inf":
                 n = None
-            elif raw.isdigit() and 0 <= int(raw) <= 9:
+            elif raw in CLUE_NUMBERS:  # só 0 a 9 ASCII: "²", "٣" e afins passam no isdigit mas não são número aqui
                 n = int(raw)
             else:
                 raise err(400, "Escolha um número de 0 a 9 (ou sem limite).")
@@ -1265,10 +1268,10 @@ class Telepatia(Game):
         if a == "toque":
             if self.phase != "guess" or mine != self.turn or self.master.get(mine) == uid:
                 raise err(400, "Agora não é a vez do seu time tocar.")
-            try:
-                i = int(body.target or "")
-            except ValueError:
-                raise err(400, "Carta inválida.") from None
+            t = (body.target or "").strip()
+            if not (t.isascii() and t.isdigit()):
+                raise err(400, "Carta inválida.")
+            i = int(t)
             if not 0 <= i < 25 or self.open[i]:
                 raise err(400, "Essa carta já foi aberta.")
             self.open[i] = True

@@ -74,11 +74,13 @@ export function initials(name: string): string {
 }
 
 /** Atualiza um valor de tempo em intervalo (para relógios e barras de progresso). */
-export function useTicker(ms: number, enabled = true) {
-  const [, setN] = useState(0);
+/** Redesenha a cada `ms` e devolve o horário da última batida (para não chamar Date.now() no render). */
+export function useTicker(ms: number, enabled = true): number {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!enabled) return;
-    const id = window.setInterval(() => setN((n) => n + 1), ms);
+    const id = window.setInterval(() => setNow(Date.now()), ms);
     return () => window.clearInterval(id);
   }, [ms, enabled]);
+  return now;
 }

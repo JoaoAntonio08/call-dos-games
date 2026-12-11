@@ -41,20 +41,50 @@ export function splitTeams(people: TeamMember[], n: number, rng: () => number = 
   return teams;
 }
 
-/** Confere o que chegou pela call: só aceita o formato certo, com nomes curtos. */
-export function readTeams(msg: unknown): Teams | null {
+/** Quem mandou o sorteio e quem está na call agora (o que quem recebe sabe por conta própria). */
+export interface TeamsContext {
+  /** identidade de quem mandou (a do LiveKit, que o servidor assinou) */
+  sender: string;
+  /** nome de quem mandou, como esta tela conhece */
+  senderName: string;
+  /** identidade -> nome de quem está na call agora (inclui quem recebe) */
+  present: Map<string, string>;
+}
+
+/**
+ * Confere o que chegou pela call antes de mostrar. Recusa (null) se:
+ * - o formato estiver errado ou houver menos de 2 / mais de 4 times;
+ * - quem mandou não estiver na call;
+ * - alguém aparecer duas vezes, ou alguém que não está na call;
+ * - menos de 2 pessoas no total, ou times desequilibrados (mais de 1 de diferença).
+ * Nomes e autor vêm do que esta tela sabe, nunca do texto da mensagem.
+ */
+export function readTeams(msg: unknown, ctx: TeamsContext): Teams | null {
   if (!msg || typeof msg !== "object") return null;
   const m = msg as Record<string, unknown>;
   if (typeof m.id !== "string" || !Array.isArray(m.teams) || m.teams.length < 2 || m.teams.length > MAX_TEAMS) return null;
+  if (!ctx.present.has(ctx.sender)) return null;
+  const seen = new Set<string>();
   const teams: Team[] = [];
   for (const [i, t] of (m.teams as unknown[]).entries()) {
     const raw = t && typeof t === "object" ? (t as Record<string, unknown>) : null;
-    if (!raw || !Array.isArray(raw.members)) return null;
-    const members = (raw.members as unknown[])
-      .filter((x): x is Record<string, unknown> => !!x && typeof x === "object" && typeof (x as Record<string, unknown>).identity === "string")
-      .slice(0, 50)
-      .map((x) => ({ identity: String(x.identity).slice(0, 80), name: String(x.name ?? "Alguém").slice(0, 40) }));
+    if (!raw || !Array.isArray(raw.members) || raw.members.length > 50) return null;
+    const members: TeamMember[] = [];
+    for (const x of raw.members as unknown[]) {
+      const id = x && typeof x === "object" ? (x as Record<string, unknown>).identity : undefined;
+      if (typeof id !== "string" || seen.has(id) || !ctx.present.has(id)) return null;
+      seen.add(id);
+      members.push({ identity: id, name: (ctx.present.get(id) || "Alguém").slice(0, 40) });
+    }
     teams.push({ name: TEAM_STYLES[i].name, color: TEAM_STYLES[i].color, members });
   }
-  return { id: m.id.slice(0, 40), at: Number(m.at) || Date.now(), by: String(m.by ?? "Alguém").slice(0, 40), teams };
+  const sizes = teams.map((t) => t.members.length);
+  if (seen.size < 2 || Math.max(...sizes) - Math.min(...sizes) > 1) return null;
+  const at = Number(m.at);
+  return {
+    id: m.id.slice(0, 40),
+    at: Number.isFinite(at) && at > 0 ? Math.min(at, Date.now()) : Date.now(),
+    by: ctx.senderName.slice(0, 40),
+    teams,
+  };
 }

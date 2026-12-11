@@ -17,12 +17,13 @@ async def test_private_attachment_follows_current_dm_membership():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             sessions = []
+            tag = core.new_id() % 10**8  # cada rodada cadastra gente nova (o banco de teste é reaproveitado)
             for n in range(1, 4):
                 response = await client.post(
                     "/auth/register",
                     json={
-                        "email": f"synthetic-{n}@example.invalid",
-                        "username": f"synthetic{n}",
+                        "email": f"synthetic-{tag}-{n}@example.invalid",
+                        "username": f"synthetic{tag}{n}",
                         "display_name": f"Synthetic {n}",
                         "password": "correct horse battery staple",
                     },

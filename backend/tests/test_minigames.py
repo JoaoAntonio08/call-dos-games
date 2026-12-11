@@ -606,6 +606,22 @@ async def test_telepatia_clue_rules(call):
 
 
 @pytest.mark.asyncio
+async def test_telepatia_unicode_numbers_are_a_clean_400(call):
+    """Numerais Unicode ("²", "٣", "５") passam no isdigit do Python, mas não são número da dica nem carta: 400, nunca 500."""
+    g = await _telepatia(call)
+    g.first = g.turn = "azul"
+    for bad in ("²", "٣", "５", "½", " ", "-1", "10"):
+        with pytest.raises(HTTPException) as e:
+            await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target=bad), Auth(1, 1))
+        assert e.value.status_code == 400, bad
+    await mg.act_game("9", mg.ActIn(action="dica", text="xyzzy", target="9"), Auth(1, 1))
+    for bad in ("٣", "²", "１", "x", "25"):
+        with pytest.raises(HTTPException) as e:
+            await mg.act_game("9", mg.ActIn(action="toque", target=bad), Auth(2, 1))
+        assert e.value.status_code == 400, bad
+
+
+@pytest.mark.asyncio
 async def test_telepatia_touches_turns_and_end(call):
     g = await _telepatia(call)
     g.first = g.turn = "azul"

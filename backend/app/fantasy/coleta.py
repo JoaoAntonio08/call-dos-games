@@ -9,6 +9,8 @@ Regras (do plano aprovado):
 6. No fim de cada jogo: 1 súmula (os dois times) e nunca mais.
 7. As súmulas e a última olhada no placar ficam reservadas; a parcial ao vivo só usa o que sobra.
 8. Elencos: 1 vez por time, e de novo só depois de 14 dias, com folga no orçamento.
+9. Uma falha atinge só o recurso dela (um jogo, um placar, um elenco): ele espera em dobro a cada erro
+   (ou o que a fonte pedir no Retry-After) e o resto da volta, inclusive o fechamento das rodadas, segue.
 """
 
 from __future__ import annotations
@@ -18,10 +20,10 @@ import json
 import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable, TypeVar
 
 from .competicoes import COMPS
-from .fontes import Espn, EspnEvent, EspnTeam, FdMatch, FootballData, MatchSheet, espn_day, parse_time
+from .fontes import Espn, EspnEvent, EspnTeam, FdMatch, FootballData, MatchSheet, SourceBusy, espn_day, parse_time
 from .ligacao import link, name_score
 from .orcamento import Budget, live_interval
 from .rodadas import advance, assign_cup_rounds
@@ -39,6 +41,10 @@ LOOK_BACK = timedelta(days=4)
 # súmula de jogo rolando (parcial completa): de quanto em quanto tempo, se o teto do dia deixar
 LIVE_SHEET_EVERY = timedelta(minutes=20)
 SKIP = ("POSTPONED", "CANCELLED", "SUSPENDED", "AWARDED")
+# depois de um erro o recurso espera 2, 4, 8... minutos (até 2 h) antes de tentar de novo
+BACKOFF_BASE = timedelta(minutes=2)
+BACKOFF_MAX = timedelta(hours=2)
+T = TypeVar("T")
 
 
 def utcnow() -> datetime:
@@ -68,15 +74,68 @@ class Coleta:
         at = await self.synced(key)
         return at is None or self.now() - at >= every
 
+    # ---------------------------------------------------------------- erros: cada recurso espera o seu
+    async def blocked(self, *resources: str) -> bool:
+        """Algum destes recursos (ou a fonte inteira) está esperando depois de um erro?"""
+        until = await self.db.fetchval(
+            "SELECT max(retry_at) FROM fantasy_sync WHERE key = ANY($1::text[])", [f"erro:{r}" for r in resources]
+        )
+        return until is not None and until > self.now()
+
+    async def failed(self, resource: str, wait: float | None = None) -> None:
+        fails = await self.db.fetchval(
+            """
+            INSERT INTO fantasy_sync (key, at, fails) VALUES ($1, $2, 1)
+            ON CONFLICT (key) DO UPDATE SET at = EXCLUDED.at, fails = fantasy_sync.fails + 1 RETURNING fails
+            """,
+            f"erro:{resource}", self.now(),
+        )
+        delay = timedelta(seconds=wait) if wait is not None else min(BACKOFF_MAX, BACKOFF_BASE * 2 ** min(fails - 1, 10))
+        await self.db.execute("UPDATE fantasy_sync SET retry_at = $2 WHERE key = $1", f"erro:{resource}", self.now() + delay)
+
+    async def recovered(self, resource: str) -> None:
+        await self.db.execute("DELETE FROM fantasy_sync WHERE key = $1", f"erro:{resource}")
+
+    async def attempt(self, resource: str, source: str, call: Callable[[], Awaitable[T]]) -> tuple[bool, T | None]:
+        """Faz a chamada; se der erro, só este recurso espera (e a fonte toda, se ela pediu para voltar depois)."""
+        try:
+            out = await call()
+        except asyncio.CancelledError:
+            raise
+        except SourceBusy as e:
+            log.warning("fantasy: %s pediu para esperar (%s, Retry-After %s)", source, e, e.retry_after)
+            await self.failed(source, e.retry_after)
+            await self.failed(resource, e.retry_after)
+            return False, None
+        except Exception as e:  # noqa: BLE001
+            log.warning("fantasy: %s falhou (%s)", resource, type(e).__name__)
+            await self.failed(resource)
+            return False, None
+        await self.recovered(resource)
+        return True, out
+
+    async def stage(self, name: str, call: Callable[[], Awaitable[int]]) -> int:
+        """Uma etapa da volta: se quebrar por algo inesperado, as outras seguem."""
+        try:
+            return int(await call() or 0)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("fantasy: etapa %s falhou", name)
+            return 0
+
     async def active_comps(self) -> list[str]:
         rows = await self.db.fetch("SELECT DISTINCT comp FROM fantasy_server_comps")
         return [r["comp"] for r in rows if r["comp"] in COMPS]
 
     # ---------------------------------------------------------------- tabela (football-data)
     async def refresh_calendar(self, code: str) -> int:
-        if not self.fd:
+        if not self.fd or await self.blocked(f"fd:{code}", "football-data"):
             return 0
-        matches = await self.fd.season_matches(code)
+        fd = self.fd
+        ok, matches = await self.attempt(f"fd:{code}", "football-data", lambda: fd.season_matches(code))
+        if not ok or matches is None:
+            return 0
         assign_cup_rounds(matches)
         await self.save_calendar(code, matches)
         await self.mark(f"fd:{code}")
@@ -129,9 +188,12 @@ class Coleta:
         have = await self.db.fetchval("SELECT count(*) FROM fantasy_comp_teams WHERE comp = $1 AND season = $2", code, season)
         if have and not await self.due(f"teams:{code}:{season}", timedelta(days=30)):
             return False
-        if not await self.budget.take(self.db, reserve):
+        if await self.blocked(f"teams:{code}", "espn") or not await self.budget.take(self.db, reserve):
             return False
-        await self.save_teams(code, season, await self.espn.teams(COMPS[code].espn))
+        ok, teams = await self.attempt(f"teams:{code}", "espn", lambda: self.espn.teams(COMPS[code].espn))
+        if not ok or teams is None:
+            return False
+        await self.save_teams(code, season, teams)
         await self.mark(f"teams:{code}:{season}")
         return True
 
@@ -186,9 +248,16 @@ class Coleta:
         )
         done = 0
         for r in rows:
+            team = r["team_id"]
+            if await self.blocked("espn"):
+                break
+            if await self.blocked(f"roster:{team}"):
+                continue
             if await self.budget.left(self.db) - reserve < ROSTER_SPARE or not await self.budget.take(self.db, reserve):
                 break
-            players = await self.espn.roster(COMPS[code].espn, r["team_id"])
+            ok, players = await self.attempt(f"roster:{team}", "espn", lambda t=team: self.espn.roster(COMPS[code].espn, t))
+            if not ok or players is None:
+                continue
             for p in players:
                 await self.db.execute(
                     """
@@ -240,6 +309,10 @@ class Coleta:
         for (code, day), items in groups.items():
             should_be_over = any(now - p["kickoff"] >= MATCH_LENGTH for p in items)
             key = f"sb:{code}:{day}"
+            if await self.blocked("espn"):
+                break
+            if await self.blocked(key):
+                continue
             if every is not None:
                 if not await self.due(key, timedelta(seconds=every)):
                     continue
@@ -252,10 +325,11 @@ class Coleta:
                 continue
             if not ok:
                 continue
-            events = await self.espn.scoreboard(COMPS[code].espn, day)
+            got, events = await self.attempt(key, "espn", lambda c=code, d=day: self.espn.scoreboard(COMPS[c].espn, d))
             await self.mark(key)
             calls += 1
-            await self.apply_scoreboard(code, events)
+            if got and events is not None:
+                await self.stage(f"placar {code} {day}", lambda c=code, ev=events: self._apply(c, ev))
         return calls
 
     async def apply_scoreboard(self, code: str, events: list[EspnEvent]) -> None:
@@ -322,13 +396,32 @@ class Coleta:
         for r in rows:
             # a reserva já conta com esta súmula: pode gastar até ela
             reserve = max(0, reserve - 1)
+            if await self.blocked("espn"):
+                break
+            if await self.blocked(f"sheet:{r['id']}"):
+                continue
             if not await self.budget.take(self.db, reserve):
                 break
-            sheet = await self.espn.summary(COMPS[r["comp"]].espn, r["espn_id"])
-            if sheet:
-                await self.save_sheet(r["id"], sheet)
+            if await self._sheet(f"sheet:{r['id']}", r):
                 done += 1
         return done
+
+    async def _sheet(self, resource: str, r) -> bool:
+        """Busca e grava uma súmula; erro em qualquer das duas coisas só atinge este jogo."""
+        ok, sheet = await self.attempt(resource, "espn", lambda: self.espn.summary(COMPS[r["comp"]].espn, r["espn_id"]))
+        if not ok or not sheet:
+            return False
+        try:
+            await self.save_sheet(r["id"], sheet)
+        except Exception:  # noqa: BLE001
+            log.exception("fantasy: gravar a súmula do jogo %s falhou", r["id"])
+            await self.failed(resource)
+            return False
+        return True
+
+    async def _apply(self, code: str, events: list[EspnEvent]) -> int:
+        await self.apply_scoreboard(code, events)
+        return 1
 
     async def fetch_live_sheets(self, reserve: int) -> int:
         """Súmula dos jogos rolando, para a parcial completa. Só gasta o que sobra além da reserva das súmulas finais."""
@@ -343,14 +436,14 @@ class Coleta:
         done = 0
         for r in rows:
             key = f"live:{r['id']}"
-            if not await self.due(key, LIVE_SHEET_EVERY):
+            if await self.blocked("espn"):
+                break
+            if await self.blocked(key) or not await self.due(key, LIVE_SHEET_EVERY):
                 continue
             if not await self.budget.take(self.db, reserve):
                 break
-            sheet = await self.espn.summary(COMPS[r["comp"]].espn, r["espn_id"])
             await self.mark(key)
-            if sheet:
-                await self.save_sheet(r["id"], sheet)
+            if await self._sheet(key, r):
                 done += 1
         return done
 
@@ -411,47 +504,58 @@ class Coleta:
             return out
         for code in comps:
             if self.fd and await self.due(f"fd:{code}", CALENDAR_EVERY):
-                try:
-                    await self.refresh_calendar(code)
-                    out["calendar"] += 1
-                except Exception as e:  # noqa: BLE001
-                    log.warning("fantasy: tabela %s falhou (%s)", code, type(e).__name__)
+                out["calendar"] += 1 if await self.stage(f"tabela {code}", lambda c=code: self.refresh_calendar(c)) else 0
+
+        async def reserve_now() -> int:
+            return self.reserve_for(await self.pending())
+
+        reserve = await reserve_now()
+        out["sheets"] += await self.stage("súmulas", lambda: self.fetch_sheets(reserve))
         pending = await self.pending()
         reserve = self.reserve_for(pending)
-        out["sheets"] += await self.fetch_sheets(reserve)
-        pending = await self.pending()
-        reserve = self.reserve_for(pending)
-        out["scoreboards"] += await self.poll_scoreboards(pending, reserve)
+        out["scoreboards"] += await self.stage("placares", lambda: self.poll_scoreboards(pending, reserve))
         # placar novo pode ter fechado jogo: súmula já nesta volta
-        pending = await self.pending()
-        out["sheets"] += await self.fetch_sheets(self.reserve_for(pending))
-        reserve = self.reserve_for(await self.pending())
-        out["live_sheets"] += await self.fetch_live_sheets(reserve)
+        reserve = await reserve_now()
+        out["sheets"] += await self.stage("súmulas", lambda: self.fetch_sheets(reserve))
+        reserve = await reserve_now()
+        out["live_sheets"] += await self.stage("súmulas ao vivo", lambda: self.fetch_live_sheets(reserve))
         for code in comps:
-            if await self.ensure_teams(code, reserve):
-                out["teams"] += 1
-            out["rosters"] += await self.fill_rosters(code, reserve)
-            await self.map_by_name(code)
-        # pontos, preços e rodadas: só banco, nenhuma chamada
+            out["teams"] += await self.stage(f"times {code}", lambda c=code: self.ensure_teams(c, reserve))
+            out["rosters"] += await self.stage(f"elencos {code}", lambda c=code: self.fill_rosters(c, reserve))
+            await self.stage(f"nomes {code}", lambda c=code: self.map_by_name(c))
+        # pontos, preços e rodadas: só banco, nenhuma chamada, e sempre roda (mesmo com a coleta falhando)
         for code in comps:
-            closed = await advance(self.db, code, self.now())
-            out["rounds"] += len(closed)
+            closed: list[int] = []
+
+            async def step(c: str = code) -> int:
+                closed.extend(await advance(self.db, c, self.now()))
+                return len(closed)
+
+            out["rounds"] += await self.stage(f"rodadas {code}", step)
             await self.social(code, closed)
         return out
 
     async def social(self, code: str, closed: list[int]) -> None:
-        """Resumo no chat das rodadas que fecharam e lembrete do mercado (nunca derruba o laço)."""
-        from .social import remind, round_closed  # noqa: PLC0415
+        """Resumo no chat das rodadas que fecharam e lembrete do mercado (nunca derruba o laço).
+
+        A fila (fantasy_posts) é a fonte de verdade: rodada fechada há pouco sem linha na fila entra de novo,
+        e o que falhou antes sai agora, se já venceu a espera.
+        """
+        from .social import deliver, enqueue_recent, enqueue_round, remind  # noqa: PLC0415
 
         try:
-            if closed:
-                season = await self.season_of(code)
-                for rnd in closed:
-                    await round_closed(self.db, code, season, rnd)
+            season = await self.season_of(code)
+            for rnd in closed:
+                if season is not None:
+                    await enqueue_round(self.db, code, season, rnd)
+            await enqueue_recent(self.db, code, self.now())
+            await deliver(self.db, self.now(), code)
+        except Exception:  # noqa: BLE001
+            log.exception("fantasy: resumo de %s falhou", code)
+        try:
             await remind(self.db, code, self.now())
         except Exception:  # noqa: BLE001
-            log.exception("fantasy: resumo/lembrete de %s falhou", code)
-
+            log.exception("fantasy: lembrete de %s falhou", code)
 
 async def fantasy_loop() -> None:
     """Roda junto com a API. Sem a chave do football-data, fica parado (não há tabela para seguir)."""

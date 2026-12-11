@@ -154,7 +154,24 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
                     match32, pid, 10.0 if pid == body["captain"] else 1.0,
                 )
             end = kickoff + timedelta(hours=3)
+            # auditoria P1: se a pontuação dos times quebra no meio, a rodada NÃO fica fechada (nem os preços mudam)
+            from app.fantasy import rodadas as rod
+
+            prices_before = await db.fetch("SELECT player_id, price FROM fantasy_prices WHERE comp = 'BSA' ORDER BY player_id")
+
+            async def boom(*_a, **_k):
+                raise RuntimeError("queda no meio da pontuação")
+
+            real_score = rod.score_lineups
+            monkeypatch.setattr(rod, "score_lineups", boom)
+            with pytest.raises(RuntimeError):
+                await advance(db, "BSA", end)
+            assert await db.fetchval("SELECT count(*) FROM fantasy_rounds WHERE comp = 'BSA' AND round = 32") == 0
+            assert await db.fetch("SELECT player_id, price FROM fantasy_prices WHERE comp = 'BSA' ORDER BY player_id") == prices_before
+            monkeypatch.setattr(rod, "score_lineups", real_score)
+            # a próxima volta fecha certinho, com os pontos
             await advance(db, "BSA", end)
+            assert await db.fetchval("SELECT count(*) FROM fantasy_lineups WHERE comp = 'BSA' AND round = 32 AND points IS NULL") == 0
             monkeypatch.setattr(rotas, "now", lambda: end)
             r = await client.get(f"/servers/{srv}/fantasy/BSA/ranking", headers=h_friend)
             rk = r.json()
@@ -175,9 +192,30 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
                 "INSERT INTO channels (id, server_id, type, name, position) VALUES ($1, $3, 'text', 'geral', 0), ($2, $3, 'voice', 'Sala', 1)",
                 text_ch, voice_ch, srv,
             )
-            assert await social.round_closed(db, "BSA", 2026, 32) == 1
-            assert await social.round_closed(db, "BSA", 2026, 32) == 0  # uma vez só
-            msg = await db.fetchrow("SELECT content, embeds, author_name FROM messages WHERE channel_id = $1 AND webhook_id = $2", text_ch, social.BOT_ID)
+            # auditoria: envio que falha fica na fila e sai na próxima volta, uma vez só
+            real_say = social.say
+
+            async def say_down(*_a, **_k):
+                raise RuntimeError("chat fora do ar")
+
+            monkeypatch.setattr(social, "say", say_down)
+            assert await social.round_closed(db, "BSA", 2026, 32) == 0
+            row = await db.fetchrow("SELECT status, attempts, message_id, next_try FROM fantasy_posts WHERE server_id = $1 AND round = 32 AND kind = 'resumo'", srv)
+            assert row["status"] == "pending" and row["attempts"] == 1 and row["message_id"] is not None
+            reserved = row["message_id"]
+            monkeypatch.setattr(social, "say", real_say)
+            assert await social.round_closed(db, "BSA", 2026, 32) == 0  # ainda esperando o backoff
+            later = row["next_try"] + timedelta(seconds=1)
+            assert (await social.deliver(db, later, "BSA"))["sent"] >= 1
+            assert await social.round_closed(db, "BSA", 2026, 32, now=later) == 0  # uma vez só
+            # mesma mensagem reservada mandada de novo (o envio deu certo mas a confirmação não): não duplica
+            assert await social._deliver_one(db, srv, "BSA", 2026, 32, "resumo", message_id=reserved)
+            msgs = await db.fetch(
+                "SELECT id, content, embeds, author_name FROM messages WHERE channel_id = $1 AND webhook_id = $2 ORDER BY id", text_ch, social.BOT_ID
+            )
+            summaries = [m for m in msgs if m["embeds"] not in (None, "[]", [])]
+            assert len(summaries) == 1 and summaries[0]["id"] == reserved
+            msg = summaries[0]
             card = __import__("json").loads(msg["embeds"])[0] if isinstance(msg["embeds"], str) else msg["embeds"][0]
             assert msg["author_name"] == "Fantasy" and card["title"].startswith("Rodada 32 fechada")
             assert "Mito da rodada:** Técnico 1" in card["description"]

@@ -2,7 +2,8 @@
 
 Jogo terminado e pontuado: pontos completos (fantasy_scores).
 Jogo rolando com súmula ao vivo (a coleta lê a cada ~20 min): pontos completos até ali, com desarmes do setor e
-"sem sofrer gol" provisório de quem está em campo.
+"sem sofrer gol" provisório de quem está em campo. O placar ao vivo é mais novo que a súmula: gol ou cartão que
+já está no placar e ainda não na súmula soma por cima (só a diferença, para não contar duas vezes).
 Jogo rolando ainda sem súmula: gols, cartões e gol contra do placar ao vivo (fantasy_matches.live).
 O técnico pontua pelo placar parcial.
 """
@@ -21,8 +22,9 @@ CACHE_SECONDS = 30.0
 _cache: dict[tuple, tuple[float, dict]] = {}
 
 
-def live_points(events: list[dict]) -> dict[int, float]:
-    out: dict[int, float] = {}
+def live_counts(events: list[dict]) -> dict[int, dict[str, int]]:
+    """Quantos gols, cartões e gols contra cada jogador tem no placar ao vivo."""
+    out: dict[int, dict[str, int]] = {}
     reds = {e.get("player") for e in events if e.get("kind") == "vermelho"}
     for e in events:
         pid, kind = e.get("player"), LIVE_KIND.get(e.get("kind") or "")
@@ -30,8 +32,29 @@ def live_points(events: list[dict]) -> dict[int, float]:
             continue
         if kind == "CA" and pid in reds:
             continue  # o vermelho já conta (segundo amarelo)
-        out[int(pid)] = out.get(int(pid), 0.0) + TABELA[kind]
+        c = out.setdefault(int(pid), {})
+        c[kind] = c.get(kind, 0) + 1
     return out
+
+
+def live_points(events: list[dict]) -> dict[int, float]:
+    return {pid: sum(TABELA[k] * n for k, n in c.items()) for pid, c in live_counts(events).items()}
+
+
+def reconcile(sheet: dict[int, dict], events: list[dict], live: dict[int, float], goals: dict[int, int]) -> None:
+    """Soma o que o placar ao vivo já tem e a súmula (mais velha) ainda não: só a diferença de cada scout."""
+    for pid, counts in live_counts(events).items():
+        have = sheet.get(pid, {})
+        if counts.get("CV") and not have.get("CV") and have.get("CA"):
+            # segundo amarelo depois da súmula: o vermelho entra e o amarelo que a súmula contou sai
+            live[pid] = live.get(pid, 0.0) - TABELA["CA"] * int(have["CA"])
+        for kind, n in counts.items():
+            extra = n - int(have.get(kind, 0) or 0)
+            if extra <= 0:
+                continue
+            live[pid] = live.get(pid, 0.0) + TABELA[kind] * extra
+            if kind == "G":
+                goals[pid] = goals.get(pid, 0) + extra
 
 
 def coach_live(gf: int | None, ga: int | None) -> float | None:
@@ -72,10 +95,11 @@ async def round_state(db, comp: str, season: int, rnd: int) -> dict:
         if r["live_state"] not in ("in", "post"):
             continue
         live_teams.update(teams)
+        events = r["live"] if isinstance(r["live"], list) else json.loads(r["live"] or "[]")
         if r["sheet_at"] is not None:
-            await _from_sheet(db, r, live, goals, assists)
+            sheet = await _from_sheet(db, r, live, goals, assists)
+            reconcile(sheet, events, live, goals)
         else:
-            events = r["live"] if isinstance(r["live"], list) else json.loads(r["live"] or "[]")
             for pid, pts in live_points(events).items():
                 live[pid] = live.get(pid, 0.0) + pts
             for e in events:
@@ -98,8 +122,8 @@ async def round_state(db, comp: str, season: int, rnd: int) -> dict:
     return out
 
 
-async def _from_sheet(db, m, live: dict[int, float], goals: dict[int, int], assists: dict[int, int]) -> None:
-    """Pontos até agora de um jogo rolando, pela última súmula ao vivo."""
+async def _from_sheet(db, m, live: dict[int, float], goals: dict[int, int], assists: dict[int, int]) -> dict[int, dict]:
+    """Pontos até agora de um jogo rolando, pela última súmula ao vivo. Devolve os scouts de cada um na súmula."""
     lines = await db.fetch(
         """
         SELECT s.player_id, s.team_id, s.minutes, COALESCE(s.pos, p.pos) AS pos, s.stats
@@ -108,6 +132,7 @@ async def _from_sheet(db, m, live: dict[int, float], goals: dict[int, int], assi
         m["id"],
     )
     ds = split_tackles([(x["player_id"], x["team_id"], x["pos"], x["minutes"]) for x in lines], team_tackles(m["tackles"]))
+    scouts: dict[int, dict] = {}
     for x in lines:
         stats = x["stats"] if isinstance(x["stats"], dict) else json.loads(x["stats"] or "{}")
         conceded = m["away_goals"] if x["team_id"] == m["home"] else m["home_goals"]
@@ -118,6 +143,8 @@ async def _from_sheet(db, m, live: dict[int, float], goals: dict[int, int], assi
             goals[x["player_id"]] = goals.get(x["player_id"], 0) + int(sc.scouts["G"])
         if sc.scouts.get("A"):
             assists[x["player_id"]] = assists.get(x["player_id"], 0) + int(sc.scouts["A"])
+        scouts[x["player_id"]] = sc.scouts
+    return scouts
 
 
 def lineup_partial(lineup: dict, state: dict, mult: float):

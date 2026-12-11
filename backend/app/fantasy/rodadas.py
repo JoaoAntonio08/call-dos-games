@@ -13,6 +13,7 @@ do jogo mais antigo para o mais novo.
 from __future__ import annotations
 
 import json
+import logging
 import statistics
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,6 +21,8 @@ from datetime import datetime, timedelta
 from .liga import score_lineups, snapshot
 from .pontos import TEC, coach_id, score_coach, score_player, split_tackles
 from .preco import initial_price, next_price
+
+log = logging.getLogger("fantasy")
 
 WINDOW = timedelta(days=4)
 GIVE_UP = timedelta(days=3)  # sem súmula 3 dias depois (a ESPN não tem o jogo): a rodada não espera mais
@@ -60,36 +63,47 @@ async def score_matches(db) -> int:
     rows = await db.fetch(
         "SELECT id, comp, season, round, home_goals, away_goals, espn_id, tackles FROM fantasy_matches WHERE stats_done AND NOT scored ORDER BY kickoff LIMIT 40"
     )
+    done = 0
     for m in rows:
-        # quem entrou do banco vem sem posição na súmula: vale a posição conhecida dele
-        lines = await db.fetch(
-            """
-            SELECT s.player_id, s.team_id, s.minutes, COALESCE(s.pos, p.pos) AS pos, s.stats
-            FROM fantasy_player_stats s JOIN fantasy_players p ON p.id = s.player_id WHERE s.match_id = $1
-            """,
-            m["id"],
-        )
-        teams = await db.fetch(
-            "SELECT DISTINCT team_id FROM fantasy_player_stats WHERE match_id = $1", m["id"]
-        )
-        home_team = await _home_team(db, m["id"])
-        ds = split_tackles([(ln["player_id"], ln["team_id"], ln["pos"], ln["minutes"]) for ln in lines], team_tackles(m["tackles"]))
-        async with db.acquire() as con, con.transaction():
-            for ln in lines:
-                stats = ln["stats"] if isinstance(ln["stats"], dict) else json.loads(ln["stats"] or "{}")
-                is_home = ln["team_id"] == home_team
-                conceded = m["away_goals"] if is_home else m["home_goals"]
-                sc = score_player(stats, ln["pos"], ln["minutes"], conceded, ds.get(ln["player_id"], 0.0))
-                await _save_score(con, m, ln["player_id"], is_home, sc.points, sc.scouts, ln["minutes"])
-            for t in teams:
-                tid = t["team_id"]
-                is_home = tid == home_team
-                gf, ga = (m["home_goals"], m["away_goals"]) if is_home else (m["away_goals"], m["home_goals"])
-                await _ensure_coach(con, tid)
-                sc = score_coach(gf, ga)
-                await _save_score(con, m, coach_id(tid), is_home, sc.points, sc.scouts, 90)
-            await con.execute("UPDATE fantasy_matches SET scored = true WHERE id = $1", m["id"])
-    return len(rows)
+        try:
+            await _score_match(db, m)
+            done += 1
+        except Exception:  # noqa: BLE001
+            # um jogo com súmula estranha não segura os outros; a rodada dele espera (round_done olha "scored")
+            log.exception("fantasy: pontuar o jogo %s falhou", m["id"])
+    return done
+
+
+async def _score_match(db, m) -> None:
+    """Pontos de um jogo (jogadores e os dois técnicos) numa transação."""
+    # quem entrou do banco vem sem posição na súmula: vale a posição conhecida dele
+    lines = await db.fetch(
+        """
+        SELECT s.player_id, s.team_id, s.minutes, COALESCE(s.pos, p.pos) AS pos, s.stats
+        FROM fantasy_player_stats s JOIN fantasy_players p ON p.id = s.player_id WHERE s.match_id = $1
+        """,
+        m["id"],
+    )
+    teams = await db.fetch(
+        "SELECT DISTINCT team_id FROM fantasy_player_stats WHERE match_id = $1", m["id"]
+    )
+    home_team = await _home_team(db, m["id"])
+    ds = split_tackles([(ln["player_id"], ln["team_id"], ln["pos"], ln["minutes"]) for ln in lines], team_tackles(m["tackles"]))
+    async with db.acquire() as con, con.transaction():
+        for ln in lines:
+            stats = ln["stats"] if isinstance(ln["stats"], dict) else json.loads(ln["stats"] or "{}")
+            is_home = ln["team_id"] == home_team
+            conceded = m["away_goals"] if is_home else m["home_goals"]
+            sc = score_player(stats, ln["pos"], ln["minutes"], conceded, ds.get(ln["player_id"], 0.0))
+            await _save_score(con, m, ln["player_id"], is_home, sc.points, sc.scouts, ln["minutes"])
+        for t in teams:
+            tid = t["team_id"]
+            is_home = tid == home_team
+            gf, ga = (m["home_goals"], m["away_goals"]) if is_home else (m["away_goals"], m["home_goals"])
+            await _ensure_coach(con, tid)
+            sc = score_coach(gf, ga)
+            await _save_score(con, m, coach_id(tid), is_home, sc.points, sc.scouts, 90)
+        await con.execute("UPDATE fantasy_matches SET scored = true WHERE id = $1", m["id"])
 
 
 def team_tackles(raw) -> dict[int, int]:
@@ -177,7 +191,7 @@ async def current_round(db, comp: str, now: datetime) -> RoundInfo | None:
 async def round_matches(db, comp: str, season: int, rnd: int) -> list[dict]:
     """Os jogos que valem na rodada: os da rodada perto da data da maioria (remarcado para longe fica de fora)."""
     rows = [dict(r) for r in await db.fetch(
-        "SELECT id, kickoff, status, stats_done, live_state FROM fantasy_matches WHERE comp = $1 AND season = $2 AND round = $3 AND status <> ALL($4::text[])",
+        "SELECT id, kickoff, status, stats_done, scored, live_state FROM fantasy_matches WHERE comp = $1 AND season = $2 AND round = $3 AND status <> ALL($4::text[])",
         comp, season, rnd, list(SKIP),
     )]
     if not rows:
@@ -188,6 +202,8 @@ async def round_matches(db, comp: str, season: int, rnd: int) -> list[dict]:
 
 def round_done(matches: list[dict], now: datetime) -> bool:
     for m in matches:
+        if m["stats_done"] and not m.get("scored", True) and now - m["kickoff"] < GIVE_UP:
+            return False  # súmula chegou mas ainda não virou ponto: espera a próxima volta pontuar
         if m["stats_done"] or m["live_state"] in ("postponed", "canceled"):
             continue
         if now - m["kickoff"] >= GIVE_UP:
@@ -197,16 +213,22 @@ def round_done(matches: list[dict], now: datetime) -> bool:
 
 
 async def close_round(db, comp: str, season: int, rnd: int, match_ids: list[int]) -> int:
-    """Fecha a rodada: grava os pontos de cada um e muda os preços. Devolve quantos preços mudaram."""
-    pts = {
-        r["player_id"]: float(r["points"])
-        for r in await db.fetch(
-            "SELECT player_id, sum(points) AS points FROM fantasy_scores WHERE match_id = ANY($1::bigint[]) AND minutes > 0 GROUP BY player_id",
-            match_ids,
-        )
-    }
+    """Fecha a rodada numa transação só: marca a rodada, muda os preços e grava os pontos de cada time.
+
+    Se qualquer parte falhar, nada fica gravado e a próxima volta do laço tenta de novo (a rodada nunca fica
+    fechada com pontos pela metade). Devolve quantos preços mudaram.
+    """
     changed = 0
     async with db.acquire() as con, con.transaction():
+        # trava a rodada: duas voltas ao mesmo tempo não fecham a mesma rodada duas vezes
+        await con.execute("SELECT pg_advisory_xact_lock(hashtext($1))", f"fantasy-round:{comp}:{season}:{rnd}")
+        pts = {
+            r["player_id"]: float(r["points"])
+            for r in await con.fetch(
+                "SELECT player_id, sum(points) AS points FROM fantasy_scores WHERE match_id = ANY($1::bigint[]) AND minutes > 0 GROUP BY player_id",
+                match_ids,
+            )
+        }
         inserted = await con.fetchval(
             "INSERT INTO fantasy_rounds (comp, season, round, closed_at) VALUES ($1, $2, $3, now()) ON CONFLICT DO NOTHING RETURNING round",
             comp, season, rnd,
@@ -237,6 +259,7 @@ async def close_round(db, comp: str, season: int, rnd: int, match_ids: list[int]
                     "UPDATE fantasy_prices SET variation = 0 WHERE comp = $1 AND season = $2 AND player_id = $3 AND variation <> 0",
                     comp, season, p["player_id"],
                 )
+        await score_lineups(con, comp, season, rnd, match_ids)
     return changed
 
 
@@ -267,7 +290,6 @@ async def advance(db, comp: str, now: datetime) -> list[int]:
                 break
             ids = [m["id"] for m in ms]
             await close_round(db, comp, info.season, info.round, ids)
-            await score_lineups(db, comp, info.season, info.round, ids)
             closed.append(info.round)
         info = await current_round(db, comp, now)
     return closed

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RoomEvent, Track, type RemoteParticipant } from "livekit-client";
 import { api, upload } from "./api";
 import { gateway, loadQueue, nameInChannel, setQueue, useNameInChannel, useStore } from "./store";
@@ -62,6 +62,17 @@ function loadPrefs(): VoicePrefs {
     return { ...DEFAULT_PREFS, ...saved };
   } catch {
     return DEFAULT_PREFS;
+  }
+}
+
+/** Volumes e mudos por pessoa que ficaram salvos (objeto vazio se não houver ou estiver estragado). */
+function readStored<T>(key: "cdg:vol" | "cdg:mudos"): Record<string, T> {
+  if (typeof window === "undefined") return {};
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
   }
 }
 
@@ -239,31 +250,27 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const yt = useYouTubeSync(call.room, call.flash, onEnded, isDj);
   const [joining, setJoining] = useState<string | null>(null);
   const [deaf, setDeafState] = useState(false);
-  const [prefs, setPrefsState] = useState<VoicePrefs>(DEFAULT_PREFS);
+  // o VoiceProvider só monta no navegador, já logado: dá para ler o que ficou salvo direto no estado inicial
+  const [prefs, setPrefsState] = useState<VoicePrefs>(() => (typeof window === "undefined" ? DEFAULT_PREFS : loadPrefs()));
   const [pttDown, setPttDown] = useState(false);
-  const [voiceVol, setVV] = useState<Record<string, number>>({});
+  const [voiceVol, setVV] = useState<Record<string, number>>(() => readStored("cdg:vol"));
   const [screenVol, setSV] = useState<Record<string, number>>({});
-  const [localMute, setLM] = useState<Record<string, boolean>>({});
+  const [localMute, setLM] = useState<Record<string, boolean>>(() => readStored("cdg:mudos"));
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [spin, setSpin] = useState<Spin | null>(null);
   const [teams, setTeams] = useState<Teams | null>(null);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
   const prefsRef = useRef(prefs);
-  prefsRef.current = prefs;
   const deafRef = useRef(deaf);
-  deafRef.current = deaf;
   const strokesRef = useRef(strokes);
-  strokesRef.current = strokes;
-
-  useEffect(() => {
-    setPrefsState(loadPrefs());
-    try {
-      setVV(JSON.parse(localStorage.getItem("cdg:vol") || "{}"));
-      setLM(JSON.parse(localStorage.getItem("cdg:mudos") || "{}"));
-    } catch {
-      /* nada salvo */
-    }
-  }, []);
+  const channelRef = useRef(channelId);
+  // as funções que rodam fora do render (canal de dados, atalhos) leem o valor mais novo por aqui
+  useLayoutEffect(() => {
+    prefsRef.current = prefs;
+    deafRef.current = deaf;
+    strokesRef.current = strokes;
+    channelRef.current = channelId;
+  });
 
   const setPrefs = useCallback((p: Partial<VoicePrefs>) => {
     setPrefsState((cur) => {
@@ -305,14 +312,17 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
 
   /* ---------------- estado de voz para o servidor (quem está em cada canal) ---------------- */
   const local = call.peers.find((p) => p.isLocal);
-  const [away, setAway] = useState(false);
-  // trocou de call ou saiu: o "já volto" não vai junto
-  useEffect(() => setAway(false), [channelId]);
+  // "já volto": vale só na call em que foi marcado (trocou de call ou saiu, não vai junto)
+  const [awayIn, setAwayIn] = useState<string | null>(null);
+  const away = !!channelId && awayIn === channelId;
+  const setAway = useCallback((v: boolean) => setAwayIn(v ? channelRef.current : null), []);
   // voltou a falar (com o microfone aberto): já voltou
   const talking = !!local?.speaking && !!local?.micOn;
-  useEffect(() => {
-    if (talking) setAway(false);
-  }, [talking]);
+  const [wasTalking, setWasTalking] = useState(talking);
+  if (talking !== wasTalking) {
+    setWasTalking(talking);
+    if (talking && awayIn !== null) setAwayIn(null);
+  }
   const report = useCallback(() => {
     if (!channelId) return;
     gateway.send({
@@ -390,18 +400,24 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     [call, channelId, joining],
   );
 
-  // a call caiu de vez (erro): limpa o canal
-  useEffect(() => {
-    if ((call.status === "error" || call.status === "disconnected") && channelId) {
-      setChannelId(null);
-      setStrokes([]);
-      setSpin(null);
-      setTeams(null);
-      // saiu porque entrou em outro aparelho: o outro já avisou o servidor, não apaga a presença dele
-      if (call.endReason !== "elsewhere") gateway.send({ op: "voice", channel_id: null });
-    }
-    if (call.status === "error") setJoining(null);
-  }, [call.status, call.endReason, channelId]);
+  // a call caiu de vez (erro ou desconectou): limpa o canal na hora em que cai
+  const onDrop = call.onDrop;
+  useEffect(
+    () =>
+      onDrop((status, reason) => {
+        if (channelRef.current) {
+          channelRef.current = null;
+          setChannelId(null);
+          setStrokes([]);
+          setSpin(null);
+          setTeams(null);
+          // saiu porque entrou em outro aparelho: o outro já avisou o servidor, não apaga a presença dele
+          if (reason !== "elsewhere") gateway.send({ op: "voice", channel_id: null });
+        }
+        if (status === "error") setJoining(null);
+      }),
+    [onDrop],
+  );
 
   // a call foi para outro aparelho seu (ex.: entrou pelo celular): avisa em qualquer tela
   useEffect(() => {
@@ -654,8 +670,12 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         } else if (msg.type === "stroke-sync") gotSync = true;
       } else if (topic === "spin" && Array.isArray(msg.options)) {
         setSpin(msg as unknown as Spin);
-      } else if (topic === "times") {
-        const t = readTeams(msg);
+      } else if (topic === "times" && p) {
+        // o sorteio só vale com gente que está na call, sem repetir e equilibrado; o autor é quem o LiveKit diz que mandou
+        const chan = room.name.replace(/^cdg-/, "");
+        const present = new Map<string, string>([[room.localParticipant.identity, nameInChannel(chan, room.localParticipant.identity, room.localParticipant.name || "Você")]]);
+        for (const r of room.remoteParticipants.values()) present.set(r.identity, nameInChannel(chan, r.identity, r.name || "Alguém"));
+        const t = readTeams(msg, { sender: p.identity, senderName: name, present });
         if (t) setTeams(t);
       }
     };
@@ -1019,9 +1039,13 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // sair da call ao fazer logout
-  useEffect(() => {
-    if (!me && channelId) void leave();
-  }, [me, channelId, leave]);
+  useEffect(
+    () =>
+      useStore.subscribe((s, prev) => {
+        if (prev.me && !s.me && channelRef.current) void leaveRef.current();
+      }),
+    [],
+  );
 
   const value = useMemo<VoiceCtx>(
     () => ({
@@ -1066,7 +1090,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       isDj,
       clip,
     }),
-    [call, yt, channelId, joining, deaf, prefs, pttDown, voiceVol, screenVol, localMute, setLocalMute, serverMute, serverDeaf, strokes, spin, teams, reactions, join, leave, setDeaf, setPrefs, setVoiceVol, setScreenVol, playSound, react, addStroke, eraseStrokes, rubBoard, clearBoard, boardLeader, myId, startSpin, startTeams, away, queue, playQueued, isDj, clip, noShare],
+    [call, yt, channelId, joining, deaf, prefs, pttDown, voiceVol, screenVol, localMute, setLocalMute, serverMute, serverDeaf, strokes, spin, teams, reactions, join, leave, setDeaf, setPrefs, setVoiceVol, setScreenVol, playSound, react, addStroke, eraseStrokes, rubBoard, clearBoard, boardLeader, myId, startSpin, startTeams, away, setAway, queue, playQueued, isDj, clip, noShare],
   );
 
   return (

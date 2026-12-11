@@ -11,6 +11,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
 import pytest
 
 pytestmark = pytest.mark.skipif(os.environ.get("RUN_INTEGRATION") != "1", reason="requer PostgreSQL sintético isolado")
@@ -238,3 +239,89 @@ async def test_monday_recovers_the_weekend_oldest_first():
         kickoff = {r["espn_id"]: r["kickoff"] for r in await db.fetch("SELECT espn_id, kickoff FROM fantasy_matches WHERE espn_id IS NOT NULL")}
         assert [kickoff[e] for e in sums] == sorted(kickoff[e] for e in sums)  # do mais antigo ao mais novo
         assert await db.fetchval("SELECT count(*) FROM fantasy_matches WHERE stats_done") == 4
+
+
+class FlakyEspn(FakeEspn):
+    """A súmula de um jogo quebra; o resto responde. busy=True: a ESPN manda esperar (429 com Retry-After)."""
+
+    def __init__(self, broken: int | None = None, busy: bool = False) -> None:
+        super().__init__()
+        self.broken = broken
+        self.busy = busy
+
+    async def summary(self, league, event_id):
+        from app.fantasy.fontes import SourceBusy
+
+        if self.busy:
+            self.calls.append(f"sum:{event_id}")
+            raise SourceBusy(429, 600.0)
+        if event_id == self.broken:
+            self.calls.append(f"sum:{event_id}")
+            raise httpx.ConnectError("ESPN caiu para este jogo")
+        return await super().summary(league, event_id)
+
+
+@pytest.mark.asyncio
+async def test_one_broken_sheet_does_not_stop_the_others_and_waits_its_turn():
+    """Auditoria P2: erro numa súmula só atinge aquele jogo (que espera em dobro); a fonte que pede para esperar é respeitada."""
+    from app import core
+    from app.fantasy.coleta import BACKOFF_BASE, Coleta
+    from app.fantasy.orcamento import Budget
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        db = core.pool()
+        for t in ("fantasy_price_history", "fantasy_prices", "fantasy_rounds", "fantasy_scores", "fantasy_player_stats", "fantasy_matches",
+                  "fantasy_players", "fantasy_team_map", "fantasy_comp_teams", "fantasy_teams", "fantasy_calls", "fantasy_sync", "fantasy_server_comps"):
+            await db.execute(f"DELETE FROM {t}")
+        uid, sid = core.new_id(), core.new_id()
+        await db.execute("INSERT INTO users (id, username, display_name) VALUES ($1, $2, 'Fã')", uid, f"fk{uid % 10**8}")
+        await db.execute("INSERT INTO servers (id, name, owner_id) VALUES ($1, 'Liga', $2)", sid, uid)
+        await db.execute("INSERT INTO fantasy_server_comps (server_id, comp) VALUES ($1, 'BSA')", sid)
+
+        clock = {"now": datetime(2026, 10, 18, 23, 0, tzinfo=timezone.utc)}
+        # 1ª volta só para aprender a tabela e casar os jogos (sem súmula ainda: teto do dia gasto)
+        await db.execute("INSERT INTO fantasy_calls (day, source, calls) VALUES ('2026-10-18', 'espn', 100)")
+        await Coleta(db, FakeFd(), FakeEspn(), Budget(limit=100), now=lambda: clock["now"]).tick()
+
+        clock["now"] = datetime(2026, 10, 19, 12, 0, tzinfo=timezone.utc)
+        probe = FakeEspn()
+        await Coleta(db, FakeFd(), probe, Budget(limit=100), now=lambda: clock["now"]).tick()
+        events = [int(c.split(":")[1]) for c in probe.calls if c.startswith("sum:")]
+        assert len(events) == 4
+        # volta tudo para "sem súmula" e quebra a do jogo mais antigo
+        await db.execute("UPDATE fantasy_matches SET stats_done = false, scored = false, sheet_at = NULL WHERE espn_id IS NOT NULL")
+        await db.execute("DELETE FROM fantasy_player_stats")
+        await db.execute("DELETE FROM fantasy_rounds")
+        broken = events[0]
+        espn = FlakyEspn(broken=broken)
+        col = Coleta(db, FakeFd(), espn, Budget(limit=100), now=lambda: clock["now"])
+        out = await col.tick()
+        assert out["sheets"] == 3, "as outras três súmulas entram mesmo com uma quebrada"
+        assert await db.fetchval("SELECT stats_done FROM fantasy_matches WHERE espn_id = $1", broken) is False
+        wait = await db.fetchval("SELECT retry_at FROM fantasy_sync WHERE key LIKE 'erro:sheet:%'")
+        assert wait == clock["now"] + BACKOFF_BASE
+
+        # um minuto depois: o jogo quebrado ainda espera (nem gasta chamada)
+        espn.calls.clear()
+        clock["now"] += timedelta(minutes=1)
+        await col.tick()
+        assert f"sum:{broken}" not in espn.calls
+        # passou a espera e a ESPN voltou: entra
+        espn.broken = None
+        clock["now"] += BACKOFF_BASE
+        await col.tick()
+        assert await db.fetchval("SELECT stats_done FROM fantasy_matches WHERE espn_id = $1", broken) is True
+        assert await db.fetchval("SELECT count(*) FROM fantasy_sync WHERE key LIKE 'erro:%'") == 0
+
+        # a ESPN manda esperar 10 min: ninguém chama a ESPN até lá, mas o resto da volta segue
+        await db.execute("UPDATE fantasy_matches SET stats_done = false, scored = false WHERE espn_id = $1", broken)
+        busy = FlakyEspn(busy=True)
+        col = Coleta(db, FakeFd(), busy, Budget(limit=100), now=lambda: clock["now"])
+        await col.tick()
+        assert busy.calls == [f"sum:{broken}"]
+        assert await db.fetchval("SELECT retry_at FROM fantasy_sync WHERE key = 'erro:espn'") == clock["now"] + timedelta(seconds=600)
+        busy.calls.clear()
+        clock["now"] += timedelta(minutes=5)
+        out = await col.tick()
+        assert busy.calls == []

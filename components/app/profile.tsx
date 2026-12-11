@@ -30,15 +30,16 @@ export function ProfilePopover() {
   const status = usePresence(profile?.id);
   const client = useClient(profile?.id);
   const servers = useStore((s) => s.servers);
-  const [full, setFull] = useState<Full | null>(null);
+  // o perfil completo vale só para quem ele é (trocar de pessoa não mostra o da anterior)
+  const [loaded, setLoaded] = useState<{ id: string; data: Full } | null>(null);
+  const full = loaded && loaded.id === profile?.id ? loaded.data : null;
   const openDm = useOpenDm();
 
   useEffect(() => {
-    setFull(null);
     if (!profile) return;
     let alive = true;
     api<Full>(`/users/${profile.id}`)
-      .then((u) => alive && setFull(u))
+      .then((u) => alive && setLoaded({ id: profile.id, data: u }))
       .catch(() => {});
     return () => {
       alive = false;
@@ -57,7 +58,7 @@ export function ProfilePopover() {
   async function addFriend() {
     try {
       const r = await api<{ relation: Relation }>("/friends", { json: { username: u!.username } });
-      setFull((f) => (f ? { ...f, relation: r.relation } : f));
+      setLoaded((l) => (l ? { ...l, data: { ...l.data, relation: r.relation } } : l));
       toast(r.relation === "friends" ? "Agora vocês são amigos." : "Pedido de amizade enviado.");
     } catch (e) {
       toast(errorText(e));

@@ -14,7 +14,8 @@ pytestmark = pytest.mark.skipif(os.environ.get("RUN_INTEGRATION") != "1", reason
 
 TABLES = ("fantasy_lineups", "fantasy_picks", "fantasy_squads", "fantasy_leagues", "fantasy_price_history", "fantasy_prices",
           "fantasy_rounds", "fantasy_scores", "fantasy_player_stats", "fantasy_matches", "fantasy_players", "fantasy_team_map",
-          "fantasy_comp_teams", "fantasy_teams", "fantasy_calls", "fantasy_sync", "fantasy_server_comps")
+          "fantasy_comp_teams", "fantasy_teams", "fantasy_calls", "fantasy_sync", "fantasy_server_comps", "fantasy_posts",
+          "fantasy_champions")
 
 
 def pick_451(players: list[dict]) -> dict:
