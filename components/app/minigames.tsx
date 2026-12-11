@@ -1015,9 +1015,12 @@ function TelepatiaView({ channelId, g, me, name }: { channelId: string; g: GameV
   const host = g.host_id === me;
   const [word, setWord] = useState("");
   const [n, setN] = useState("1");
-  const [pick, setPick] = useState<number | null>(null);
+  // a carta escolhida vale só enquanto a fase, a vez e as cartas abertas são as mesmas
+  const pickKey = `${g.phase}:${turn}:${cards.filter((c) => c.open).length}`;
+  const [picked, setPicked] = useState<{ key: string; i: number | null }>({ key: pickKey, i: null });
+  const pick = picked.key === pickKey ? picked.i : null;
+  const setPick = (i: number | null) => setPicked({ key: pickKey, i });
   const canTouch = g.phase === "guess" && mine === turn && !seer;
-  useEffect(() => setPick(null), [g.phase, turn, cards.filter((c) => c.open).length]);
 
   if (g.phase === "teams") {
     return (

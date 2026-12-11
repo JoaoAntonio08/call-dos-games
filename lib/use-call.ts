@@ -228,6 +228,9 @@ function describeMediaError(err: unknown, what: string): string {
   return `Não foi possível ligar ${what}.`;
 }
 
+/** A call caiu: "error" = não conseguiu entrar; "disconnected" = estava e saiu (motivo, se o servidor disse). */
+export type CallDropHandler = (status: "error" | "disconnected", reason: "elsewhere" | "removed" | null) => void;
+
 export function useCall() {
   const roomRef = useRef<Room | null>(null);
   const screenTracks = useRef<LocalTrack[]>([]);
@@ -247,6 +250,14 @@ export function useCall() {
   const [room, setRoom] = useState<Room | null>(null);
   /** por que a última call acabou sem você clicar em sair */
   const [endReason, setEndReason] = useState<"elsewhere" | "removed" | null>(null);
+  // quem usa a call fica sabendo na hora em que ela cai (sem precisar vigiar o status num effect)
+  const dropRef = useRef<CallDropHandler | null>(null);
+  const onDrop = useCallback((fn: CallDropHandler) => {
+    dropRef.current = fn;
+    return () => {
+      if (dropRef.current === fn) dropRef.current = null;
+    };
+  }, []);
   /** o que deu errado ao entrar ou por que a call caiu, já em português (null = nada) */
   const [problem, setProblem] = useState<CallProblem | null>(null);
 
@@ -397,6 +408,10 @@ export function useCall() {
           const dropped = problemFromDisconnect(reason);
           if (dropped) setProblem(dropped);
           setStatus((st) => (st === "error" ? st : "disconnected"));
+          dropRef.current?.(
+            "disconnected",
+            reason === DisconnectReason.DUPLICATE_IDENTITY ? "elsewhere" : reason === DisconnectReason.PARTICIPANT_REMOVED ? "removed" : null,
+          );
         });
 
         await r.connect(data.url, data.token);
@@ -430,6 +445,7 @@ export function useCall() {
         const p = problemFromError(e);
         setProblem(p);
         setError(p.text);
+        dropRef.current?.("error", null);
         return false;
       }
     },
@@ -639,6 +655,7 @@ export function useCall() {
   return {
     room,
     status,
+    onDrop,
     endReason,
     problem,
     error,

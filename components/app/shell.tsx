@@ -87,9 +87,10 @@ export function Shell() {
   }, [route, dm, dms.length, router]);
 
   // fecha a gaveta (celular) ao navegar
+  const navSpot = route.kind === "server" ? (route.channelId ?? route.page) : route.kind === "dm" ? route.id : "";
   useEffect(() => {
     useUI.setState({ navOpen: false });
-  }, [route.kind, route.kind === "server" ? (route.channelId ?? route.page) : route.kind === "dm" ? route.id : ""]);
+  }, [route.kind, navSpot]);
 
   // cor do servidor tinge o app inteiro (inclusive modais e cartões, que abrem fora desta árvore)
   const tint = server?.accent;
@@ -136,7 +137,7 @@ export function Shell() {
       : dm
         ? `${dm.recipients.map((u) => u.display_name).join(", ")} · Call dos Games`
         : "Call dos Games";
-  }, [channel, server?.name, dm, page]);
+  }, [channel, server, dm, page]);
 
   let main: React.ReactNode = <FriendsView />;
   if (route.kind === "dm" && dm) main = <ChatView channelId={dm.id} dm={dm} />;

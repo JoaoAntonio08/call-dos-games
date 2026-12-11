@@ -32,12 +32,33 @@ test("o sorteio usa o acaso que recebe", () => {
   assert.deepEqual(a, b);
 });
 
+const ctx = (ids: string[], sender = ids[0]) => ({
+  sender,
+  senderName: `Nome de ${sender}`,
+  present: new Map(ids.map((id) => [id, `Nome de ${id}`])),
+});
+const draw = (...teams: string[][]) => ({ id: "x", by: "Falso", at: 5, teams: teams.map((t) => ({ members: t.map((identity) => ({ identity, name: "Inventado" })) })) });
+
 test("o que chega pela call é conferido", () => {
-  assert.equal(readTeams(null), null);
-  assert.equal(readTeams({ id: "x", teams: [{ members: [] }] }), null);
-  const ok = readTeams({ id: "x", by: "Ana", at: 5, teams: [{ name: "Hack", color: "red", members: [{ identity: "a", name: "A" }, 3] }, { members: [] }] });
+  const c = ctx(["a", "b", "c", "d"]);
+  assert.equal(readTeams(null, c), null);
+  assert.equal(readTeams({ id: "x", teams: [{ members: [] }] }, c), null);
+  const ok = readTeams({ id: "x", by: "Ana", at: 5, teams: [{ name: "Hack", color: "red", members: [{ identity: "a", name: "A" }, { identity: "b" }] }, { members: [{ identity: "c" }, { identity: "d" }] }] }, c);
   assert.ok(ok);
   assert.equal(ok.teams[0].name, "Azul");
   assert.equal(ok.teams[0].color, "#5865f2");
-  assert.deepEqual(ok.teams[0].members, [{ identity: "a", name: "A" }]);
+  // nomes e autor vêm do que a tela sabe, não da mensagem
+  assert.deepEqual(ok.teams[0].members, [{ identity: "a", name: "Nome de a" }, { identity: "b", name: "Nome de b" }]);
+  assert.equal(ok.by, "Nome de a");
+});
+
+test("sorteio com gente repetida, de fora da call ou desequilibrado é recusado", () => {
+  const c = ctx(["a", "b", "c", "d"]);
+  assert.equal(readTeams(draw(["a", "b"], ["b", "c"]), c), null, "repetido");
+  assert.equal(readTeams(draw(["a", "b"], ["c", "zz"]), c), null, "fora da call");
+  assert.equal(readTeams(draw(["a", "b", "c"], []), c), null, "desequilibrado");
+  assert.equal(readTeams(draw(["a"], []), c), null, "uma pessoa só");
+  assert.equal(readTeams(draw(["a", 3 as unknown as string], ["c"]), c), null, "membro inválido");
+  assert.equal(readTeams(draw(["a", "b"], ["c", "d"]), ctx(["a", "b", "c", "d"], "intruso")), null, "quem mandou não está na call");
+  assert.ok(readTeams(draw(["a", "b"], ["c"]), c), "3 pessoas em 2 times vale");
 });

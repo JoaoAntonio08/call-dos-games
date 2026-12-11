@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import random
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from ..core import sid
@@ -164,65 +164,194 @@ def round_summary(comp_label: str, rnd: int, rows: list[dict], before: dict[int,
     }
 
 
-async def say(db, server_id: int, text: str, embeds: list[dict] | None = None) -> dict | None:
+async def say(db, server_id: int, text: str, embeds: list[dict] | None = None, message_id: int | None = None) -> dict | None:
     channel = await league_channel(db, server_id)
     if channel is None:
         return None
     from ..routes.messages import post_webhook_message  # noqa: PLC0415
 
-    return await post_webhook_message(channel, BOT_ID, BOT_NAME, text, embeds=embeds)
+    return await post_webhook_message(channel, BOT_ID, BOT_NAME, text, embeds=embeds, message_id=message_id)
 
 
-async def round_closed(db, comp: str, season: int, rnd: int) -> int:
-    """Rodada fechou: resumo no chat de cada servidor e, se foi a última, o campeão no Hall da Fama."""
+# ---------------------------------------------------------------- fila de envios (resumo e campeão)
+# Cada aviso vira uma linha em fantasy_posts antes de sair. Ela guarda o id da mensagem reservado na 1ª tentativa:
+# se o envio falhar, a próxima volta tenta de novo (espera em dobro, até POST_MAX_TRIES); se o envio deu certo mas
+# a confirmação não, a nova tentativa acha a mensagem que já existe e não posta de novo.
+POST_RETRY = timedelta(minutes=2)
+POST_MAX_TRIES = 8
+POST_LEASE = timedelta(minutes=5)  # enquanto uma volta envia, as outras não pegam a mesma linha
+RECOVER_DAYS = 3  # rodadas fechadas há até 3 dias entram na fila de novo se algo se perdeu
+KIND_ORDER = {"resumo": 0, "campeao": 1}
+
+
+async def enqueue_round(db, comp: str, season: int, rnd: int) -> int:
+    """Põe na fila o resumo de cada servidor que jogou a rodada (e o campeão, se foi a última). Pode repetir à vontade."""
     servers = [r["server_id"] for r in await db.fetch(
-        "SELECT DISTINCT server_id FROM fantasy_lineups WHERE comp = $1 AND season = $2 AND round = $3", comp, season, rnd
+        "SELECT DISTINCT l.server_id FROM fantasy_lineups l JOIN servers s ON s.id = l.server_id WHERE l.comp = $1 AND l.season = $2 AND l.round = $3",
+        comp, season, rnd,
     )]
     last = await db.fetchval("SELECT max(round) FROM fantasy_matches WHERE comp = $1 AND season = $2", comp, season)
-    sent = 0
+    kinds = ["resumo"] + (["campeao"] if rnd == last else [])
+    n = 0
     for srv in servers:
-        if not await claim(db, f"resumo:{srv}:{comp}:{season}:{rnd}"):
-            continue
+        for kind in kinds:
+            n += await _enqueue(db, srv, comp, season, rnd, kind)
+    return n
+
+
+async def _enqueue(db, srv: int, comp: str, season: int, rnd: int, kind: str) -> int:
+    # resumo que a versão anterior (sem fila) já tinha postado não sai de novo
+    old = kind == "resumo" and await db.fetchval("SELECT true FROM fantasy_sync WHERE key = $1", f"resumo:{srv}:{comp}:{season}:{rnd}")
+    got = await db.fetchval(
+        """
+        INSERT INTO fantasy_posts (server_id, comp, season, round, kind, status, next_try)
+        VALUES ($1, $2, $3, $4, $5, $6, '-infinity') ON CONFLICT DO NOTHING RETURNING true
+        """,
+        srv, comp, season, rnd, kind, "sent" if old else "pending",
+    )
+    return 1 if got else 0
+
+
+async def enqueue_recent(db, comp: str, now: datetime) -> int:
+    """Recupera: rodadas fechadas há pouco que ficaram sem linha na fila (queda entre fechar e enfileirar)."""
+    rows = await db.fetch(
+        "SELECT season, round FROM fantasy_rounds WHERE comp = $1 AND closed_at >= $2", comp, now - timedelta(days=RECOVER_DAYS)
+    )
+    n = 0
+    for r in rows:
+        n += await enqueue_round(db, comp, r["season"], r["round"])
+    return n
+
+
+async def deliver(db, now: datetime | None = None, comp: str | None = None) -> dict[str, int]:
+    """Envia o que está na fila e venceu a espera. Erro numa linha não segura as outras."""
+    from ..core import new_id  # noqa: PLC0415
+
+    now = now or datetime.now(timezone.utc)
+    rows = await db.fetch(
+        """
+        SELECT server_id, comp, season, round, kind FROM fantasy_posts
+        WHERE status = 'pending' AND next_try <= $1 AND ($2::text IS NULL OR comp = $2)
+        ORDER BY season, round, CASE kind WHEN 'resumo' THEN 0 ELSE 1 END LIMIT 50
+        """,
+        now, comp,
+    )
+    out = {"sent": 0, "skipped": 0, "failed": 0}
+    for r in rows:
+        key = (r["server_id"], r["comp"], r["season"], r["round"], r["kind"])
+        # pega a linha (a 1ª tentativa reserva o id da mensagem)
+        mid = await db.fetchval(
+            """
+            UPDATE fantasy_posts SET attempts = attempts + 1, next_try = $6, message_id = COALESCE(message_id, $7)
+            WHERE server_id = $1 AND comp = $2 AND season = $3 AND round = $4 AND kind = $5 AND status = 'pending' AND next_try <= $8
+            RETURNING message_id
+            """,
+            *key, now + POST_LEASE, new_id(), now,
+        )
+        if mid is None:
+            continue  # outra volta pegou
         try:
-            rows = [dict(r) for r in await db.fetch(
-                "SELECT user_id, points, detail FROM fantasy_lineups WHERE server_id = $1 AND comp = $2 AND season = $3 AND round = $4",
-                srv, comp, season, rnd,
-            )]
-            before = await season_totals(db, srv, comp, season, rnd - 1)
-            after = await season_totals(db, srv, comp, season, rnd)
-            names = await names_of(db, srv, list({r["user_id"] for r in rows} | set(after)))
-            await say(db, srv, "", [round_summary(comp_name(comp), rnd, rows, before, after, names)])
-            sent += 1
-            if rnd == last and after:
-                await crown(db, srv, comp, season, after, names)
+            sent = await _deliver_one(db, *key, message_id=mid)
         except Exception:  # noqa: BLE001
-            log.exception("fantasy: resumo da rodada %s %s falhou", comp, rnd)
-    return sent
+            log.exception("fantasy: envio %s falhou", key)
+            tries = await db.fetchval(
+                "SELECT attempts FROM fantasy_posts WHERE server_id = $1 AND comp = $2 AND season = $3 AND round = $4 AND kind = $5", *key
+            )
+            give_up = tries >= POST_MAX_TRIES
+            await db.execute(
+                """
+                UPDATE fantasy_posts SET status = $6, next_try = $7
+                WHERE server_id = $1 AND comp = $2 AND season = $3 AND round = $4 AND kind = $5
+                """,
+                *key, "failed" if give_up else "pending", now + min(timedelta(hours=6), POST_RETRY * 2 ** max(0, tries - 1)),
+            )
+            out["failed"] += 1
+            continue
+        await db.execute(
+            "UPDATE fantasy_posts SET status = $6, sent_at = now() WHERE server_id = $1 AND comp = $2 AND season = $3 AND round = $4 AND kind = $5",
+            *key, "sent" if sent else "skipped",
+        )
+        out["sent" if sent else "skipped"] += 1
+    return out
+
+
+async def _deliver_one(db, srv: int, comp: str, season: int, rnd: int, kind: str, message_id: int) -> bool:
+    """Monta e posta um aviso. False = não havia o que postar (sem canal de texto, sem pontos)."""
+    if kind == "resumo":
+        rows = [dict(r) for r in await db.fetch(
+            "SELECT user_id, points, detail FROM fantasy_lineups WHERE server_id = $1 AND comp = $2 AND season = $3 AND round = $4",
+            srv, comp, season, rnd,
+        )]
+        before = await season_totals(db, srv, comp, season, rnd - 1)
+        after = await season_totals(db, srv, comp, season, rnd)
+        names = await names_of(db, srv, list({r["user_id"] for r in rows} | set(after)))
+        return await say(db, srv, "", [round_summary(comp_name(comp), rnd, rows, before, after, names)], message_id=message_id) is not None
+    if kind == "campeao":
+        return await _post_champion(db, srv, comp, season, rnd, message_id)
+    return False
+
+
+async def _post_champion(db, srv: int, comp: str, season: int, rnd: int, message_id: int) -> bool:
+    champ = await db.fetchrow("SELECT user_id, points FROM fantasy_champions WHERE server_id = $1 AND comp = $2 AND season = $3", srv, comp, season)
+    if champ is None:
+        totals = await season_totals(db, srv, comp, season, rnd)
+        if not totals:
+            return False
+        uid = min(totals, key=lambda u: (-totals[u], u))
+        await db.execute(
+            "INSERT INTO fantasy_champions (server_id, comp, season, user_id, points) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+            srv, comp, season, uid, totals[uid],
+        )
+        champ = await db.fetchrow("SELECT user_id, points FROM fantasy_champions WHERE server_id = $1 AND comp = $2 AND season = $3", srv, comp, season)
+    names = await names_of(db, srv, [champ["user_id"]])
+    prize = await db.fetchval("SELECT prize FROM fantasy_leagues WHERE server_id = $1", srv) or ""
+    text = f"🏆 **{names.get(champ['user_id'], 'Alguém')}** é campeão do Fantasy {comp_name(comp)} {season} com **{fmt(champ['points'])}** pontos!"
+    if prize:
+        text += f"\n🎁 Prêmio: {prize}"
+    msg = await say(db, srv, text, message_id=message_id)
+    if not msg:
+        return False
+    mid = int(msg["id"])
+    await db.execute("UPDATE fantasy_champions SET message_id = $4 WHERE server_id = $1 AND comp = $2 AND season = $3", srv, comp, season, mid)
+    added = await db.fetchval(
+        "INSERT INTO hall_entries (message_id, server_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING true", mid, srv
+    )
+    if added:
+        from ..routes.extras import _hall_entries  # noqa: PLC0415
+
+        entry = await _hall_entries(srv, None, "h.message_id = $2", mid)
+        if entry:
+            await hub.to_server(srv, "hall_add", {"server_id": sid(srv), "entry": entry[0]})
+    return True
+
+
+async def round_closed(db, comp: str, season: int, rnd: int, now: datetime | None = None) -> int:
+    """Rodada fechou: enfileira e já tenta enviar. Devolve quantos resumos desta rodada saíram agora."""
+    await enqueue_round(db, comp, season, rnd)
+    before = await _sent_summaries(db, comp, season, rnd)
+    await deliver(db, now, comp)
+    return await _sent_summaries(db, comp, season, rnd) - before
+
+
+async def _sent_summaries(db, comp: str, season: int, rnd: int) -> int:
+    return await db.fetchval(
+        "SELECT count(*) FROM fantasy_posts WHERE comp = $1 AND season = $2 AND round = $3 AND kind = 'resumo' AND status = 'sent'",
+        comp, season, rnd,
+    )
 
 
 async def crown(db, server_id: int, comp: str, season: int, totals: dict[int, float], names: dict[int, str]) -> None:
+    """Fim de temporada: grava o campeão e põe o anúncio (chat + Hall da Fama) na fila."""
+    if not totals:
+        return
     champ = min(totals, key=lambda u: (-totals[u], u))
-    done = await db.fetchval(
-        "INSERT INTO fantasy_champions (server_id, comp, season, user_id, points) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING RETURNING true",
+    await db.execute(
+        "INSERT INTO fantasy_champions (server_id, comp, season, user_id, points) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
         server_id, comp, season, champ, totals[champ],
     )
-    if not done:
-        return
-    prize = await db.fetchval("SELECT prize FROM fantasy_leagues WHERE server_id = $1", server_id) or ""
-    text = f"🏆 **{names.get(champ, 'Alguém')}** é campeão do Fantasy {comp_name(comp)} {season} com **{fmt(totals[champ])}** pontos!"
-    if prize:
-        text += f"\n🎁 Prêmio: {prize}"
-    msg = await say(db, server_id, text)
-    if not msg:
-        return
-    mid = int(msg["id"])
-    await db.execute("UPDATE fantasy_champions SET message_id = $4 WHERE server_id = $1 AND comp = $2 AND season = $3", server_id, comp, season, mid)
-    await db.execute("INSERT INTO hall_entries (message_id, server_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", mid, server_id)
-    from ..routes.extras import _hall_entries  # noqa: PLC0415
-
-    entry = await _hall_entries(server_id, None, "h.message_id = $2", mid)
-    if entry:
-        await hub.to_server(server_id, "hall_add", {"server_id": sid(server_id), "entry": entry[0]})
+    last = await db.fetchval("SELECT max(round) FROM fantasy_lineups WHERE server_id = $1 AND comp = $2 AND season = $3", server_id, comp, season)
+    await _enqueue(db, server_id, comp, season, int(last or 0), "campeao")
+    await deliver(db, None, comp)
 
 
 # ---------------------------------------------------------------- lembrete antes do mercado fechar

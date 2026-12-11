@@ -24,6 +24,42 @@ FD_BASE = "https://api.football-data.org/v4"
 ESPN_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 USER_AGENT = "CallDosGames-Fantasy/1.0 (+https://github.com/JoaoAntonio08/call-dos-games)"
 TIMEOUT = httpx.Timeout(20.0, connect=10.0)
+BUSY_STATUS = (429, 503)
+RETRY_AFTER_MAX = 6 * 3600  # nunca espera mais que 6 h, diga a fonte o que disser
+
+
+class SourceBusy(Exception):
+    """A fonte pediu para voltar depois (429/503). retry_after em segundos, se ela disse quanto."""
+
+    def __init__(self, status: int, retry_after: float | None) -> None:
+        super().__init__(f"HTTP {status}")
+        self.status = status
+        self.retry_after = retry_after
+
+
+def retry_after(value: str | None, now: datetime | None = None) -> float | None:
+    """Lê o cabeçalho Retry-After: segundos ("120") ou data HTTP ("Wed, 21 Oct 2026 07:28:00 GMT")."""
+    if not value:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        return float(min(int(value), RETRY_AFTER_MAX))
+    from email.utils import parsedate_to_datetime  # noqa: PLC0415
+
+    try:
+        at = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    secs = (at - (now or datetime.now(timezone.utc))).total_seconds()
+    return float(min(max(secs, 0.0), RETRY_AFTER_MAX))
+
+
+def check(r: httpx.Response) -> None:
+    if r.status_code in BUSY_STATUS:
+        raise SourceBusy(r.status_code, retry_after(r.headers.get("Retry-After")))
+    r.raise_for_status()
 
 
 def plain(s: str) -> str:
@@ -439,7 +475,7 @@ class FootballData:
             client = self.client or httpx.AsyncClient(timeout=TIMEOUT)
             try:
                 r = await client.get(f"{FD_BASE}{path}", headers={"X-Auth-Token": self.token, "User-Agent": USER_AGENT})
-                r.raise_for_status()
+                check(r)
                 return r.json()
             finally:
                 if self.client is None:
@@ -460,7 +496,7 @@ class Espn:
         client = self.client or httpx.AsyncClient(timeout=TIMEOUT)
         try:
             r = await client.get(f"{ESPN_BASE}/{path}", params=params, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-            r.raise_for_status()
+            check(r)
             return r.json()
         finally:
             if self.client is None:

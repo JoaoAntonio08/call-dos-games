@@ -68,7 +68,7 @@ export function VoiceView({ channel, server }: { channel: Channel; server: Serve
   const chatOpen = useUI((s) => s.callChat);
   const focus = useUI((s) => s.focus);
   const unread = useStore((s) => isUnread(channel.id, channel.last_message_id, s.reads));
-  useTicker(1000, inside.length > 0 && !here);
+  const now = useTicker(1000, inside.length > 0 && !here);
 
   // Esc sai do modo foco
   useEffect(() => {
@@ -139,7 +139,7 @@ export function VoiceView({ channel, server }: { channel: Channel; server: Serve
                   ))}
                 </div>
                 <p className="mt-3 text-[14.5px] text-oat/60">
-                  {inside.length === 1 ? "1 pessoa" : `${inside.length} pessoas`} aqui, faz {durationOf(Date.now() - Math.min(...inside.map((m) => m.since)))}.
+                  {inside.length === 1 ? "1 pessoa" : `${inside.length} pessoas`} aqui, faz {durationOf(Math.max(0, now - Math.min(...inside.map((m) => m.since))))}.
                 </p>
               </>
             ) : (
@@ -234,7 +234,8 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
   );
   const [dock, setDock] = useState<Dock>(null);
   const [pinned, setPinned] = useState<string | null>(init.pinned);
-  const [share, setShare] = useState<ShareSettings>(DEFAULT_SHARE);
+  // o que a pessoa escolheu para transmitir fica no navegador (a call só existe no cliente)
+  const [share, setShare] = useState<ShareSettings>(() => (typeof window === "undefined" ? DEFAULT_SHARE : loadJSON("share", DEFAULT_SHARE)));
   const [boardOpen, setBoardOpen] = useState(init.board);
   const [rollOpen, setRollOpen] = useState(init.roll);
   const lastSpin = useRef<string | null>(init.spin);
@@ -246,7 +247,6 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
     stageMemo.set(memoKey, { pinned, board: boardOpen, roll: rollOpen, spin: lastSpin.current, team: teamOpen, teams: lastTeams.current, strokes: seenStrokes.current });
   });
 
-  useEffect(() => setShare(loadJSON("share", DEFAULT_SHARE)), []);
 
   // topou o pedido para transmitir: quando a call conecta, a janela de compartilhar tela já abre
   const [asked, setAsked] = useState(0);
@@ -1013,19 +1013,20 @@ function Roulette({ spin, onClose }: { spin: Spin | null; onClose: () => void })
       return "Frieren\nOne Piece\nJujutsu Kaisen";
     }
   });
-  const [angle, setAngle] = useState(0);
-  const [done, setDone] = useState(false);
+  // giro de cada roleta: vale só para a roleta que chegou (uma nova começa do zero)
+  const [wheel, setWheel] = useState<{ id: string | null; angle: number; done: boolean }>({ id: null, angle: 0, done: false });
+  const current = wheel.id === (spin?.id ?? null);
+  const angle = current ? wheel.angle : 0;
+  const done = current && wheel.done;
   const options = spin?.options ?? text.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 16);
   const seg = 360 / Math.max(1, options.length);
 
   useEffect(() => {
     if (!spin) return;
-    setDone(false);
     // gira várias voltas e para com o vencedor embaixo do ponteiro (no topo)
     const target = 360 * 7 + (360 - (spin.winner + 0.5) * (360 / spin.options.length));
-    setAngle(0);
-    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setAngle(target)));
-    const t = window.setTimeout(() => setDone(true), 4300);
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => setWheel({ id: spin.id, angle: target, done: false })));
+    const t = window.setTimeout(() => setWheel({ id: spin.id, angle: target, done: true }), 4300);
     return () => {
       cancelAnimationFrame(raf);
       window.clearTimeout(t);

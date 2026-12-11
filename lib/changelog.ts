@@ -33,6 +33,41 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "3.0.0",
+    date: "2026-12-11",
+    title: "Fantasy da turma",
+    summary: "Chegou o Fantasy: monte seu time do Brasileirão, dispute com o servidor e acompanhe a parcial ao vivo. Na call, dá para sortear times, marcar \"Já volto\" e jogar Telepatia.",
+    scene: "jogos",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Fantasy", text: "Escale 11 jogadores e um técnico do Brasileirão, escolha o capitão e dispute com a turma. Cada servidor é uma liga: o dono liga o Fantasy no menu do servidor (a coroa, abaixo da Retrospectiva) e escolhe o nome da moeda e o prêmio." },
+          { title: "Parcial ao vivo", text: "Com a rodada rolando, o ranking e o seu time mostram os pontos de agora, com gols, cartões e desarmes. Jogo adiado não conta, e time sem jogo na rodada nem aparece no mercado." },
+          { title: "Bônus de setor", text: "Todos os atacantes marcaram? +3 para cada um. Dois meias deram assistência? +1,5 para cada meia. Os desarmes do time são repartidos entre defesa, meio e ataque." },
+          { title: "Resumo da rodada no chat", text: "Quando a rodada fecha, o Fantasy posta no canal do servidor o mito, o lanterna, o capitão que zerou e quem mais subiu. Antes do mercado fechar, quem ainda não mexeu no time recebe um lembrete." },
+          { title: "Campeão no Hall da Fama", text: "No fim da temporada, o campeão é anunciado no chat com o prêmio da liga e vai para o Hall da Fama. A Retrospectiva do mês ganha uma parte do Fantasy." },
+          { title: "Troféus de zoeira", text: "Campeão, Mito da rodada, Pé-frio, Mão de vaca e Visionário aparecem no seu perfil." },
+          { title: "Gol na call", text: "Se um jogador escalado marca enquanto você está na call, aparece \"⚽ Gol do Fulano\" com os pontos de cada um que tem ele no time." },
+          { title: "Confronto direto e escudo", text: "Toda rodada a turma é sorteada em duelos, com tabela de vitórias. E dá para desenhar o escudo do seu time: cores e sigla." },
+          { title: "Times aleatórios", text: "Na call, sorteie a turma em 2 a 4 times. Todo mundo vê em que time caiu." },
+          { title: "Já volto", text: "Vai pegar água? Marque \"Já volto\" e um reloginho aparece no seu card. Some sozinho quando você volta a falar." },
+          { title: "Telepatia", text: "Minijogo de times: o telepata de cada time dá dicas de uma palavra para achar as cartas certas entre 25, sem tocar na bomba." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Fantasy mais firme", text: "Uma falha no meio do fechamento da rodada não deixa mais pontos pela metade: a rodada só fecha quando tudo foi contado. Se a fonte dos jogos cai, só o jogo afetado espera e o resto segue." },
+          { title: "Resumo que não se perde", text: "Se o aviso da rodada falhar ao sair, ele tenta de novo depois, sem postar duas vezes." },
+          { title: "Gol na parcial", text: "Gol que já está no placar entra na parcial mesmo antes da súmula atualizar, sem contar duas vezes." },
+          { title: "Sorteio de times", text: "O sorteio só vale com quem está na call, sem ninguém repetido e com times equilibrados." },
+          { title: "Número na Telepatia", text: "Números estranhos (como ² ou ٣) na dica não dão mais erro: o jogo só aceita de 0 a 9." },
+        ],
+      },
+    ],
+  },
+  {
     version: "2.9.2",
     date: "2026-12-06",
     title: "Call caprichada",

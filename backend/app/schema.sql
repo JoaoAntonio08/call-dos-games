@@ -709,3 +709,23 @@ CREATE TABLE IF NOT EXISTS fantasy_champions (
     message_id  BIGINT,
     PRIMARY KEY (server_id, comp, season)
 );
+
+-- erros da coleta do Fantasy: cada recurso espera o seu (backoff e Retry-After)
+ALTER TABLE fantasy_sync ADD COLUMN IF NOT EXISTS fails INT NOT NULL DEFAULT 0;
+ALTER TABLE fantasy_sync ADD COLUMN IF NOT EXISTS retry_at TIMESTAMPTZ;
+
+-- fila de avisos do Fantasy no chat (resumo da rodada, campeão): sai de novo se falhar, sem duplicar
+CREATE TABLE IF NOT EXISTS fantasy_posts (
+    server_id   BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    comp        TEXT NOT NULL,
+    season      INT NOT NULL,
+    round       INT NOT NULL,
+    kind        TEXT NOT NULL,                       -- resumo | campeao
+    status      TEXT NOT NULL DEFAULT 'pending',     -- pending | sent | skipped | failed
+    attempts    INT NOT NULL DEFAULT 0,
+    next_try    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    message_id  BIGINT,                              -- reservado na 1ª tentativa (não duplica)
+    sent_at     TIMESTAMPTZ,
+    PRIMARY KEY (server_id, comp, season, round, kind)
+);
+CREATE INDEX IF NOT EXISTS fantasy_posts_pending_idx ON fantasy_posts (next_try) WHERE status = 'pending';

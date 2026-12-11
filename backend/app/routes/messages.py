@@ -130,14 +130,21 @@ async def emit(channel_id: int, visible_to: int | None, event: str, data: Any) -
 async def post_webhook_message(
     channel_id: int, webhook_id: int, name: str, content: str, *, visible_to: int | None = None,
     avatar: str = "", ext: str = "", attachments: list | None = None, embeds: list | None = None,
+    message_id: int | None = None,
 ) -> dict:
-    mid = new_id()
+    """Mensagem de bot/webhook. Com message_id reservado antes, mandar de novo não duplica (devolve a que já existe)."""
+    mid = message_id or new_id()
     expires = datetime.now(timezone.utc) + EPHEMERAL_TTL if visible_to is not None else None
-    await pool().execute(
+    created = await pool().fetchval(
         """INSERT INTO messages (id, channel_id, author_id, content, kind, webhook_id, author_name, visible_to, expires_at, author_avatar, author_ext, attachments, embeds)
-           VALUES ($1,$2,NULL,$3,'default',$4,$5,$6,$7,$8,$9,$10,$11)""",
+           VALUES ($1,$2,NULL,$3,'default',$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO NOTHING RETURNING true""",
         mid, channel_id, content, webhook_id, name, visible_to, expires, avatar, ext, json.dumps(attachments or []), json.dumps(embeds or []),
     )
+    if not created:
+        old = await message_by_id(mid, visible_to or 0)
+        if old is None:
+            raise RuntimeError("id de mensagem já usado por outra conversa")
+        return old  # já foi entregue numa tentativa anterior
     if visible_to is None:
         await pool().execute("UPDATE channels SET last_message_id = $1 WHERE id = $2", mid, channel_id)
     msg = await message_by_id(mid, visible_to or 0)
