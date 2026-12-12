@@ -798,3 +798,15 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS scheduled_due_idx ON scheduled_messages (send_at);
+
+-- painel do admin: quanto cada call do servidor ficou ocupada, por hora (calls com 2+ pessoas, privadas incluídas)
+CREATE TABLE IF NOT EXISTS call_hours (
+    server_id       BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    channel_id      BIGINT NOT NULL,
+    hour            TIMESTAMPTZ NOT NULL,       -- começo da hora (UTC)
+    occupied_seconds INT NOT NULL DEFAULT 0,    -- tempo com call rolando
+    person_seconds  INT NOT NULL DEFAULT 0,     -- soma de pessoa x tempo
+    peak            SMALLINT NOT NULL DEFAULT 0,  -- mais gente junta nessa hora
+    PRIMARY KEY (server_id, channel_id, hour)
+);
+CREATE INDEX IF NOT EXISTS call_hours_server_idx ON call_hours (server_id, hour);

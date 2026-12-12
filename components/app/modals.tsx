@@ -22,6 +22,7 @@ import { ListeningSettings } from "./ouvindo";
 import { ChannelAccess, MemberRoles, RolesTab } from "./cargos";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
+import { PainelTab } from "./painel";
 import { PlatformTab, UsageTab } from "./uso";
 import { DEFAULT_THEME, WALLS, tintColor, useLook, useWallImage, wallCss, type LookDensity, type LookStyle, type LookTint, type LookWall } from "@/lib/aparencia";
 import { cleanDim, prepareWallImage, WALL_DIM_MAX, WALL_DIM_MIN, WALL_IMAGE_TYPES, wallImageStyle } from "@/lib/fundo-imagem";
@@ -1663,6 +1664,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
           ["bots", "Bots"],
           ["webhooks", "Webhooks"],
           ["discord", "Ponte com o Discord"],
+          ["painel", "Painel"],
         ] as [string, string][])
       : []),
     ...(admin || server.my_perms?.includes("uso") ? ([["uso", "Uso"]] as [string, string][]) : []),
@@ -1681,6 +1683,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
       {tab === "webhooks" && <BotsTab server={server} />}
       {tab === "discord" && <DiscordTab server={server} />}
       {tab === "uso" && <UsageTab serverId={server.id} />}
+      {tab === "painel" && <PainelTab serverId={server.id} />}
     </SettingsFrame>
   );
 }
