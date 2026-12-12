@@ -1,19 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Brain, Check, Crown, Eye, Globe2, Grid3x3, Music2, Spline, Timer, VenetianMask } from "lucide-react";
+import { Brain, Check, Crown, Eye, Globe2, Grid3x3, Layers, LetterText, Music2, Spline, Timer, VenetianMask } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { nameInChannel, useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
 import { loadApi } from "@/components/room/youtube-stage";
 import { YT_STATE, type YTPlayer } from "@/lib/use-youtube-sync";
+import { SemPiedadeView } from "./jogos/sem-piedade";
+import { StopView } from "./jogos/stop";
 
 /* ------------------------------------------------------------------ */
 /* Minigames da call. Quem decide tudo é o servidor: aqui só chega a    */
 /* visão de cada um (a sua carta do Impostor, a forca com tracinhos…). */
 /* ------------------------------------------------------------------ */
 
-export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia";
+export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia" | "sempiedade" | "stop";
 
 export interface GameView {
   kind: GameKind;
@@ -93,6 +95,11 @@ export function useMinigame(channelId: string | null): GameView | null {
   return channelId ? (games.get(channelId) ?? null) : null;
 }
 
+/** Jogada no minigame da call (as telas dos jogos em components/app/jogos usam esta). */
+export async function gameAct(channelId: string, body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  return act(channelId, body);
+}
+
 async function act(channelId: string, body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   try {
     const io = ios.get(channelId);
@@ -121,6 +128,8 @@ export const GAME_TITLES: Record<GameKind, string> = {
   musica: "Adivinhe a música",
   mundo: "Onde foi isso?",
   telepatia: "Telepatia",
+  sempiedade: "Sem Piedade",
+  stop: "Stop",
 };
 
 /* ------------------------------------------------------------------ */
@@ -168,10 +177,21 @@ export interface GameInfo {
   text: string;
 }
 /** O catálogo da tela de minijogos: prateleira, quantas pessoas e a explicação (só aparece ao abrir o jogo). */
+const STOP_CLASSIC = ["Nome", "Animal", "Cor", "Fruta ou comida", "Cidade, estado ou país", "Objeto", "Marca", "Profissão"];
+
 export const CATALOG: GameInfo[] = [
+  {
+    id: "sempiedade",
+    icon: <Layers />,
+    shelf: "cartas",
+    min: 2,
+    max: 10,
+    text: "Cartas de descarte sem dó: +2, +4 e +99 se empilham, +2 e +4 de volta devolvem a conta, 0 gira as mãos, 7 troca, 6 descarta a cor. Ganha quem zerar a mão.",
+  },
   { id: "impostor", icon: <VenetianMask />, shelf: "cartas", min: 3, text: "Todo mundo recebe a palavra, menos o impostor. Cada um fala uma dica e vocês votam para expulsar." },
   { id: "forca", icon: <Spline />, shelf: "palavras", min: 1, text: "Forca em grupo: qualquer um chuta letra, as vidas são de todos." },
   { id: "quina", icon: <Grid3x3 />, shelf: "palavras", min: 1, text: "Palavra de 5 letras em 6 tentativas, todo mundo no mesmo tabuleiro. Acertou, vem outra. Sem fim." },
+  { id: "stop", icon: <LetterText />, shelf: "palavras", min: 2, text: "Sorteia uma letra e todo mundo preenche as categorias. O primeiro a terminar grita STOP; depois a turma confere e derruba o que não vale." },
   { id: "telepatia", icon: <Brain />, shelf: "palavras", min: 4, text: "Dois times e 25 palavras. O telepata de cada time dá uma dica de uma palavra só; o time acha as suas sem tocar na bomba." },
   { id: "musica", icon: <Music2 />, shelf: "mundo", min: 1, text: "Toca um trecho; quem escrever o nome primeiro leva mais pontos." },
   { id: "mundo", icon: <Globe2 />, shelf: "mundo", min: 1, text: "Aparece uma foto de algum lugar do mundo: marque no mapa onde foi. No modo difícil, chute o ano também." },
@@ -188,6 +208,16 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
   const io = ios.get(channelId);
   const [kind, setKind] = useState<GameKind | null>(null);
   const [onlyFit, setOnlyFit] = useState(true);
+  const [limit, setLimit] = useState(false);
+  const [stopCats, setStopCats] = useState("classico");
+  const [stopRounds, setStopRounds] = useState(5);
+  const [myCats, setMyCats] = useState<string[]>(STOP_CLASSIC);
+  const [newCat, setNewCat] = useState("");
+  const addCat = () => {
+    const c = newCat.trim().replace(/\s+/g, " ").slice(0, 24);
+    if (c && myCats.length < 10 && !myCats.some((x) => x.toLowerCase() === c.toLowerCase())) setMyCats([...myCats, c]);
+    setNewCat("");
+  };
   const [theme, setTheme] = useState("aleatorio");
   const [mode, setMode] = useState("sem_palavra");
   const [style, setStyle] = useState("historico");
@@ -201,7 +231,14 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
     if (!kind) return;
     setBusy(true);
     try {
-      const json = { kind, theme, mode: kind === "mundo" ? world : mode, style, rounds: kind === "mundo" ? 5 : kind === "musica" ? 8 : undefined };
+      const json = {
+        kind,
+        theme: kind === "stop" ? stopCats : theme,
+        cats: kind === "stop" && stopCats === "meu" ? myCats : undefined,
+        mode: kind === "mundo" ? world : kind === "sempiedade" ? (limit ? "limite" : "") : mode,
+        style,
+        rounds: kind === "mundo" ? 5 : kind === "musica" ? 8 : kind === "stop" ? stopRounds : undefined,
+      };
       if (io) await io.start(json);
       else await api(`/calls/${channelId}/minigame`, { json });
       onStarted();
@@ -299,6 +336,88 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
               </p>
             </div>
           )}
+          {kind === "sempiedade" && (
+            <div>
+              <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Limite de cartas</p>
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" className={chip(!limit)} onClick={() => setLimit(false)}>
+                  Sem limite
+                </button>
+                <button type="button" className={chip(limit)} onClick={() => setLimit(true)}>
+                  Fora com 25 cartas
+                </button>
+              </div>
+              <p className="mt-1.5 text-[12.5px] text-oat/45">{limit ? "Chegou a 25 cartas, está fora. Ganha quem zerar ou sobrar." : "Ninguém sai: dá para alguém acabar com 200 cartas."}</p>
+            </div>
+          )}
+          {kind === "stop" && (
+            <>
+              <div>
+                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Categorias</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" className={chip(stopCats === "classico")} onClick={() => setStopCats("classico")}>
+                    Clássicas
+                  </button>
+                  <button type="button" className={chip(stopCats === "turma")} onClick={() => setStopCats("turma")}>
+                    Da turma (anime, jogo, filme…)
+                  </button>
+                  <button type="button" className={chip(stopCats === "meu")} onClick={() => setStopCats("meu")}>
+                    Do meu jeito
+                  </button>
+                </div>
+                {stopCats === "meu" && (
+                  <div className="mt-2 rounded-[12px] bg-cocoa-3/60 p-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {myCats.map((c) => (
+                        <span key={c} className="flex items-center gap-1 rounded-full bg-cocoa-1 py-1 pl-3 pr-1 text-[13px]">
+                          {c}
+                          <button
+                            type="button"
+                            aria-label={`Tirar ${c}`}
+                            onClick={() => setMyCats(myCats.filter((x) => x !== c))}
+                            className="grid size-5 place-items-center rounded-full text-oat/50 hover:bg-cocoa-4 hover:text-oat"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    {myCats.length < 10 && (
+                      <form
+                        className="mt-2 flex gap-1.5"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          addCat();
+                        }}
+                      >
+                        <input
+                          value={newCat}
+                          onChange={(e) => setNewCat(e.target.value)}
+                          maxLength={24}
+                          placeholder="Novo campo (ex.: Carro)"
+                          className="h-8 min-w-0 flex-1 rounded-[8px] bg-cocoa-1 px-2.5 text-[13px] outline-none focus:ring-1 focus:ring-ember"
+                        />
+                        <button type="submit" className="press rounded-[8px] bg-cocoa-4 px-3 text-[13px] font-semibold">
+                          Pôr
+                        </button>
+                      </form>
+                    )}
+                    <p className="mt-1.5 text-[12px] text-oat/45">{myCats.length < 3 ? "Precisa de pelo menos 3 campos." : `${myCats.length} de 10 campos.`}</p>
+                  </div>
+                )}
+              </div>
+              <div>
+                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Rodadas</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[3, 5, 8].map((n) => (
+                    <button key={n} type="button" className={chip(stopRounds === n)} onClick={() => setStopRounds(n)}>
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
           {kind === "musica" && (
             <div>
               <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Músicas</p>
@@ -329,7 +448,7 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
             <button type="button" className="press rounded-[12px] px-3 py-2 text-[14px] font-semibold text-oat/60 hover:bg-cocoa-3" onClick={() => setKind(null)}>
               Voltar
             </button>
-            <button type="button" disabled={busy} className="press rounded-[12px] bg-ember px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50" onClick={() => void start()}>
+            <button type="button" disabled={busy || (kind === "stop" && stopCats === "meu" && myCats.length < 3)} className="press rounded-[12px] bg-ember px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50" onClick={() => void start()}>
               {busy ? "Começando…" : "Começar"}
             </button>
           </div>
@@ -399,6 +518,10 @@ export function GameStage({ channelId, game, onClose }: { channelId: string; gam
           <MusicaView channelId={channelId} g={game} name={name} />
         ) : game.kind === "telepatia" ? (
           <TelepatiaView channelId={channelId} g={game} me={me} name={name} />
+        ) : game.kind === "sempiedade" ? (
+          <SemPiedadeView channelId={channelId} g={game} me={me} name={name} />
+        ) : game.kind === "stop" ? (
+          <StopView channelId={channelId} g={game} me={me} name={name} />
         ) : (
           <MundoView channelId={channelId} g={game} me={me} name={name} />
         )}
