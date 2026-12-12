@@ -16,6 +16,8 @@ interface UI {
     | { kind: "create-channel"; serverId: string; type: "text" | "voice" }
     | null;
   showMembers: boolean;
+  /** lista de membros em gaveta (celular e telas estreitas) */
+  membersSheet: boolean;
   navOpen: boolean;
   /** chat ao lado da call */
   callChat: boolean;
@@ -53,6 +55,7 @@ export const useUI = create<UI>(() => ({
   modal: null,
   ask: null,
   showMembers: true,
+  membersSheet: false,
   navOpen: false,
   toast: null,
   callChat: typeof window !== "undefined" && remembered("callChat", false),

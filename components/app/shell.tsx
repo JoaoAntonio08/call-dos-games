@@ -45,6 +45,7 @@ export function Shell() {
   const navOpen = useUI((s) => s.navOpen);
   const focusOn = useUI((s) => s.focus);
   const showMembers = useUI((s) => s.showMembers);
+  const membersSheet = useUI((s) => s.membersSheet);
   const toastMsg = useUI((s) => s.toast);
 
   const server = route.kind === "server" ? servers[route.serverId] : undefined;
@@ -193,6 +194,18 @@ export function Shell() {
           )}
         </div>
       </main>
+
+      {/* membros em gaveta: no celular a lista do lado não cabe */}
+      {server && membersSheet && (
+        <>
+          <div className="fixed inset-0 z-40 bg-cocoa-0/60 lg:hidden" onClick={() => useUI.setState({ membersSheet: false })} />
+          <div className="sheet-right fixed inset-y-0 right-0 z-40 w-[min(320px,88vw)] shadow-2xl lg:hidden">
+            <ScreenGuard resetKey={screenKey} compact>
+              <MemberList server={server} sheet />
+            </ScreenGuard>
+          </div>
+        </>
+      )}
 
       <ScreenGuard resetKey={screenKey} compact>
         <ProfilePopover />

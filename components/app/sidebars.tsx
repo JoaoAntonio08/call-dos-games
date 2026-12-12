@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { BellOff, CalendarDays, ChevronDown, Crown, Clock, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
-import { ask, openModal, openProfile, openUserMenu, toast, type ServerPage } from "@/lib/ui";
+import { ask, openModal, openProfile, openUserMenu, toast, useUI, type ServerPage } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
 import type { Channel, DiscordVoiceMember, Dm, NowPlaying, Server, VoiceMember } from "@/lib/types";
 import { AnimImg, Avatar, Popover, useAnchor } from "./bits";
@@ -155,6 +155,16 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
           <PageRow href={`/app/s/${server.id}/noites`} active={page === "noites"} icon={<PartyPopper />} label="Noite da turma" />
           <PageRow href={`/app/s/${server.id}/retro`} active={page === "retro"} icon={<CalendarDays />} label="Retrospectiva" />
           <PageRow href={`/app/s/${server.id}/fantasy`} active={page === "fantasy"} icon={<Crown />} label="Fantasy" />
+          {/* no celular a lista de membros não fica do lado: abre em gaveta */}
+          <button
+            type="button"
+            onClick={() => useUI.setState({ navOpen: false, membersSheet: true })}
+            className="flex h-9 w-full items-center gap-2 rounded-[9px] px-2 text-[15px] text-oat/55 hover:bg-cocoa-3 hover:text-oat/90 lg:hidden [&_svg]:size-[18px] [&_svg]:text-oat/40"
+          >
+            <Users />
+            Membros
+            <span className="ml-auto text-[12.5px] tabular-nums text-oat/35">{server.members.length}</span>
+          </button>
         </div>
         <Group title="Texto" onAdd={admin ? () => openModal({ kind: "create-channel", serverId: server.id, type: "text" }) : undefined}>
           {text.map((c) => (
