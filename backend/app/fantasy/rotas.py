@@ -211,6 +211,75 @@ async def mercado(comp: str, me: Auth = CurrentUser) -> dict:
     }
 
 
+# ---------------------------------------------------------------- rodada ao vivo
+EVENT_KINDS = ("gol", "gol_contra", "amarelo", "vermelho")
+# quando a ESPN não casou o jogo, o estado sai do football-data
+FD_STATE = {"FINISHED": "post", "AWARDED": "post", "IN_PLAY": "in", "PAUSED": "in", "LIVE": "in", "POSTPONED": "postponed", "SUSPENDED": "canceled", "CANCELLED": "canceled"}
+
+
+def state_of(live_state: str, status: str) -> str:
+    if live_state != "pre":
+        return live_state
+    return FD_STATE.get(status, "pre")
+
+
+def round_view(rows: list, names: dict[int, str]) -> list[dict]:
+    """Jogos da rodada com placar, relógio e lances (gols com autor e minuto, cartões), do lado de cada time."""
+    out = []
+    for r in rows:
+        events = r["live"] if isinstance(r["live"], list) else json.loads(r["live"] or "[]")
+        lances = []
+        for e in events:
+            if e.get("kind") not in EVENT_KINDS:
+                continue
+            team = e.get("team")
+            side = "home" if team is not None and team == r["home_team"] else "away" if team is not None and team == r["away_team"] else None
+            # gol contra conta para o outro lado
+            if e["kind"] == "gol_contra" and side:
+                side = "away" if side == "home" else "home"
+            pid = e.get("player")
+            lances.append({
+                "kind": e["kind"], "minute": e.get("minute"), "side": side, "penalty": bool(e.get("penalty")),
+                "player": pid, "name": names.get(int(pid)) if pid is not None else None,
+            })
+        lances.sort(key=lambda x: x["minute"] if x["minute"] is not None else 999)
+        out.append({
+            "id": str(r["id"]), "kickoff": r["kickoff"].isoformat(), "status": r["status"],
+            "state": state_of(r["live_state"], r["status"]), "clock": r["live_clock"],
+            "home": {"team": r["home_team"], "name": r["home_name"], "goals": r["home_goals"]},
+            "away": {"team": r["away_team"], "name": r["away_name"], "goals": r["away_goals"]},
+            "events": lances,
+        })
+    return out
+
+
+@router.get("/fantasy/{comp}/rodada")
+async def rodada(comp: str, r: int | None = None, me: Auth = CurrentUser) -> dict:
+    """Todos os jogos de uma rodada (a atual se não disser), para acompanhar ao vivo."""
+    comp = _comp(comp)
+    season = await _season(comp)
+    rounds = [x["round"] for x in await pool().fetch(
+        "SELECT DISTINCT round FROM fantasy_matches WHERE comp = $1 AND season = $2 AND round IS NOT NULL ORDER BY round", comp, season,
+    )]
+    current = (await round_out(comp))["numero"]
+    rnd = r if r in rounds else current
+    if rnd is None:
+        return {"round": None, "current": None, "rounds": rounds, "matches": [], "teams": []}
+    rows = await pool().fetch(
+        """
+        SELECT m.id, m.kickoff, m.status, m.live_state, m.live_clock, m.live, m.home_goals, m.away_goals, m.home_name, m.away_name,
+               hm.team_id AS home_team, am.team_id AS away_team
+        FROM fantasy_matches m
+        LEFT JOIN fantasy_team_map hm ON hm.fd_id = m.home_fd LEFT JOIN fantasy_team_map am ON am.fd_id = m.away_fd
+        WHERE m.comp = $1 AND m.season = $2 AND m.round = $3 ORDER BY m.kickoff, m.id
+        """,
+        comp, season, rnd,
+    )
+    pids = {int(e["player"]) for x in rows for e in (x["live"] if isinstance(x["live"], list) else json.loads(x["live"] or "[]")) if e.get("player") is not None}
+    names = {p["id"]: p["name"] for p in await pool().fetch("SELECT id, name FROM fantasy_players WHERE id = ANY($1::bigint[])", list(pids))}
+    return {"round": rnd, "current": current, "rounds": rounds, "matches": round_view(rows, names), "teams": await teams_out(comp, season)}
+
+
 @router.get("/fantasy/{comp}/jogadores/{player_id}")
 async def jogador(comp: str, player_id: int, me: Auth = CurrentUser) -> dict:
     comp = _comp(comp)

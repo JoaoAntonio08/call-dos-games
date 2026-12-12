@@ -810,3 +810,6 @@ CREATE TABLE IF NOT EXISTS call_hours (
     PRIMARY KEY (server_id, channel_id, hour)
 );
 CREATE INDEX IF NOT EXISTS call_hours_server_idx ON call_hours (server_id, hour);
+
+-- Fantasy: relógio do jogo rolando, para acompanhar a rodada ao vivo
+ALTER TABLE fantasy_matches ADD COLUMN IF NOT EXISTS live_clock TEXT NOT NULL DEFAULT '';

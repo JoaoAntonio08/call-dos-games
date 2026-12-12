@@ -242,6 +242,16 @@ class EspnEvent:
     home: EspnSide
     away: EspnSide
     events: list[LiveEvent] = field(default_factory=list)
+    clock: str = ""  # relógio do jogo rolando ("67'", "45'+2'", "Intervalo")
+
+
+def _clock(status: dict[str, Any], state: str) -> str:
+    if state != "in":
+        return ""
+    t = (status or {}).get("type") or {}
+    if "HALFTIME" in str(t.get("name") or "").upper():
+        return "Intervalo"
+    return str((status or {}).get("displayClock") or t.get("shortDetail") or "")[:12]
 
 
 def _state(status: dict[str, Any]) -> str:
@@ -289,7 +299,9 @@ def parse_espn_scoreboard(data: dict[str, Any]) -> list[EspnEvent]:
                 events.append(LiveEvent("vermelho", pid, team, minute))
             elif d.get("yellowCard"):
                 events.append(LiveEvent("amarelo", pid, team, minute))
-        out.append(EspnEvent(int(e["id"]), kickoff, _state(e.get("status") or comp.get("status") or {}), sides["home"], sides["away"], events))
+        status = e.get("status") or comp.get("status") or {}
+        state = _state(status)
+        out.append(EspnEvent(int(e["id"]), kickoff, state, sides["home"], sides["away"], events, _clock(status, state)))
     return out
 
 
