@@ -126,16 +126,22 @@ function CreateServer() {
 /* ------------------------------------------------------------------ */
 
 function Invite({ server }: { server: Server }) {
-  const [code, setCode] = useState<string | null>(null);
+  const [made, setMade] = useState<{ key: string; code: string } | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [expires, setExpires] = useState<number | null>(168);
+  // o código vale para este servidor e esta validade: trocou a validade, some até o novo chegar
+  const want = `${server.id}:${expires}`;
+  const code = made?.key === want ? made.code : null;
 
   useEffect(() => {
-    setCode(null);
+    let alive = true;
     api<{ code: string }>(`/servers/${server.id}/invites`, { json: { expires_hours: expires } })
-      .then((r) => setCode(r.code))
-      .catch((e) => setError(errorText(e)));
+      .then((r) => alive && setMade({ key: `${server.id}:${expires}`, code: r.code }))
+      .catch((e) => alive && setError(errorText(e)));
+    return () => {
+      alive = false;
+    };
   }, [server.id, expires]);
 
   const link = code ? `${location.origin}/convite/${code}` : "";

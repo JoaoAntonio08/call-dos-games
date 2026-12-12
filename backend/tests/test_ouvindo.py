@@ -18,6 +18,11 @@ def hub(monkeypatch):
         sent.append((event, data))
 
     h.to_audience = to_audience
+
+    async def nobody_invisible(_ids):
+        return set()
+
+    h.invisible_among = nobody_invisible
     monkeypatch.setattr(ouvindo, "hub", h)
     return h, sent
 
@@ -64,3 +69,84 @@ def test_oauth_state_is_signed_and_expires(monkeypatch):
     assert ouvindo._user_of_state("lixo") is None
     monkeypatch.setattr(ouvindo.time, "time", lambda: float(exp) + 1)
     assert ouvindo._user_of_state(s) is None, "vence em 10 minutos"
+
+
+# ---------------------------------------------------------------- cofre e Spotify robusto
+
+
+def test_vault_round_trip_legacy_and_tamper():
+    from app.cofre import seal, unseal
+
+    s = seal("refresh-123", "spotify-refresh")
+    assert s.startswith("v1:") and "refresh-123" not in s
+    assert unseal(s, "spotify-refresh") == ("refresh-123", False)
+    assert unseal("texto-antigo", "spotify-refresh") == ("texto-antigo", True)
+    assert unseal(s, "outro-uso")[0] is None, "rótulo diferente não abre"
+    assert unseal(s[:-4] + "AAAA", "spotify-refresh")[0] is None
+
+
+class _Resp:
+    def __init__(self, status, body=None, headers=None):
+        self.status_code, self._body, self.headers, self.content = status, body or {}, headers or {}, b"x"
+
+    def json(self):
+        return self._body
+
+
+class _Client:
+    def __init__(self, resp):
+        self.resp = resp
+
+    async def post(self, *a, **k):
+        return self.resp
+
+
+class _Pool:
+    def __init__(self):
+        self.sql: list[str] = []
+
+    async def execute(self, q, *args):
+        self.sql.append(q)
+
+
+@pytest.mark.asyncio
+async def test_refresh_errors_revoke_only_on_invalid_grant(monkeypatch):
+    from app.cofre import seal
+
+    db = _Pool()
+    monkeypatch.setattr(ouvindo, "pool", lambda: db)
+    ouvindo._tokens.clear()
+    stored = seal("r", ouvindo.TOKEN_LABEL)
+    with pytest.raises(ouvindo.Revoked):
+        await ouvindo._access(_Client(_Resp(400, {"error": "invalid_grant"})), 1, stored)
+    # cliente mal configurado ou erro do servidor: não apaga nada, tenta depois
+    assert await ouvindo._access(_Client(_Resp(400, {"error": "invalid_client"})), 1, stored) is None
+    assert await ouvindo._access(_Client(_Resp(503)), 1, stored) is None
+    assert not any("DELETE" in q for q in db.sql)
+    ouvindo._pause["until"] = 0
+    assert await ouvindo._access(_Client(_Resp(429, headers={"Retry-After": "120"})), 1, stored) is None
+    import time as _t
+
+    assert 100 < ouvindo._pause["until"] - _t.time() <= 120
+    ouvindo._pause["until"] = 0
+    assert ouvindo._wait_for("lixo") == 60 and ouvindo._wait_for("999999") == ouvindo.PAUSE_MAX
+
+
+@pytest.mark.asyncio
+async def test_one_bad_account_does_not_stop_the_others(monkeypatch):
+    class _P:
+        async def fetch(self, q, *a):
+            return [{"user_id": 1}, {"user_id": 2}]
+
+    monkeypatch.setattr(ouvindo, "pool", lambda: _P())
+    seen = []
+
+    async def poll(_c, uid):
+        seen.append(uid)
+        if uid == 1:
+            raise RuntimeError("quebrou")
+
+    monkeypatch.setattr(ouvindo, "_poll_one", poll)
+    ouvindo._pause["until"] = 0
+    await ouvindo.spotify_tick()
+    assert seen == [1, 2]

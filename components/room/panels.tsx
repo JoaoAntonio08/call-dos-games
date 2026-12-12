@@ -57,7 +57,7 @@ function Segmented<T extends string | number>({
 }) {
   return (
     <div role="group" aria-label={label} className="flex gap-1 rounded-[12px] bg-cocoa-3 p-1">
-      {options.map((o, i) => (
+      {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"

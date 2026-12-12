@@ -3,9 +3,11 @@
 /* Legenda ao vivo na call (desligada por padrão).
    Quem liga pede legenda para a sala; o navegador de cada pessoa que fala transcreve a própria voz
    (reconhecimento de fala do navegador, em pt-BR) e manda o texto pela call. Ninguém grava áudio.
-   Dá para não deixar a própria voz virar legenda nas configurações de voz. */
+   A própria voz só vira legenda com adesão explícita (desligada por padrão, em Configurações > Voz),
+   e nada é transcrito durante um sussurro (ele é só para uma pessoa). */
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { whispering } from "@/lib/whisper-core";
 import { RoomEvent, type Room, type RemoteParticipant } from "livekit-client";
 import { useStore } from "@/lib/store";
 import { Section, Toggle } from "./bits";
@@ -42,7 +44,7 @@ const subscribe = (f: () => void) => {
 
 export const useCaptionsOn = () => useSyncExternalStore(subscribe, () => read(ON_KEY, false), () => false);
 export const setCaptionsOn = (v: boolean) => write(ON_KEY, v);
-const useShareMine = () => useSyncExternalStore(subscribe, () => read(SHARE_KEY, true), () => true);
+const useShareMine = () => useSyncExternalStore(subscribe, () => read(SHARE_KEY, false), () => false);
 
 /* ---------------- reconhecimento de fala do navegador */
 
@@ -75,6 +77,15 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
   const [wantedAt, setWantedAt] = useState(0);
   const [now, setNow] = useState(0);
   const [failed, setFailed] = useState(false);
+  // linhas só entram com a legenda ligada; desligou, o que estava na tela some
+  const onRef = useRef(on);
+  useEffect(() => {
+    onRef.current = on;
+    if (!on) {
+      const t = window.setTimeout(() => setLines({}), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [on]);
 
   const show = (who: string, text: string, final: boolean) => setLines((l) => ({ ...l, [who]: { who, text, final, at: Date.now() } }));
 
@@ -87,7 +98,7 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
       try {
         const m = JSON.parse(dec.decode(payload)) as { t: string; text?: string; final?: boolean };
         if (m.t === "want") setWantedAt(Date.now());
-        else if (m.t === "line" && typeof m.text === "string") show(p.identity, m.text.slice(0, 300), !!m.final);
+        else if (m.t === "line" && typeof m.text === "string" && onRef.current) show(p.identity, m.text.slice(0, 300), !!m.final);
       } catch {
         /* mensagem estranha: ignora */
       }
@@ -134,12 +145,15 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
     rec.continuous = true;
     rec.interimResults = true;
     let alive = true;
+    let paused = false;
     let lastSend = 0;
     const send = (text: string, final: boolean) => {
+      // sussurro é só para uma pessoa: não vira legenda para a sala
+      if (whispering()) return;
       const t = Date.now();
       if (!final && t - lastSend < 350) return;
       lastSend = t;
-      show(myId, text, final);
+      if (onRef.current) show(myId, text, final);
       void room.localParticipant.publishData(enc.encode(JSON.stringify({ t: "line", text: text.slice(0, 300), final })), { reliable: true, topic: TOPIC }).catch(() => {});
     };
     rec.onresult = (e) => {
@@ -157,7 +171,7 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
       }
     };
     rec.onend = () => {
-      if (alive) {
+      if (alive && !paused) {
         try {
           rec.start();
         } catch {
@@ -170,7 +184,27 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
     } catch {
       /* navegador recusou */
     }
+    // durante um sussurro o reconhecimento para de ouvir de vez; volta quando o sussurro acaba
+    const guard = window.setInterval(() => {
+      const w = whispering();
+      if (w && !paused) {
+        paused = true;
+        try {
+          rec.abort();
+        } catch {
+          /* já parou */
+        }
+      } else if (!w && paused && alive) {
+        paused = false;
+        try {
+          rec.start();
+        } catch {
+          /* já começou */
+        }
+      }
+    }, 250);
     return () => {
+      window.clearInterval(guard);
       alive = false;
       rec.onend = null;
       try {
@@ -203,7 +237,7 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
 export function CaptionSettings() {
   const share = useShareMine();
   return (
-    <Section title="Legenda ao vivo" hint="Liga e desliga pelo botão Mais, dentro da call. Sua fala é transcrita pelo próprio navegador só enquanto alguém da call estiver com a legenda ligada.">
+    <Section title="Legenda ao vivo" hint="Ver a legenda liga e desliga pelo botão Mais, dentro da call. Sua fala só vira legenda se você ligar aqui: aí o seu navegador transcreve enquanto alguém da call estiver com a legenda ligada, nunca durante um sussurro.">
       <div className="flex items-center justify-between gap-3 py-1.5">
         <span className="text-[14.5px]">Deixar minha fala virar legenda</span>
         <Toggle checked={share} onChange={(v) => write(SHARE_KEY, v)} label="Deixar minha fala virar legenda" />

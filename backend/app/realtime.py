@@ -53,6 +53,9 @@ class Hub:
     async def update_game(self, user_id: int) -> None:
         """Recalcula o "jogando agora" da pessoa e avisa quem conhece ela, se mudou."""
         g = self.steam_games.get(user_id) or self.app_games.get(user_id)
+        # invisível não conta o que está jogando (some para todos e volta ao sair do invisível)
+        if g and await self.invisible_among([user_id]):
+            g = None
         if g == self.games.get(user_id):
             return
         if g:
@@ -64,6 +67,9 @@ class Hub:
     async def update_listening(self, user_id: int) -> None:
         """Recalcula o "ouvindo agora" da pessoa e avisa quem conhece ela, se mudou."""
         m = self.spotify_now.get(user_id) or self.app_music.get(user_id)
+        # invisível não conta o que está ouvindo (some para todos e volta ao sair do invisível)
+        if m and await self.invisible_among([user_id]):
+            m = None
         if m == self.listening.get(user_id):
             return
         if m:

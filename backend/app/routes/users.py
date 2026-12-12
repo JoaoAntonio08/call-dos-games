@@ -148,6 +148,10 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
         await announce_user(me.id)
         if "status" in sets or "custom_status" in sets:
             await hub.broadcast_presence(me.id)
+        if "status" in sets:
+            # entrar ou sair do invisível esconde ou mostra de novo o jogo e a música
+            await hub.update_game(me.id)
+            await hub.update_listening(me.id)
     return await me_out(me.id)
 
 

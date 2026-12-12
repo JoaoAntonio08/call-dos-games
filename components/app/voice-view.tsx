@@ -444,7 +444,7 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
         ))}
       </div>
 
-      <CallCaptions room={call.room} myId={me?.identity ?? ""} micOn={!!me?.micOn} />
+      <CallCaptions key={v.channelId ?? ""} room={call.room} myId={me?.identity ?? ""} micOn={!!me?.micOn} />
 
       {/* dock */}
       <footer className="relative flex h-[68px] shrink-0 items-center justify-center gap-1 border-t border-cocoa-0/60 px-2 sm:gap-1.5">

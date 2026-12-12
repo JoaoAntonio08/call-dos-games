@@ -24,6 +24,10 @@ export interface WhisperLocal {
   getTrackPublication(source: never): Pub | undefined;
   unpublishTrack(track: never): Promise<unknown>;
 }
+/** Tem sussurro em andamento agora (a legenda não transcreve nada enquanto isso). */
+export function whispering(): boolean {
+  return active !== 0;
+}
 /** só para os testes: volta ao estado inicial */
 export function resetWhisperForTests() {
   chain = Promise.resolve();

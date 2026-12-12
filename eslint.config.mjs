@@ -12,7 +12,14 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // gerado pelo build do app de desktop e biblioteca de terceiros copiada para public/
+    "desktop-tauri/src-tauri/target/**",
+    "public/mediapipe/**",
   ]),
+  // app de desktop antigo (Electron): CommonJS, require é o certo ali
+  { files: ["desktop/**/*.js"], rules: { "@typescript-eslint/no-require-imports": "off" } },
+  // _nome = sobra de propósito (desestruturar para tirar um campo)
+  { rules: { "@typescript-eslint/no-unused-vars": ["warn", { argsIgnorePattern: "^_", varsIgnorePattern: "^_", ignoreRestSiblings: true }] } },
 ]);
 
 export default eslintConfig;

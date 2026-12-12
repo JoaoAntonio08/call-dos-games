@@ -617,12 +617,14 @@ fn vigiar_musica(app: AppHandle) {
 // A cada 5 s: há quanto tempo ninguém mexe no PC e se a janela da frente está em tela cheia.
 // O site usa isso para "Ausente" e para "Não perturbe" enquanto um jogo ocupa a tela.
 
+#[cfg(windows)]
 #[derive(Clone, PartialEq, serde::Serialize)]
 struct Atividade {
     cheia: bool,
     parado: u64,
 }
 
+#[cfg(windows)]
 fn vigiar_atividade(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(6));
@@ -638,16 +640,6 @@ fn vigiar_atividade(app: AppHandle) {
             std::thread::sleep(Duration::from_secs(5));
         }
     });
-}
-
-#[cfg(not(windows))]
-fn tela_cheia() -> bool {
-    false
-}
-
-#[cfg(not(windows))]
-fn segundos_parado() -> u64 {
-    0
 }
 
 /// A janela da frente (de outro programa) cobre o monitor inteiro.
@@ -1345,6 +1337,8 @@ fn main() {
             criar_janela(&h, !escondido)?;
             let _ = h.global_shortcut().register("alt+shift+c");
             vigiar_musica(h.clone());
+            // tela cheia e tempo parado só existem no Windows (no resto, o site cuida sozinho)
+            #[cfg(windows)]
             vigiar_atividade(h.clone());
             vigiar_jogos(h);
             if updater_ready() {

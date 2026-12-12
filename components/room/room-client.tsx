@@ -106,10 +106,13 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
 
   // preferências salvas e entrada direta vinda do lobby
   useEffect(() => {
-    const n = loadName();
-    setName(n);
-    setShare(loadJSON("share", DEFAULT_SHARE));
-    if (n && takeAutoJoin(roomKey)) void call.join(keyTokenFetcher(roomKey, n), { mic: true, camera: false });
+    const t = window.setTimeout(() => {
+      const n = loadName();
+      setName(n);
+      setShare(loadJSON("share", DEFAULT_SHARE));
+      if (n && takeAutoJoin(roomKey)) void call.join(keyTokenFetcher(roomKey, n), { mic: true, camera: false });
+    }, 0);
+    return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomKey]);
 
