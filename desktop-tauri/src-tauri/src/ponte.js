@@ -34,6 +34,12 @@
         inv("cdg_game_now").then(cb, () => {});
         return off;
       },
+      // música tocando no PC (título, artista e nome do app)
+      onMusic: (cb) => {
+        const off = on("cdg:music", cb);
+        inv("cdg_music_now").then(cb, () => {});
+        return off;
+      },
       gameCandidates: () => inv("cdg_game_candidates"),
       customGames: (list) => inv("cdg_game_custom", { list: list === undefined ? null : list }),
       // abrir com o Windows, abrir escondido e continuar em segundo plano ao fechar

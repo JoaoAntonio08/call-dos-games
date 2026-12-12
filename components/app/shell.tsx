@@ -30,6 +30,7 @@ import { FantasyAlerts } from "./fantasy/alertas";
 import { RetroView } from "./retro";
 import { FantasyView } from "./fantasy/view";
 import { GameReporter } from "./jogo-app";
+import { MusicReporter } from "./ouvindo";
 import { Modals } from "./modals";
 import { UnlockCelebration } from "./flair";
 import { ScreenGuard } from "./screen-guard";
@@ -224,6 +225,7 @@ export function Shell() {
         <MessageAlerts />
         <ContextMenuHost />
         <GameReporter />
+        <MusicReporter />
         <Modals />
         <WhatsNew />
         <ShortcutsHost />

@@ -760,3 +760,10 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS avatar_id BIGINT REFERENCES files(i
 ALTER TABLE members ADD COLUMN IF NOT EXISTS banner_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
 ALTER TABLE members ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS flair JSONB NOT NULL DEFAULT '{}';
+
+-- "ouvindo agora" pelo Spotify (opcional): só o token de renovação, nada do histórico
+CREATE TABLE IF NOT EXISTS spotify_links (
+    user_id        BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    refresh_token  TEXT NOT NULL,
+    linked_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -12,6 +12,7 @@ import { closeProfile, openModal, toast, useUI } from "@/lib/ui";
 import { sinceOf } from "@/lib/format";
 import { withServerLook, type Relation, type User } from "@/lib/types";
 import { ServerStory } from "./perfil-servidor";
+import { ListeningCard } from "./ouvindo";
 import { AnimImg, Avatar, Popover, statusLabel } from "./bits";
 import { useOpenDm } from "./friends";
 import { InviteToPlay, InviteToStream } from "./hype";
@@ -124,6 +125,7 @@ export function ProfilePopover() {
             <p className="text-[13.5px] text-oat/80">{sinceOf(u.created_at)}</p>
             {!isMe && !u.bot && <InviteToPlay userId={u.id} name={u.display_name} />}
             {!isMe && !u.bot && <InviteToStream userId={u.id} name={u.display_name} />}
+            <ListeningCard userId={u.id} />
             <SteamCard userId={u.id} />
             {full && full.mutual_servers.length > 0 && !isMe && (
               <p className="mt-2 text-[12.5px] text-oat/50">

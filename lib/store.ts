@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { api, ApiError, GATEWAY_URL, getToken, setToken } from "./api";
-import type { Bootstrap, DiscordVoiceMember, Dm, Friend, Game, HallEntry, Me, Message, NowPlaying, Presence, QueueItem, Server, Show, User, VoiceMember } from "./types";
+import type { Bootstrap, DiscordVoiceMember, Dm, Friend, Game, HallEntry, Listening, Me, Message, NowPlaying, Presence, QueueItem, Server, Show, User, VoiceMember } from "./types";
 
 interface ChannelMessages {
   items: Message[];
@@ -20,6 +20,7 @@ interface State {
   features: { gifs: boolean; steam: boolean };
   /** o que cada um está jogando agora (Steam) */
   games: Record<string, Game>;
+  listening: Record<string, Listening>;
   me: Me | null;
   servers: Record<string, Server>;
   serverOrder: string[];
@@ -52,6 +53,7 @@ export const useStore = create<State>(() => ({
   livekitCloud: false,
   features: { gifs: false, steam: false },
   games: {},
+  listening: {},
   me: null,
   servers: {},
   serverOrder: [],
@@ -328,7 +330,7 @@ class Gateway {
         if (t === "hello") {
           this.retry = 0;
           const first = !get().connected;
-          set({ connected: true, ...(d?.voice ? { voice: d.voice } : {}), ...(d?.music ? { music: d.music } : {}), ...(d?.discord_voice ? { discordVoice: d.discord_voice } : {}), ...(d?.games ? { games: d.games } : {}), ...(d?.clients ? { clients: d.clients } : {}) });
+          set({ connected: true, ...(d?.voice ? { voice: d.voice } : {}), ...(d?.music ? { music: d.music } : {}), ...(d?.discord_voice ? { discordVoice: d.discord_voice } : {}), ...(d?.games ? { games: d.games } : {}), ...(d?.listening ? { listening: d.listening } : {}), ...(d?.clients ? { clients: d.clients } : {}) });
           window.clearInterval(this.pinger);
           this.pinger = window.setInterval(() => this.send({ op: "ping" }), 30_000);
           // depois de cair, recarrega tudo para não perder nada que aconteceu offline
@@ -577,6 +579,14 @@ function handleEvent(t: string, d: any) {
         return { music };
       });
       window.dispatchEvent(new CustomEvent("cdg:music-state", { detail: d }));
+      break;
+    case "listening":
+      set((s) => {
+        const listening = { ...s.listening };
+        if (d.listening) listening[d.user_id] = d.listening;
+        else delete listening[d.user_id];
+        return { listening };
+      });
       break;
     case "game":
       set((s) => {

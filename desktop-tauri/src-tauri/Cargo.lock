@@ -445,6 +445,7 @@ dependencies = [
  "ureq",
  "vigem-client",
  "webkit2gtk",
+ "windows",
  "windows-sys 0.61.2",
  "x11rb",
 ]

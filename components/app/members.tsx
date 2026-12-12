@@ -1,10 +1,10 @@
 "use client";
 
 import { nameplateOf, nameStyle } from "@/lib/badges";
-import { Crown, Gamepad2, Shield, X } from "lucide-react";
+import { Crown, Gamepad2, Music2, Shield, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { openProfile, openUserMenu, useUI } from "@/lib/ui";
-import { withServerLook, type Member, type Presence, type Role, type Server, type User } from "@/lib/types";
+import { withServerLook, type Listening, type Member, type Presence, type Role, type Server, type User } from "@/lib/types";
 import { Avatar } from "./bits";
 
 type Group = { key: string; title: string; color?: string; list: Member[] };
@@ -24,6 +24,7 @@ export function MemberRow({
   roleColor,
   sub,
   game,
+  listening,
   client,
   onClick,
   onContextMenu,
@@ -35,6 +36,8 @@ export function MemberRow({
   roleColor?: string;
   sub?: string | null;
   game?: string | null;
+  /** "Ouvindo agora" (aparece quando a pessoa não está jogando) */
+  listening?: Listening | null;
   client?: Parameters<typeof Avatar>[0]["client"];
   onClick?: (e: React.MouseEvent<HTMLElement>) => void;
   onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void;
@@ -69,6 +72,13 @@ export function MemberRow({
               Jogando <b className="font-semibold text-oat/75">{game}</b>
             </span>
           </span>
+        ) : listening && !off ? (
+          <span className="mrow-sub mt-px flex items-center gap-1 truncate text-[12px] text-oat/55" title={`${listening.title}${listening.artist ? ` · ${listening.artist}` : ""}${listening.app ? ` (${listening.app})` : ""}`}>
+            <Music2 className="size-3.5 shrink-0 text-[#1ed760]/80" />
+            <span className="truncate">
+              Ouvindo <b className="font-semibold text-oat/75">{listening.title}</b>
+            </span>
+          </span>
         ) : (
           sub && !off && <span className="mrow-sub mt-px block truncate text-[12px] text-oat/50">{sub}</span>
         )}
@@ -81,6 +91,7 @@ export function MemberList({ server, sheet = false }: { server: Server; sheet?: 
   const presence = useStore((s) => s.presence);
   const users = useStore((s) => s.users);
   const games = useStore((s) => s.games);
+  const listening = useStore((s) => s.listening);
   const clients = useStore((s) => s.clients);
   const roles = server.roles ?? [];
   const status = (m: Member) => presence[m.user.id]?.status ?? m.user.status;
@@ -145,6 +156,7 @@ export function MemberList({ server, sheet = false }: { server: Server; sheet?: 
                     roleColor={topRole(m, roles)?.color || undefined}
                     sub={presence[m.user.id]?.custom_status ?? u.custom_status}
                     game={games[u.id]?.name}
+                    listening={listening[u.id]}
                     client={clients[u.id]}
                     onClick={(e) => openProfile(u.id, e.currentTarget, server.id)}
                     onContextMenu={(e) => openUserMenu(e, u.id, server.id)}
