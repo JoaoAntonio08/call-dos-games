@@ -50,6 +50,8 @@ export interface TeamsContext {
   senderName: string;
   /** identidade -> nome de quem está na call agora (inclui quem recebe) */
   present: Map<string, string>;
+  /** quem entrou na call há poucos segundos: pode ter chegado depois do sorteio, então pode faltar nele */
+  recent?: Set<string>;
 }
 
 /**
@@ -59,6 +61,7 @@ export interface TeamsContext {
  * - alguém aparecer duas vezes, ou alguém que não está na call;
  * - menos de 2 pessoas no total, algum time vazio, ou times desequilibrados (mais de 1 de diferença);
  * - quem mandou não estiver no próprio sorteio (a tela sempre sorteia todo mundo da call, inclusive quem sorteia);
+ * - faltar alguém que está na call (só pode faltar quem acabou de entrar, depois do sorteio sair);
  * - o id não for um id curto de letras e números.
  * Nomes e autor vêm do que esta tela sabe, nunca do texto da mensagem.
  */
@@ -85,6 +88,7 @@ export function readTeams(msg: unknown, ctx: TeamsContext): Teams | null {
   const sizes = teams.map((t) => t.members.length);
   if (seen.size < 2 || Math.min(...sizes) < 1 || Math.max(...sizes) - Math.min(...sizes) > 1) return null;
   if (!seen.has(ctx.sender)) return null;
+  for (const id of ctx.present.keys()) if (!seen.has(id) && !ctx.recent?.has(id)) return null;
   const at = Number(m.at);
   return {
     id: m.id.slice(0, 40),

@@ -62,9 +62,11 @@ test("sorteio com gente repetida, de fora da call ou desequilibrado é recusado"
   assert.equal(readTeams(draw(["a"], []), c), null, "uma pessoa só");
   assert.equal(readTeams(draw(["a", 3 as unknown as string], ["c"]), c), null, "membro inválido");
   assert.equal(readTeams(draw(["a", "b"], ["c", "d"]), ctx(["a", "b", "c", "d"], "intruso")), null, "quem mandou não está na call");
-  assert.ok(readTeams(draw(["a", "b"], ["c"]), c), "3 pessoas em 2 times vale");
+  assert.ok(readTeams(draw(["a", "b"], ["c"]), ctx(["a", "b", "c"])), "3 pessoas em 2 times vale");
+  assert.equal(readTeams(draw(["a", "b"], ["c"]), c), null, "faltou alguém da call (d)");
+  assert.ok(readTeams(draw(["a", "b"], ["c"]), { ...c, recent: new Set(["d"]) }), "d acabou de entrar: pode ter chegado depois do sorteio");
   assert.equal(readTeams(draw(["a"], ["b"], ["c"], []), c), null, "time vazio");
-  assert.equal(readTeams(draw(["b"], ["c"]), c), null, "quem sorteou ficou de fora do próprio sorteio");
+  assert.equal(readTeams(draw(["b"], ["c"]), ctx(["a", "b", "c"])), null, "quem sorteou ficou de fora do próprio sorteio");
   assert.equal(readTeams({ ...draw(["a", "b"], ["c", "d"]), id: "<script>" }, c), null, "id estranho");
   // o que a própria tela sorteia sempre passa na conferência de quem recebe
   for (const [total, n] of [[2, 2], [3, 4], [5, 3], [8, 4]] as const) {

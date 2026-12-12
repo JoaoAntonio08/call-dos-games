@@ -34,12 +34,15 @@
         inv("cdg_game_now").then(cb, () => {});
         return off;
       },
-      // música tocando no PC (título, artista e nome do app)
-      onMusic: (cb) => {
-        const off = on("cdg:music", cb);
-        inv("cdg_music_now").then(cb, () => {});
-        return off;
-      },
+      // música tocando no PC (título, artista e nome do app). Só no Windows, que tem a sessão de mídia;
+      // no resto o site nem mostra a opção (o Spotify ligado pela conta continua valendo).
+      onMusic: /Windows/.test(navigator.userAgent)
+        ? (cb) => {
+            const off = on("cdg:music", cb);
+            inv("cdg_music_now").then(cb, () => {});
+            return off;
+          }
+        : undefined,
       // status automático: { cheia: tela cheia de outro programa, parado: segundos sem mexer no PC }.
       // Só existe no Windows: no Linux e no Mac o app não sabe isso, e o site usa o próprio jeito (mexer na página).
       onActivity: /Windows/.test(navigator.userAgent) ? (cb) => on("cdg:activity", cb) : undefined,
