@@ -337,6 +337,10 @@ async def stats_loop() -> None:
         except Exception as e:  # noqa: BLE001
             log.warning("conquistas: não deu para somar o tempo (%s)", type(e).__name__)
         try:
+            await add_hours(step)
+        except Exception as e:  # noqa: BLE001
+            log.warning("conquistas: não deu para somar o painel (%s)", type(e).__name__)
+        try:
             await add_month(step)
             for uid, code in night_and_marathon(hub.voice, time.time()):
                 await unlock_secret(uid, code)
@@ -401,3 +405,31 @@ async def add_month(seconds: float) -> None:
                      watch_seconds = stats_monthly.watch_seconds + EXCLUDED.watch_seconds""",
                 server_id, uid, month, int(c), int(sh), int(w),
             )
+
+
+_any_server_of: dict[int, tuple[int | None, float]] = {}
+
+
+async def add_hours(seconds: float) -> None:
+    """Painel do admin: tempo de cada call (com 2+ pessoas) somado na hora cheia, inclusive calls privadas."""
+    now = time.monotonic()
+    for cid, members in list(hub.voice.items()):
+        n = len(members)
+        if n < 2:
+            continue
+        hit = _any_server_of.get(cid)
+        if not hit or now - hit[1] > CHANNEL_CACHE_SECONDS:
+            hit = (await pool().fetchval("SELECT server_id FROM channels WHERE id = $1", cid), now)
+            _any_server_of[cid] = hit
+        if not hit[0]:
+            continue
+        s = int(seconds)
+        await pool().execute(
+            """INSERT INTO call_hours (server_id, channel_id, hour, occupied_seconds, person_seconds, peak)
+               VALUES ($1, $2, date_trunc('hour', now()), $3, $4, $5)
+               ON CONFLICT (server_id, channel_id, hour) DO UPDATE SET
+                 occupied_seconds = call_hours.occupied_seconds + EXCLUDED.occupied_seconds,
+                 person_seconds = call_hours.person_seconds + EXCLUDED.person_seconds,
+                 peak = GREATEST(call_hours.peak, EXCLUDED.peak)""",
+            hit[0], cid, s, s * n, n,
+        )
