@@ -112,6 +112,8 @@ async def list_commands(channel_id: str, me: Auth = CurrentUser) -> list[dict]:
     if not ch:
         raise err(404, "Canal não encontrado.")
     out = [{"name": "ajuda", "description": BUILTIN["ajuda"], "bot": HOUSE_BOT_NAME}]
+    if ch["type"] in ("text", "dm"):
+        out.append({"name": "votar", "description": "Votação ao vivo: /votar pergunta | opção 1 | opção 2", "bot": HOUSE_BOT_NAME})
     for n in COMMAND_MODULE:
         mod, _who, why = await gate(n, ch, me.id)
         if mod and not why:

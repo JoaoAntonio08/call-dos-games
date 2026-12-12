@@ -63,7 +63,7 @@ export interface Channel {
   user_limit?: number;
 }
 
-export type Perm = "musica" | "dj" | "comandos" | "hype" | "apelidos" | "moderar_voz" | "uso";
+export type Perm = "musica" | "dj" | "comandos" | "hype" | "apelidos" | "moderar_voz" | "uso" | "fixar";
 
 export interface Role {
   id: string;
@@ -197,8 +197,12 @@ export interface Message {
   channel_id: string;
   author: User | null;
   content: string;
-  kind: "default" | "join" | "system" | "hall" | "hype";
+  kind: "default" | "join" | "system" | "hall" | "hype" | "poll";
   attachments: Attachment[];
+  /** está no mural de fixadas do canal */
+  pinned?: boolean;
+  /** votação ao vivo (/votar) */
+  poll?: Poll;
   /** cartões que vieram do Discord pela ponte */
   embeds?: Embed[];
   reply_to: { id: string; author_id: string | null; author_name: string; content: string; has_attachments: boolean } | null;
@@ -212,6 +216,14 @@ export interface Message {
   /** só no cliente: mensagem ainda sendo enviada */
   pending?: boolean;
   nonce?: string;
+}
+
+export interface Poll {
+  question: string;
+  options: { text: string; voters: string[] }[];
+  multi: boolean;
+  closes_at: string | null;
+  closed: boolean;
 }
 
 /** O que o "DJ" está tocando numa call (aparece como mais um na call). */

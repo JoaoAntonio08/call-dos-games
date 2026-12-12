@@ -3,7 +3,7 @@
 import { nameStyle } from "@/lib/badges";
 import Link from "next/link";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FileText, Hash, MessageSquare, Pencil, Phone, PhoneOff, Plus, Reply, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
+import { BarChart3, CalendarClock, FileText, Hash, MessageSquare, Mic, Paperclip, Pencil, Phone, PhoneOff, Pin, PinOff, Plus, Reply, Search, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
 import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openProfile, toast, useUI } from "@/lib/ui";
@@ -19,6 +19,7 @@ import { HypeLine } from "./hype";
 import { GifView, StickerPicker, StickerView } from "./stickers";
 import { RichText, isJumbo } from "./rich-text";
 import { CallStage } from "./voice-view";
+import { PinsPanel, PollCard, PollDialog, ScheduleDialog, SearchPanel, VoiceNote, VoiceRecorder, isVoiceNote } from "./chat-extras";
 
 const EMPTY: Message[] = [];
 
@@ -31,9 +32,15 @@ export function ChatView({ channelId, server, channel, dm }: { channelId: string
   const otherStatus = usePresence(other?.id);
   const otherClient = useClient(other?.id);
   const showMembers = useUI((s) => s.showMembers);
+  const meId = useStore((s) => s.me?.id) ?? "";
+  // painel lateral (mural ou busca) é deste canal: trocou de canal, fecha
+  const [panelOf, setPanelOf] = useState<{ cid: string; kind: "pins" | "search" } | null>(null);
+  const panel = panelOf?.cid === channelId ? panelOf.kind : null;
+  const togglePanel = (kind: "pins" | "search") => setPanelOf(panel === kind ? null : { cid: channelId, kind });
+  const textual = !!dm || channel?.type === "text";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
       {/* cabeçalho */}
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-cocoa-0/50 px-3 sm:px-4">
         <button type="button" onClick={() => useUI.setState({ navOpen: true })} className="press -ml-1 rounded-md p-1.5 text-oat/60 hover:text-oat md:hidden" aria-label="Abrir menu">
@@ -54,6 +61,30 @@ export function ChatView({ channelId, server, channel, dm }: { channelId: string
           </button>
         )}
         <div className="ml-auto flex items-center gap-1">
+          {textual && (
+            <>
+              <button
+                type="button"
+                onClick={() => togglePanel("search")}
+                aria-pressed={panel === "search"}
+                aria-label="Buscar no canal"
+                title="Buscar"
+                className={`press grid size-8 place-items-center rounded-[9px] ${panel === "search" ? "text-oat" : "text-oat/55"} hover:text-oat`}
+              >
+                <Search className="size-[18px]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => togglePanel("pins")}
+                aria-pressed={panel === "pins"}
+                aria-label="Mural de fixadas"
+                title="Fixadas"
+                className={`press grid size-8 place-items-center rounded-[9px] ${panel === "pins" ? "text-oat" : "text-oat/55"} hover:text-oat`}
+              >
+                <Pin className="size-[18px]" />
+              </button>
+            </>
+          )}
           {dm &&
             (inThisCall ? (
               <button type="button" onClick={() => void v.leave()} className="press flex h-8 items-center gap-2 rounded-[9px] bg-rust px-3 text-[13px] font-semibold text-oat" aria-label="Desligar">
@@ -103,6 +134,8 @@ export function ChatView({ channelId, server, channel, dm }: { channelId: string
       )}
 
       <MessageList channelId={channelId} server={server} channel={channel} dm={dm} />
+      {panel === "pins" && <PinsPanel channelId={channelId} canPin={canPin(server, meId)} onClose={() => setPanelOf(null)} />}
+      {panel === "search" && <SearchPanel channelId={channelId} server={server} people={dm ? [...dm.recipients, ...(useStore.getState().me ? [useStore.getState().me!] : [])] : undefined} onClose={() => setPanelOf(null)} />}
       <Composer channelId={channelId} server={server} placeholder={channel ? `Escreva em #${channel.name}` : `Mensagem para ${otherUser?.display_name ?? ""}`} />
     </div>
   );
@@ -183,6 +216,7 @@ function MessageList({ channelId, server, channel, dm }: { channelId: string; se
 
   const emojis = server?.emojis ?? [];
   const members = server?.members;
+  const pinner = canPin(server, me.id);
   const firstUnread = readMark ? items.find((m) => idGt(m.id, readMark) && m.author?.id !== me.id)?.id : null;
 
   // fundo do chat (Aparência): um para servidores, outro para conversas privadas; fica parado enquanto rola
@@ -230,7 +264,7 @@ function MessageList({ channelId, server, channel, dm }: { channelId: string; se
                   <span className="rounded-[5px] bg-ember px-1.5 text-[10.5px] font-bold uppercase tracking-wide text-white">novas</span>
                 </div>
               )}
-              <MessageItem msg={m} grouped={!!grouped} me={me} emojis={emojis} members={members} serverId={server?.id} canModerate={canModerate(server, me.id)} />
+              <MessageItem msg={m} grouped={!!grouped} me={me} emojis={emojis} members={members} serverId={server?.id} canModerate={canModerate(server, me.id)} canPin={pinner} />
             </div>
           );
         })}
@@ -242,6 +276,12 @@ function MessageList({ channelId, server, channel, dm }: { channelId: string; se
 function canModerate(server: Server | undefined, uid: string) {
   const role = server?.members.find((m) => m.user.id === uid)?.role;
   return role === "owner" || role === "admin";
+}
+
+/** Fixar: em conversa direta, os dois; no servidor, admin ou cargo com "Fixar mensagens". */
+function canPin(server: Server | undefined, uid: string) {
+  if (!server) return true;
+  return canModerate(server, uid) || !!server.my_perms?.includes("fixar");
 }
 
 function Welcome({ channel, dm, server }: { channel?: Channel; dm?: Dm; server?: Server }) {
@@ -300,6 +340,7 @@ const MessageItem = memo(function MessageItem({
   members,
   serverId,
   canModerate,
+  canPin,
 }: {
   msg: Message;
   grouped: boolean;
@@ -308,6 +349,7 @@ const MessageItem = memo(function MessageItem({
   members?: Member[];
   serverId?: string;
   canModerate: boolean;
+  canPin: boolean;
 }) {
   const author = useUser(msg.author?.id) ?? msg.author;
   const [editing, setEditing] = useState(false);
@@ -447,9 +489,12 @@ const MessageItem = memo(function MessageItem({
                   <span className="shrink-0 self-center rounded-[5px] bg-ember px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-white">Bot</span>
                 ))}
               <span className="shrink-0 text-[11.5px] text-oat/35">{stampOf(msg.created_at)}</span>
+              {msg.pinned && <Pin className="size-3 shrink-0 self-center text-oat/35" aria-label="Fixada" />}
             </p>
           )}
-          {editing ? (
+          {msg.kind === "poll" && msg.poll ? (
+            <PollCard msg={msg} meId={me.id} canClose={mine || canPin} />
+          ) : editing ? (
             <EditBox msg={msg} onDone={() => setEditing(false)} />
           ) : (
             msg.content && (
@@ -516,7 +561,15 @@ const MessageItem = memo(function MessageItem({
           <ToolButton label="Responder" onClick={() => window.dispatchEvent(new CustomEvent("cdg:reply", { detail: msg }))}>
             <Reply />
           </ToolButton>
-          {mine && (
+          {canPin && !msg.ephemeral && (
+            <ToolButton
+              label={msg.pinned ? "Desafixar" : "Fixar no mural"}
+              onClick={() => void api(`/messages/${msg.id}/pin`, { method: msg.pinned ? "DELETE" : "PUT" }).catch((e) => toast(errorText(e)))}
+            >
+              {msg.pinned ? <PinOff /> : <Pin />}
+            </ToolButton>
+          )}
+          {mine && msg.kind !== "poll" && (
             <ToolButton label="Editar" onClick={() => setEditing(true)}>
               <Pencil />
             </ToolButton>
@@ -692,6 +745,7 @@ export function AttachmentView({ a, mine }: { a: Attachment; mine?: boolean }) {
     );
   }
   if (a.mime.startsWith("video/")) return <video src={a.url} controls className="max-h-[320px] max-w-full rounded-[12px] bg-cocoa-0" preload="metadata" />;
+  if (isVoiceNote(a)) return <VoiceNote a={a} />;
   if (a.mime.startsWith("audio/"))
     return (
       <div className="w-[min(380px,100%)] rounded-[12px] bg-cocoa-2 p-3">
@@ -741,6 +795,9 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
   const [mention, setMention] = useState<{ q: string; index: number } | null>(null);
+  const plusMenu = useAnchor<HTMLButtonElement>();
+  const [recording, setRecording] = useState(false);
+  const [dialog, setDialog] = useState<"poll" | "schedule" | null>(null);
   const picker = useAnchor<HTMLButtonElement>();
   const stickers = useAnchor<HTMLButtonElement>();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -831,6 +888,18 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
       setFiles(toSend);
     } finally {
       if (toSend.length) setBusy(false);
+    }
+  }
+
+  async function sendVoice(f: File) {
+    setRecording(false);
+    const reply = replyTo;
+    setReplyTo(null);
+    try {
+      const up = await upload<{ id: string }>("/files", f);
+      await sendMessage(channelId, "", { replyTo: reply, attachmentIds: [up.id] });
+    } catch (e) {
+      toast(errorText(e));
     }
   }
 
@@ -972,7 +1041,11 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
           </div>
         )}
         <div className="flex items-end gap-1 px-2 py-1.5">
-          <button type="button" onClick={() => fileInput.current?.click()} aria-label="Anexar arquivo" className="press mb-0.5 grid size-9 shrink-0 place-items-center rounded-full text-oat/55 hover:bg-cocoa-5 hover:text-oat">
+          {recording ? (
+            <VoiceRecorder onSend={(f) => void sendVoice(f)} onCancel={() => setRecording(false)} />
+          ) : (
+            <>
+          <button type="button" onClick={(e) => plusMenu.open(e.currentTarget)} aria-label="Mais opções: anexo, áudio, votação, agendar" className="press mb-0.5 grid size-9 shrink-0 place-items-center rounded-full text-oat/55 hover:bg-cocoa-5 hover:text-oat">
             <Plus className="size-5" />
           </button>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => e.target.files && addFiles(e.target.files)} />
@@ -1020,6 +1093,8 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
           <button type="button" onClick={(e) => picker.open(e.currentTarget)} aria-label="Emoji" className="press mb-0.5 grid size-9 shrink-0 place-items-center rounded-full text-oat/55 hover:bg-cocoa-5 hover:text-oat">
             <SmilePlus className="size-5" />
           </button>
+            </>
+          )}
         </div>
       </div>
       <div className="h-5 px-2 pt-1 text-[12px] text-oat/55" aria-live="polite">
@@ -1035,6 +1110,36 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
           </span>
         )}
       </div>
+      <Popover anchor={plusMenu.rect} onClose={plusMenu.close} side="top">
+        <div className="w-[220px] rounded-[14px] bg-cocoa-0 p-1.5" role="menu">
+          {(
+            [
+              [Paperclip, "Enviar arquivo", "file"],
+              [Mic, "Gravar áudio", "mic"],
+              [BarChart3, "Criar votação", "poll"],
+              [CalendarClock, "Agendar mensagem", "schedule"],
+            ] as const
+          ).map(([Icon, label, what]) => (
+            <button
+              key={label}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                plusMenu.close();
+                if (what === "file") fileInput.current?.click();
+                else if (what === "mic") setRecording(true);
+                else setDialog(what);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-left text-[14px] font-medium hover:bg-cocoa-4"
+            >
+              <Icon className="size-[18px] text-oat/55" />
+              {label}
+            </button>
+          ))}
+        </div>
+      </Popover>
+      {dialog === "poll" && <PollDialog channelId={channelId} onClose={() => setDialog(null)} />}
+      {dialog === "schedule" && <ScheduleDialog channelId={channelId} text={text.trim()} onClose={() => setDialog(null)} onScheduled={() => setText("")} />}
       <Popover anchor={stickers.rect} onClose={stickers.close} side="top">
         <StickerPicker
           onSticker={(s) => void sendSpecial({ sticker_id: s.id })}
