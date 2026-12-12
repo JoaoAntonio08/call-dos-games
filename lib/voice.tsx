@@ -189,6 +189,9 @@ interface VoiceCtx {
   /** "já volto": mostra um relógio no seu card; some quando você fala */
   away: boolean;
   setAway: (v: boolean) => void;
+  /** "só escutando": mostra um fone no seu quadro; sai sozinho quando você liga o microfone */
+  listen: boolean;
+  setListen: (v: boolean) => void;
   /** fila de vídeos do canal da call */
   queue: QueueItem[];
   playQueued: (item: QueueItem) => Promise<boolean>;
@@ -323,6 +326,15 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     setWasTalking(talking);
     if (talking && awayIn !== null) setAwayIn(null);
   }
+  const [listenIn, setListenIn] = useState<string | null>(null);
+  const listen = !!channelId && listenIn === channelId;
+  const micNow = !!local?.micOn;
+  const [wasMic, setWasMic] = useState(micNow);
+  if (micNow !== wasMic) {
+    setWasMic(micNow);
+    if (micNow && listenIn !== null) setListenIn(null);
+  }
+  const setListen = useCallback((v: boolean) => setListenIn(v ? channelRef.current : null), []);
   const report = useCallback(() => {
     if (!channelId) return;
     gateway.send({
@@ -334,8 +346,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       stream: !!local?.screen,
       laugh: prefs.laughOk,
       away,
+      listen,
     });
-  }, [channelId, local?.micOn, local?.camera, local?.screen, deaf, prefs.laughOk, away]);
+  }, [channelId, local?.micOn, local?.camera, local?.screen, deaf, prefs.laughOk, away, listen]);
   useEffect(() => {
     if (call.status === "connected") report();
   }, [report, call.status]);
@@ -1085,12 +1098,14 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       startTeams,
       away,
       setAway,
+      listen,
+      setListen,
       queue,
       playQueued,
       isDj,
       clip,
     }),
-    [call, yt, channelId, joining, deaf, prefs, pttDown, voiceVol, screenVol, localMute, setLocalMute, serverMute, serverDeaf, strokes, spin, teams, reactions, join, leave, setDeaf, setPrefs, setVoiceVol, setScreenVol, playSound, react, addStroke, eraseStrokes, rubBoard, clearBoard, boardLeader, myId, startSpin, startTeams, away, setAway, queue, playQueued, isDj, clip, noShare],
+    [call, yt, channelId, joining, deaf, prefs, pttDown, voiceVol, screenVol, localMute, setLocalMute, serverMute, serverDeaf, strokes, spin, teams, reactions, join, leave, setDeaf, setPrefs, setVoiceVol, setScreenVol, playSound, react, addStroke, eraseStrokes, rubBoard, clearBoard, boardLeader, myId, startSpin, startTeams, away, setAway, listen, setListen, queue, playQueued, isDj, clip, noShare],
   );
 
   return (

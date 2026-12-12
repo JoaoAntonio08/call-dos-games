@@ -22,7 +22,7 @@ tauri-plugin-updater = "2"
 ureq = "3.5.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_System_SystemInformation"] }
 # "Ouvindo agora": a sessão de mídia do Windows (mesma versão que o Tauri já usa)
 windows = { version = "0.62", features = ["Media_Control"] }
 # Passar o controle: controle de Xbox virtual pelo driver ViGEmBus (só funciona se a pessoa tiver o driver instalado)

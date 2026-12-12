@@ -23,6 +23,7 @@ import { ChannelAccess, MemberRoles, RolesTab } from "./cargos";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
 import { PainelTab } from "./painel";
+import { CaptionSettings } from "./legenda";
 import { PlatformTab, UsageTab } from "./uso";
 import { DEFAULT_THEME, WALLS, tintColor, useLook, useWallImage, wallCss, type LookDensity, type LookStyle, type LookTint, type LookWall } from "@/lib/aparencia";
 import { cleanDim, prepareWallImage, WALL_DIM_MAX, WALL_DIM_MIN, WALL_IMAGE_TYPES, wallImageStyle } from "@/lib/fundo-imagem";
@@ -1637,6 +1638,7 @@ function VoiceTab() {
         )}
         {!devices.audioinput.length && <Tip>O navegador só mostra os aparelhos depois que você libera o microfone (entre numa call uma vez).</Tip>}
       </Section>
+      <CaptionSettings />
     </div>
   );
 }

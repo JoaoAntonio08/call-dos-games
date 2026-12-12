@@ -1,5 +1,6 @@
 "use client";
 
+import { AutoStatusSettings } from "./auto-status";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { create } from "zustand";
@@ -423,6 +424,7 @@ export function NotificationsTab() {
 
   return (
     <div className="max-w-xl">
+      <AutoStatusSettings />
       <h2 className="mb-6 pr-10 font-display text-[30px] leading-tight">Notificações</h2>
 
       <section className="mb-8 space-y-5">

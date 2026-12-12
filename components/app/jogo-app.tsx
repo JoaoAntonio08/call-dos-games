@@ -32,6 +32,13 @@ let lastSent: string | null | undefined;
 let detected: string | null = null;
 const listeners = new Set<(g: string | null) => void>();
 
+/** Avisa quando o app de Windows acha (ou perde) um jogo aberto; chama já com o atual. */
+export function onDetectedGame(cb: (g: string | null) => void): () => void {
+  listeners.add(cb);
+  cb(detected);
+  return () => listeners.delete(cb);
+}
+
 async function report(force = false) {
   const want = prefOn() ? detected : null;
   if (!force && want === lastSent) return;
