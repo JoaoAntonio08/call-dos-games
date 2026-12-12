@@ -4,7 +4,7 @@ import { nameplateOf, nameStyle } from "@/lib/badges";
 import { Crown, Gamepad2, Shield, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { openProfile, openUserMenu, useUI } from "@/lib/ui";
-import type { Member, Presence, Role, Server, User } from "@/lib/types";
+import { withServerLook, type Member, type Presence, type Role, type Server, type User } from "@/lib/types";
 import { Avatar } from "./bits";
 
 type Group = { key: string; title: string; color?: string; list: Member[] };
@@ -133,7 +133,7 @@ export function MemberList({ server, sheet = false }: { server: Server; sheet?: 
             </p>
             <div className="space-y-0.5">
               {g.list.map((m) => {
-                const u = users[m.user.id] ?? m.user;
+                const u = withServerLook(users[m.user.id] ?? m.user, m);
                 const st = status(m);
                 return (
                   <MemberRow

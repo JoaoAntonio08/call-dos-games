@@ -11,7 +11,7 @@ import { useVoice } from "@/lib/voice";
 import { useLook, useWallImage, wallCss } from "@/lib/aparencia";
 import { wallImageStyle } from "@/lib/fundo-imagem";
 import { dayOf, isSameDay, sizeOf, stampOf, timeOf } from "@/lib/format";
-import type { Attachment, Channel, CustomEmoji, Dm, Embed, Member, Message, Server, User } from "@/lib/types";
+import { withServerLook, type Attachment, type Channel, type CustomEmoji, type Dm, type Embed, type Member, type Message, type Server, type User } from "@/lib/types";
 import { useTicker } from "@/components/room/media";
 import { Avatar, Popover, useAnchor } from "./bits";
 import { EmojiPicker, QUICK_REACTIONS, withPersonalEmojis } from "./emoji-picker";
@@ -314,7 +314,9 @@ const MessageItem = memo(function MessageItem({
   const picker = useAnchor<HTMLButtonElement>();
   const mine = author?.id === me.id;
   const mentionsMe = new RegExp(`(^|[^\\w@])@${me.username.replace(/\./g, "\\.")}(?![\\w.])`, "i").test(msg.content);
-  const nick = members?.find((m) => m.user.id === author?.id)?.nickname;
+  const authorMember = members?.find((m) => m.user.id === author?.id);
+  const nick = authorMember?.nickname;
+  const look = author ? withServerLook(author, authorMember) : author;
   const name = nick || author?.display_name || "Alguém que saiu";
   const welcome = useStore((s) => (serverId ? s.servers[serverId]?.welcome_lines : undefined));
 
@@ -420,7 +422,7 @@ const MessageItem = memo(function MessageItem({
           ) : (
             author && (
               <button type="button" onClick={(e) => !author.bot && openProfile(author.id, e.currentTarget, serverId)} className="press mt-0.5 block rounded-full" aria-label={`Perfil de ${name}`}>
-                <Avatar name={author.display_name} avatar={author.avatar} accent={author.accent} size={40} deco={author.flair?.deco} />
+                <Avatar name={author.display_name} avatar={look?.avatar ?? author.avatar} accent={author.accent} size={40} deco={look?.flair?.deco} />
               </button>
             )
           )}

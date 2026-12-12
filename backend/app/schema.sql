@@ -754,3 +754,9 @@ UPDATE fantasy_squads q SET bench_free = true, cash = q.cash + COALESCE((
     WHERE (k.server_id, k.user_id, k.comp, k.season) = (q.server_id, q.user_id, q.comp, q.season) AND k.role = 'reserva'
 ), 0)
 WHERE NOT q.bench_free;
+
+-- perfil por servidor (2026-12): avatar, capa, bio e plaquinha só para a turma daquele servidor
+ALTER TABLE members ADD COLUMN IF NOT EXISTS avatar_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+ALTER TABLE members ADD COLUMN IF NOT EXISTS banner_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+ALTER TABLE members ADD COLUMN IF NOT EXISTS bio TEXT NOT NULL DEFAULT '';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS flair JSONB NOT NULL DEFAULT '{}';
