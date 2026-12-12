@@ -382,9 +382,11 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
             <aside
               aria-label="Pessoas na call"
               className={
-                strip
+                // no celular, durante um jogo, a faixa de pessoas encolhe para sobrar tela para jogar
+                (stage === "game" ? "max-sm:!h-16 " : "") +
+                (strip
                   ? "flex h-24 shrink-0 gap-2 overflow-x-auto sm:h-28 [&>*]:w-40 [&>*]:shrink-0 sm:[&>*]:w-44"
-                  : "flex h-24 shrink-0 gap-2 overflow-x-auto sm:h-28 lg:h-auto lg:w-56 lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden xl:w-64 [&>*]:w-40 [&>*]:shrink-0 sm:[&>*]:w-44 lg:[&>*]:w-full"
+                  : "flex h-24 shrink-0 gap-2 overflow-x-auto sm:h-28 lg:h-auto lg:w-56 lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden xl:w-64 [&>*]:w-40 [&>*]:shrink-0 sm:[&>*]:w-44 lg:[&>*]:w-full")
               }
             >
               {call.peers.map((p) => (

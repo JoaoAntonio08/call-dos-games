@@ -36,7 +36,7 @@ from .realtime import hub
 log = logging.getLogger("minigames")
 router = APIRouter()
 
-KINDS = ("impostor", "forca", "quina", "musica", "mundo", "telepatia")
+KINDS = ("impostor", "forca", "quina", "musica", "mundo", "telepatia", "sempiedade", "stop")
 games: dict[int, "Game"] = {}
 _last_act: dict[int, float] = {}
 COMMONS = os.environ.get("COMMONS_BASE", "https://commons.wikimedia.org").rstrip("/")
@@ -1320,7 +1320,20 @@ class Telepatia(Game):
         raise err(400, "Não dá para fazer isso agora.")
 
 
-CLASSES: dict[str, type[Game]] = {"impostor": Impostor, "forca": Forca, "quina": Quina, "musica": Musica, "mundo": Mundo, "telepatia": Telepatia}
+# jogos maiores moram em módulos próprios (importam Game daqui, por isso vêm depois dele)
+from .jogo_sem_piedade import SemPiedade  # noqa: E402
+from .jogo_stop import Stop  # noqa: E402
+
+CLASSES: dict[str, type[Game]] = {
+    "impostor": Impostor,
+    "forca": Forca,
+    "quina": Quina,
+    "musica": Musica,
+    "mundo": Mundo,
+    "telepatia": Telepatia,
+    "sempiedade": SemPiedade,
+    "stop": Stop,
+}
 
 
 # ------------------------------------------------------------------ rotas
@@ -1330,6 +1343,8 @@ class StartIn(BaseModel):
     mode: str | None = Field(default=None, max_length=30)
     style: str | None = Field(default=None, max_length=30)
     rounds: int | None = Field(default=None, ge=1, le=20)
+    # Stop: campos escolhidos por quem começa (cada um até 24 letras)
+    cats: list[str] | None = Field(default=None, max_length=10)
 
 
 class ActIn(BaseModel):
@@ -1339,6 +1354,9 @@ class ActIn(BaseModel):
     lat: float | None = None
     lon: float | None = None
     year: int | None = None
+    card: int | None = Field(default=None, ge=0, le=10_000)
+    color: str | None = Field(default=None, max_length=12)
+    answers: list[str] | None = Field(default=None, max_length=12)
 
 
 def _must_be_in_call(me: Auth, cid: int) -> None:
