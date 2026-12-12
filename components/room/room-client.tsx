@@ -336,6 +336,7 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
             {panel === "jogos" && (
               <GamePicker
                 channelId={jogos.channelId}
+                people={call.peers.length}
                 onStarted={() => {
                   setPanel(null);
                   setPinned("game");

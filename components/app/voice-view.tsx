@@ -11,6 +11,7 @@ import {
   HeadphoneOff,
   Maximize2,
   MessageSquare,
+  MoreHorizontal,
   Minimize2,
   Mic,
   MicOff,
@@ -191,7 +192,7 @@ function InsideAvatar({ id }: { id: string }) {
 /* palco da call (usado no canal de voz e na chamada de conversa)      */
 /* ------------------------------------------------------------------ */
 
-type Dock = "share" | "yt" | "devices" | "fun" | "games" | "sounds" | "react" | null;
+type Dock = "share" | "yt" | "devices" | "fun" | "games" | "sounds" | "react" | "more" | null;
 
 /**
  * O palco é desmontado quando você sai da tela da call (vai ler o chat, por exemplo).
@@ -492,10 +493,39 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
             {dock === "games" && v.channelId && (
               <GamePicker
                 channelId={v.channelId}
+                people={n}
                 onStarted={() => {
                   setDock(null);
                   setPinned("game");
                 }}
+              />
+            )}
+            {dock === "more" && (
+              <MorePanel
+                items={[
+                  { id: "react", icon: <Smile />, label: "Reagir", onClick: () => setDock("react") },
+                  { id: "sounds", icon: <Music2 />, label: "Soundboard", onClick: () => setDock("sounds") },
+                  ...(yt.state || v.queue.length > 0
+                    ? [{ id: "yt", icon: <TvMinimalPlay />, label: "YouTube e fila", hint: v.queue.length ? `${v.queue.length} na fila` : undefined, onClick: () => setDock("yt") }]
+                    : []),
+                  ...(v.clip.available
+                    ? [
+                        {
+                          id: "clip",
+                          icon: <Scissors />,
+                          label: v.clip.busy ? "Salvando clipe…" : v.clip.kind === "audio" ? "Clipar o áudio" : "Clipar os últimos segundos",
+                          hint: keysOf(comboOf("clip")).join("+"),
+                          on: v.clip.ownScreen,
+                          onClick: () => {
+                            setDock(null);
+                            if (!v.clip.busy) void v.clip.save();
+                          },
+                        },
+                      ]
+                    : []),
+                  { id: "away", icon: <Clock />, label: v.away ? "Voltei" : "Já volto", hint: v.away ? "tirar o aviso" : "some quando você falar", on: v.away, onClick: () => (setDock(null), v.setAway(!v.away)) },
+                  { id: "devices", icon: <Settings2 />, label: "Microfone, fone e câmera", onClick: () => setDock("devices") },
+                ]}
               />
             )}
             {dock === "sounds" && <SoundPanel sounds={sounds} serverId={server?.id} onPlay={v.playSound} />}
@@ -530,45 +560,13 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
             <MonitorUp />
           </DockButton>
         )}
-        {v.clip.available && (
-          <DockButton
-            label={
-              v.clip.busy
-                ? "Salvando clipe…"
-                : v.clip.kind === "audio"
-                  ? `Clipar o áudio dos últimos segundos (${keysOf(comboOf("clip")).join("+")})`
-                  : `Clipar os últimos segundos${v.clip.ownScreen ? " da sua tela" : ""} (${keysOf(comboOf("clip")).join("+")})`
-            }
-            active={v.clip.busy}
-            onClick={() => !v.clip.busy && void v.clip.save()}
-            className="relative"
-          >
-            <Scissors />
-            {v.clip.ownScreen && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-rust" />}
-          </DockButton>
-        )}
-        <DockButton label={v.away ? "Voltei (tirar o \"Já volto\")" : "Já volto (some quando você falar)"} active={v.away} onClick={() => v.setAway(!v.away)} className="hidden sm:grid">
-          <Clock />
-        </DockButton>
-        <DockButton label="Atividades" open={dock === "fun"} onClick={() => toggle("fun")}>
+        <DockButton label="Atividades e minigames" open={dock === "fun" || dock === "games"} onClick={() => toggle("fun")}>
           <Sparkles />
         </DockButton>
-        {(yt.state || v.queue.length > 0) && (
-          <DockButton label={`YouTube e fila${v.queue.length ? ` (${v.queue.length})` : ""}`} open={dock === "yt"} onClick={() => toggle("yt")} className="relative hidden sm:grid">
-            <TvMinimalPlay />
-            {v.queue.length > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-ember px-1 text-[10px] font-bold text-white">{v.queue.length}</span>
-            )}
-          </DockButton>
-        )}
-        <DockButton label="Soundboard" open={dock === "sounds"} onClick={() => toggle("sounds")}>
-          <Music2 />
-        </DockButton>
-        <DockButton label="Reagir" open={dock === "react"} onClick={() => toggle("react")} className="hidden sm:grid">
-          <Smile />
-        </DockButton>
-        <DockButton label="Dispositivos" open={dock === "devices"} onClick={() => toggle("devices")} className="hidden sm:grid">
-          <Settings2 />
+        {/* o resto mora no "Mais": a barra fica só com o que se usa toda hora */}
+        <DockButton label="Mais" open={dock === "more"} onClick={() => toggle("more")} className="relative grid">
+          <MoreHorizontal />
+          {(v.away || v.clip.ownScreen || v.queue.length > 0) && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-ember" />}
         </DockButton>
         <span className="mx-1 h-7 w-px bg-oat/10" />
         <button type="button" onClick={() => void v.leave()} aria-label="Sair da call" title="Sair da call" className="press grid h-11 w-14 place-items-center rounded-[14px] bg-rust text-oat hover:brightness-110">
@@ -622,7 +620,7 @@ function DockButton({
       aria-pressed={off === undefined ? undefined : !off}
       aria-expanded={open}
       className={`press size-11 shrink-0 place-items-center rounded-[14px] [&_svg]:size-5 ${className} ${
-        active ? "bg-ember text-white" : off ? "bg-rust/15 text-rust hover:bg-rust/25" : open ? "bg-oat text-white" : "bg-cocoa-3 text-oat hover:bg-cocoa-4"
+        active ? "bg-ember text-white" : off ? "bg-rust/15 text-rust hover:bg-rust/25" : open ? "bg-oat text-cocoa-0" : "bg-cocoa-3 text-oat hover:bg-cocoa-4"
       }`}
     >
       {children}
@@ -732,7 +730,7 @@ function Sheet({ title, children, wide }: { title: string; children: React.React
 
 function FunPanel({ onPick }: { onPick: (what: "yt" | "board" | "roll" | "teams" | "games") => void }) {
   const items = [
-    { id: "games" as const, icon: <Gamepad2 />, title: "Minigames", text: "Impostor, Forca, Quina, Adivinhe a música, Onde foi isso? e Telepatia. Todo mundo da call joga." },
+    { id: "games" as const, icon: <Gamepad2 />, title: "Minigames", text: "Cartas, palavras e música. Todo mundo da call joga." },
     { id: "yt" as const, icon: <TvMinimalPlay />, title: "YouTube junto", text: "Cada um no seu player, play e pause para todos. Com fila votada." },
     { id: "board" as const, icon: <PenLine />, title: "Quadro", text: "Rabisquem juntos: mapa do chefe, jogo da velha, arte duvidosa." },
     { id: "roll" as const, icon: <Dices />, title: "Roleta", text: "Qual anime hoje? Quem paga a pizza? A roleta decide." },
@@ -787,6 +785,30 @@ function SoundPanel({ sounds, serverId, onPlay }: { sounds: Sound[]; serverId?: 
         </button>
       )}
     </Sheet>
+  );
+}
+
+type MoreItem = { id: string; icon: React.ReactNode; label: string; hint?: string; on?: boolean; onClick: () => void };
+/** O que não precisa estar sempre na barra da call: uma lista curta, um toque abre. */
+function MorePanel({ items }: { items: MoreItem[] }) {
+  return (
+    <div className="pop-in w-[min(300px,calc(100vw-16px))] rounded-[18px] bg-cocoa-0 p-1.5">
+      {items.map((i) => (
+        <button
+          key={i.id}
+          type="button"
+          onClick={i.onClick}
+          className="press flex w-full items-center gap-3 rounded-[12px] px-3 py-2.5 text-left hover:bg-cocoa-3 [&_svg]:size-[18px]"
+        >
+          <span className={i.on ? "text-ember-2" : "text-oat/60"}>{i.icon}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14px] font-semibold">{i.label}</span>
+            {i.hint && <span className="block truncate text-[12px] text-oat/45">{i.hint}</span>}
+          </span>
+          {i.on && <span className="size-2 shrink-0 rounded-full bg-ember" aria-label="ligado" />}
+        </button>
+      ))}
+    </div>
   );
 }
 

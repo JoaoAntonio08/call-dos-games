@@ -148,23 +148,55 @@ const STYLES: [string, string][] = [
   ["sertanejo", "Sertanejo"],
 ];
 
-export function GamePicker({ channelId, onStarted }: { channelId: string; onStarted: () => void }) {
+type Shelf = "cartas" | "palavras" | "mundo";
+const SHELVES: [Shelf, string][] = [
+  ["cartas", "Blefe e cartas"],
+  ["palavras", "Palavras"],
+  ["mundo", "Música e mundo"],
+];
+const TONE: Record<Shelf, string> = {
+  cartas: "bg-ember/15 text-ember-2",
+  palavras: "bg-honey/15 text-honey",
+  mundo: "bg-moss/15 text-moss",
+};
+export interface GameInfo {
+  id: GameKind;
+  icon: React.ReactNode;
+  shelf: Shelf;
+  min: number;
+  max?: number;
+  text: string;
+}
+/** O catálogo da tela de minijogos: prateleira, quantas pessoas e a explicação (só aparece ao abrir o jogo). */
+export const CATALOG: GameInfo[] = [
+  { id: "impostor", icon: <VenetianMask />, shelf: "cartas", min: 3, text: "Todo mundo recebe a palavra, menos o impostor. Cada um fala uma dica e vocês votam para expulsar." },
+  { id: "forca", icon: <Spline />, shelf: "palavras", min: 1, text: "Forca em grupo: qualquer um chuta letra, as vidas são de todos." },
+  { id: "quina", icon: <Grid3x3 />, shelf: "palavras", min: 1, text: "Palavra de 5 letras em 6 tentativas, todo mundo no mesmo tabuleiro. Acertou, vem outra. Sem fim." },
+  { id: "telepatia", icon: <Brain />, shelf: "palavras", min: 4, text: "Dois times e 25 palavras. O telepata de cada time dá uma dica de uma palavra só; o time acha as suas sem tocar na bomba." },
+  { id: "musica", icon: <Music2 />, shelf: "mundo", min: 1, text: "Toca um trecho; quem escrever o nome primeiro leva mais pontos." },
+  { id: "mundo", icon: <Globe2 />, shelf: "mundo", min: 1, text: "Aparece uma foto de algum lugar do mundo: marque no mapa onde foi. No modo difícil, chute o ano também." },
+];
+const peopleLabel = (g: GameInfo) => (g.max ? (g.min === g.max ? `${g.min} pessoas` : `${g.min} a ${g.max}`) : g.min <= 1 ? "1+" : `${g.min}+`);
+/** Falta gente (ou sobra) para este jogo? Devolve o aviso curto, ou null se dá para jogar. */
+export function fits(g: GameInfo, people: number): string | null {
+  if (people < g.min) return g.min - people === 1 ? "falta 1" : `faltam ${g.min - people}`;
+  if (g.max && people > g.max) return `até ${g.max}`;
+  return null;
+}
+
+export function GamePicker({ channelId, onStarted, people }: { channelId: string; onStarted: () => void; people?: number }) {
   const io = ios.get(channelId);
   const [kind, setKind] = useState<GameKind | null>(null);
+  const [onlyFit, setOnlyFit] = useState(true);
   const [theme, setTheme] = useState("aleatorio");
   const [mode, setMode] = useState("sem_palavra");
   const [style, setStyle] = useState("historico");
   const [world, setWorld] = useState("onde");
   const [busy, setBusy] = useState(false);
-  const all: { id: GameKind; icon: React.ReactNode; text: string }[] = [
-    { id: "impostor", icon: <VenetianMask />, text: "Todo mundo recebe a palavra, menos o impostor. Cada um fala uma dica e vocês votam para expulsar. 3+ pessoas." },
-    { id: "forca", icon: <Spline />, text: "Forca em grupo: qualquer um chuta letra, as vidas são de todos." },
-    { id: "quina", icon: <Grid3x3 />, text: "Palavra de 5 letras em 6 tentativas, todo mundo no mesmo tabuleiro. Acertou, vem outra. Sem fim." },
-    { id: "musica", icon: <Music2 />, text: "Toca um trecho; quem escrever o nome primeiro leva mais pontos." },
-    { id: "mundo", icon: <Globe2 />, text: "Aparece uma foto de algum lugar do mundo: marque no mapa onde foi. No modo difícil, chute o ano também." },
-    { id: "telepatia", icon: <Brain />, text: "Dois times e 25 palavras. O telepata de cada time dá uma dica de uma palavra só; o time acha as suas sem tocar na bomba. 4+ pessoas." },
-  ];
-  const list = all.filter((g) => !io || io.kinds.includes(g.id));
+  const list = CATALOG.filter((g) => !io || io.kinds.includes(g.id));
+  const info = kind ? CATALOG.find((g) => g.id === kind) : undefined;
+  const known = typeof people === "number" && people > 0;
+  const shown = known && onlyFit ? list.filter((g) => !fits(g, people)) : list;
   const start = async () => {
     if (!kind) return;
     setBusy(true);
@@ -181,23 +213,64 @@ export function GamePicker({ channelId, onStarted }: { channelId: string; onStar
   };
   const chip = (on: boolean) => `press rounded-full px-3 py-1 text-[13px] font-semibold ${on ? "bg-oat text-cocoa-0" : "bg-cocoa-3 text-oat/70 hover:bg-cocoa-4"}`;
   return (
-    <div className="pop-in w-[min(440px,calc(100vw-16px))] rounded-[18px] bg-cocoa-0 p-4">
-      <p className="label mb-3 text-ember">Minigames</p>
+    <div className="pop-in w-[min(520px,calc(100vw-16px))] rounded-[18px] bg-cocoa-0 p-4">
       {!kind ? (
-        <div className="space-y-1.5">
-          {list.map((g) => (
-            <button key={g.id} type="button" onClick={() => setKind(g.id)} className="press flex w-full items-start gap-3 rounded-[14px] bg-cocoa-3 p-3 text-left hover:bg-cocoa-4">
-              <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-ember text-white [&_svg]:size-5">{g.icon}</span>
-              <span>
-                <span className="block font-display text-[18px] font-semibold leading-tight">{GAME_TITLES[g.id]}</span>
-                <span className="text-[13px] text-oat/55">{g.text}</span>
-              </span>
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="mb-1 flex items-center gap-2">
+            <p className="label flex-1 text-ember">Minigames</p>
+            {known && (
+              <div className="flex items-center gap-1 rounded-full bg-cocoa-3 p-0.5 text-[12px] font-semibold" role="radiogroup" aria-label="Quais jogos mostrar">
+                <span className="px-2 text-oat/45">{people === 1 ? "1 na call" : `${people} na call`}</span>
+                <button type="button" role="radio" aria-checked={onlyFit} onClick={() => setOnlyFit(true)} className={`press rounded-full px-2.5 py-1 ${onlyFit ? "bg-oat text-cocoa-0" : "text-oat/60"}`}>
+                  Dá pra jogar
+                </button>
+                <button type="button" role="radio" aria-checked={!onlyFit} onClick={() => setOnlyFit(false)} className={`press rounded-full px-2.5 py-1 ${!onlyFit ? "bg-oat text-cocoa-0" : "text-oat/60"}`}>
+                  Todos
+                </button>
+              </div>
+            )}
+          </div>
+          {SHELVES.map(([shelf, title]) => {
+            const row = shown.filter((g) => g.shelf === shelf);
+            if (!row.length) return null;
+            return (
+              <section key={shelf} className="mt-3">
+                <p className="mb-1.5 text-[13px] font-semibold text-oat/70">{title}</p>
+                <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+                  {row.map((g) => {
+                    const why = known ? fits(g, people) : null;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setKind(g.id)}
+                        className={`press group w-[112px] shrink-0 rounded-[14px] bg-cocoa-3 p-2 text-left hover:bg-cocoa-4 ${why ? "opacity-45 hover:opacity-80" : ""}`}
+                      >
+                        <span className={`mb-1.5 grid h-14 place-items-center rounded-[10px] [&_svg]:size-6 ${TONE[g.shelf]}`}>{g.icon}</span>
+                        <span className="line-clamp-2 block min-h-[2.2em] text-[13.5px] font-semibold leading-[1.1]">{GAME_TITLES[g.id]}</span>
+                        <span className={`text-[12px] ${why ? "text-honey" : "text-oat/45"}`}>{why ?? peopleLabel(g)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+          {!shown.length && <p className="mt-4 text-center text-[13.5px] text-oat/50">Nenhum jogo cabe nessa quantidade de gente. Veja todos.</p>}
+        </>
       ) : (
         <div className="space-y-3">
-          <p className="font-display text-[20px] font-semibold">{GAME_TITLES[kind]}</p>
+          <div className="flex items-start gap-3">
+            {info && <span className={`grid size-11 shrink-0 place-items-center rounded-[12px] [&_svg]:size-5 ${TONE[info.shelf]}`}>{info.icon}</span>}
+            <div className="min-w-0">
+              <p className="font-display text-[20px] font-semibold leading-tight">{GAME_TITLES[kind]}</p>
+              {info && (
+                <p className="mt-0.5 text-[13px] text-oat/55">
+                  {info.text} <span className="text-oat/40">· {peopleLabel(info)}</span>
+                </p>
+              )}
+            </div>
+          </div>
           {(kind === "impostor" || kind === "forca") && (
             <div>
               <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tema</p>
