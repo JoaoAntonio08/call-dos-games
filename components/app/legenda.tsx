@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { onWhisperChange, whispering } from "@/lib/whisper-core";
+import { captionWanted } from "@/lib/legenda-pedido";
 import { RoomEvent, type Room, type RemoteParticipant } from "livekit-client";
 import { useStore } from "@/lib/store";
 import { Section, Toggle } from "./bits";
@@ -16,7 +17,6 @@ const TOPIC = "legenda";
 const ON_KEY = "cdg:legenda";
 const SHARE_KEY = "cdg:legenda-minha-voz";
 const WANT_EVERY = 20_000;
-const WANT_TTL = 50_000;
 
 /* ---------------- preferências (fora do React, para o "Mais" e a configuração lerem igual) */
 
@@ -74,7 +74,8 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
   const share = useShareMine();
   const users = useStore((s) => s.users);
   const [lines, setLines] = useState<Record<string, Line>>({});
-  const [wantedAt, setWantedAt] = useState(0);
+  // null = ninguém pediu ainda (diferente de um pedido feito no instante 0)
+  const [wantedAt, setWantedAt] = useState<number | null>(null);
   const [now, setNow] = useState(0);
   const [failed, setFailed] = useState(false);
   // linhas só entram com a legenda ligada; desligou, o que estava na tela some
@@ -136,7 +137,7 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
   // produzir: transcreve a própria voz só quando alguém pediu, o microfone está ligado e a pessoa deixa
   // sussurro é só para uma pessoa: enquanto houver um (desde o clique), nada é transcrito
   const whisper = useSyncExternalStore(onWhisperChange, whispering, () => false);
-  const wanted = now - wantedAt < WANT_TTL;
+  const wanted = captionWanted(now, wantedAt);
   const produce = !!room && share && micOn && !whisper && wanted && !failed;
   useEffect(() => {
     const Ctor = RecCtor();
