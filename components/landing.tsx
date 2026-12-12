@@ -81,10 +81,14 @@ export function Landing() {
   const [key, setKey] = useState("");
   const [spin, setSpin] = useState(0);
 
+  // o que está no navegador só existe depois de montar (no servidor a página sai sem isso)
   useEffect(() => {
-    setLogged(!!getToken());
-    setName(loadName());
-    setKey(randomKey());
+    const t = window.setTimeout(() => {
+      setLogged(!!getToken());
+      setName(loadName());
+      setKey(randomKey());
+    }, 0);
+    return () => window.clearTimeout(t);
   }, []);
 
   const k = normalizeKey(key);

@@ -40,8 +40,9 @@
         inv("cdg_music_now").then(cb, () => {});
         return off;
       },
-      // status automático: { cheia: tela cheia de outro programa, parado: segundos sem mexer no PC }
-      onActivity: (cb) => on("cdg:activity", cb),
+      // status automático: { cheia: tela cheia de outro programa, parado: segundos sem mexer no PC }.
+      // Só existe no Windows: no Linux e no Mac o app não sabe isso, e o site usa o próprio jeito (mexer na página).
+      onActivity: /Windows/.test(navigator.userAgent) ? (cb) => on("cdg:activity", cb) : undefined,
       gameCandidates: () => inv("cdg_game_candidates"),
       customGames: (list) => inv("cdg_game_custom", { list: list === undefined ? null : list }),
       // abrir com o Windows, abrir escondido e continuar em segundo plano ao fechar

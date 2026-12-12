@@ -24,13 +24,15 @@ export function InvitePage() {
 
   useEffect(() => {
     if (!API_READY) return;
-    setLogged(!!getToken());
+    // lê o login do navegador logo depois de montar (no servidor não tem como saber)
+    const t = window.setTimeout(() => setLogged(!!getToken()), 0);
     api<Preview>(`/invites/${code}`)
       .then((x) => {
         setP(x);
         document.title = `Convite para ${x.server.name} · Call dos Games`;
       })
       .catch((e) => setError(errorText(e)));
+    return () => window.clearTimeout(t);
   }, [code]);
 
   async function join() {

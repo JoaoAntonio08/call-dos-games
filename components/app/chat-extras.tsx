@@ -275,18 +275,28 @@ export function VoiceNote({ a }: { a: Attachment }) {
 
 const MAX_VOICE_SECONDS = 60;
 
-/** Gravador no lugar da caixa de texto: mostra o tempo; Enviar manda o arquivo, Cancelar joga fora. */
+/** Gravador no lugar da caixa de texto. Só envia quando a pessoa toca em Enviar: ao chegar em 1 min a gravação
+    para e fica esperando. Desmontar (trocar de canal, cancelar) joga fora e solta o microfone. */
 export function VoiceRecorder({ onSend, onCancel }: { onSend: (f: File) => void; onCancel: () => void }) {
   const [secs, setSecs] = useState(0);
   const [error, setError] = useState("");
+  const [ready, setReady] = useState<File | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const send = useRef(false);
+  const onSendRef = useRef(onSend);
+  useEffect(() => {
+    onSendRef.current = onSend;
+  }, [onSend]);
 
   useEffect(() => {
     let stream: MediaStream | null = null;
     let timer = 0;
     let alive = true;
+    const release = () => {
+      stream?.getTracks().forEach((t) => t.stop());
+      stream = null;
+    };
     navigator.mediaDevices
       ?.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       .then((s) => {
@@ -300,33 +310,31 @@ export function VoiceRecorder({ onSend, onCancel }: { onSend: (f: File) => void;
         rec.current = r;
         r.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
         r.onstop = () => {
-          stream?.getTracks().forEach((t) => t.stop());
-          if (!send.current || !chunks.current.length) return;
+          window.clearInterval(timer);
+          release();
+          if (!alive || !chunks.current.length) return;
           const mime = r.mimeType || "audio/webm";
           const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
-          onSend(new File(chunks.current, `${VOICE_PREFIX}${Date.now()}.${ext}`, { type: mime.split(";")[0] }));
+          const file = new File(chunks.current, `${VOICE_PREFIX}${Date.now()}.${ext}`, { type: mime.split(";")[0] });
+          if (send.current) onSendRef.current(file);
+          else setReady(file);
         };
         r.start(250);
         const t0 = Date.now();
         timer = window.setInterval(() => {
-          const s2 = (Date.now() - t0) / 1000;
+          const s2 = Math.min(MAX_VOICE_SECONDS, (Date.now() - t0) / 1000);
           setSecs(s2);
-          if (s2 >= MAX_VOICE_SECONDS) {
-            send.current = true;
-            r.stop();
-            window.clearInterval(timer);
-          }
+          // chegou no limite: para de gravar e espera a pessoa decidir (nunca envia sozinho)
+          if (s2 >= MAX_VOICE_SECONDS && r.state !== "inactive") r.stop();
         }, 200);
       })
-      .catch(() => setError("Não deu para usar o microfone. Libere o acesso e tente de novo."));
+      .catch(() => alive && setError("Não deu para usar o microfone. Libere o acesso e tente de novo."));
     return () => {
       alive = false;
       window.clearInterval(timer);
       if (rec.current && rec.current.state !== "inactive") rec.current.stop();
-      stream?.getTracks().forEach((t) => t.stop());
+      release();
     };
-    // grava uma vez por montagem: onSend muda a cada render do compositor
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (error) {
@@ -344,15 +352,16 @@ export function VoiceRecorder({ onSend, onCancel }: { onSend: (f: File) => void;
       <button type="button" onClick={onCancel} aria-label="Jogar o áudio fora" className="press grid size-9 shrink-0 place-items-center rounded-full text-oat/55 hover:bg-cocoa-5 hover:text-rust">
         <Trash2 className="size-[18px]" />
       </button>
-      <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-rust" aria-hidden />
+      {!ready && <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-rust" aria-hidden />}
       <span className="text-[14px] font-semibold tabular-nums">{mmss(secs)}</span>
       <span className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-oat/10">
-        <span className="block h-full bg-rust/70" style={{ width: `${Math.min(100, (secs / MAX_VOICE_SECONDS) * 100)}%` }} />
+        <span className={`block h-full ${ready ? "bg-oat/40" : "bg-rust/70"}`} style={{ width: `${Math.min(100, (secs / MAX_VOICE_SECONDS) * 100)}%` }} />
       </span>
-      <span className="hidden text-[12px] text-oat/40 sm:inline">até 1 min</span>
+      <span className="hidden text-[12px] text-oat/40 sm:inline">{ready ? "chegou em 1 min · enviar?" : "até 1 min"}</span>
       <button
         type="button"
         onClick={() => {
+          if (ready) return onSendRef.current(ready);
           send.current = true;
           rec.current?.stop();
         }}

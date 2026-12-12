@@ -1048,7 +1048,10 @@ export function WarpCarousel({
     hiddenAt: 0,
   });
   const props = React.useRef({ onIndexChange, controlled, autoplay, gap, stepN, seconds, reduced, realCount });
-  props.current = { onIndexChange, controlled, autoplay, gap, stepN, seconds, reduced, realCount };
+  // último valor das props para os callbacks da animação (atualizado depois de cada render, não durante)
+  React.useLayoutEffect(() => {
+    props.current = { onIndexChange, controlled, autoplay, gap, stepN, seconds, reduced, realCount };
+  });
   const handles = React.useRef<{ kick: () => void; draw: () => void }>({ kick: () => {}, draw: () => {} });
 
   const lastIndex = React.useRef(current);

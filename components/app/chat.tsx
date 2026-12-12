@@ -796,13 +796,29 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
   const [busy, setBusy] = useState(false);
   const [mention, setMention] = useState<{ q: string; index: number } | null>(null);
   const plusMenu = useAnchor<HTMLButtonElement>();
-  const [recording, setRecording] = useState(false);
+  // a gravação pertence ao canal onde começou: trocou de canal, ela some (e o microfone é solto)
+  const [recordingIn, setRecordingIn] = useState<string | null>(null);
+  const recording = recordingIn === channelId;
+  const setRecording = (on: boolean) => setRecordingIn(on ? channelId : null);
   const [dialog, setDialog] = useState<"poll" | "schedule" | null>(null);
   const picker = useAnchor<HTMLButtonElement>();
   const stickers = useAnchor<HTMLButtonElement>();
   const fileInput = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const typing = useStore((s) => s.typing[channelId]);
+  // relógio para o "digitando…" sumir na hora certa (só anda enquanto tem alguém digitando)
+  const [now, setNow] = useState(0);
+  const anyTyping = !!typing && Object.keys(typing).length > 0;
+  useEffect(() => {
+    if (!anyTyping) return;
+    const tick = () => setNow(Date.now());
+    const t0 = window.setTimeout(tick, 0);
+    const t = window.setInterval(tick, 1000);
+    return () => {
+      window.clearTimeout(t0);
+      window.clearInterval(t);
+    };
+  }, [anyTyping, typing]);
   const users = useStore((s) => s.users);
   const meId = useStore((s) => s.me?.id);
   useTicker(1000, !!typing && Object.keys(typing).length > 0);
@@ -815,16 +831,14 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
     return !ch.send_roles.some((r) => mine.roles?.includes(r));
   }, [server, channelId, meId]);
 
-  // rascunho por canal
-  useEffect(() => {
-    try {
-      setText(sessionStorage.getItem(`cdg:draft:${channelId}`) ?? "");
-    } catch {
-      setText("");
-    }
+  // rascunho por canal: trocou de canal, troca o texto já neste render (sem piscar o do canal anterior)
+  const [draftOf, setDraftOf] = useState<string | null>(null);
+  if (draftOf !== channelId) {
+    setDraftOf(channelId);
+    setText(readDraft(channelId));
     setReplyTo(null);
     setFiles([]);
-  }, [channelId]);
+  }
   useEffect(() => {
     try {
       if (text) sessionStorage.setItem(`cdg:draft:${channelId}`, text);
@@ -891,13 +905,14 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
     }
   }
 
-  async function sendVoice(f: File) {
-    setRecording(false);
+  async function sendVoice(f: File, cid: string) {
+    setRecordingIn(null);
+    if (cid !== channelId) return;
     const reply = replyTo;
     setReplyTo(null);
     try {
       const up = await upload<{ id: string }>("/files", f);
-      await sendMessage(channelId, "", { replyTo: reply, attachmentIds: [up.id] });
+      await sendMessage(cid, "", { replyTo: reply, attachmentIds: [up.id] });
     } catch (e) {
       toast(errorText(e));
     }
@@ -953,7 +968,7 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
   }
 
   const typers = Object.entries(typing ?? {})
-    .filter(([, until]) => until > Date.now())
+    .filter(([, until]) => until > now)
     .map(([id]) => users[id]?.display_name)
     .filter(Boolean) as string[];
 
@@ -1042,7 +1057,7 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
         )}
         <div className="flex items-end gap-1 px-2 py-1.5">
           {recording ? (
-            <VoiceRecorder onSend={(f) => void sendVoice(f)} onCancel={() => setRecording(false)} />
+            <VoiceRecorder key={channelId} onSend={(f) => void sendVoice(f, channelId)} onCancel={() => setRecording(false)} />
           ) : (
             <>
           <button type="button" onClick={(e) => plusMenu.open(e.currentTarget)} aria-label="Mais opções: anexo, áudio, votação, agendar" className="press mb-0.5 grid size-9 shrink-0 place-items-center rounded-full text-oat/55 hover:bg-cocoa-5 hover:text-oat">
@@ -1157,4 +1172,12 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
       </Popover>
     </div>
   );
+}
+
+function readDraft(channelId: string): string {
+  try {
+    return typeof window === "undefined" ? "" : (sessionStorage.getItem(`cdg:draft:${channelId}`) ?? "");
+  } catch {
+    return "";
+  }
 }
