@@ -173,7 +173,7 @@ export function bannerClass(u: Pick<User, "flair"> | null | undefined) {
 }
 
 /** Fundo do nome na lista de membros (vazio = nenhum). */
-export function nameplateClass(u: Pick<User, "flair"> | null | undefined) {
+export function nameplateOf(u: Pick<User, "flair"> | null | undefined): string {
   const v = u?.flair?.nameplate;
-  return v && v in NAMEPLATES ? `np np-${v}` : "";
+  return v && v in NAMEPLATES ? v : "";
 }

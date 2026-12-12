@@ -256,6 +256,16 @@ input[type="range"].range::-moz-range-thumb {
   }
 }
 
+/* gaveta que entra pela direita (membros no celular) */
+.sheet-right {
+  animation: sheet-right 0.24s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+}
+@keyframes sheet-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
 /* sobe um tiquinho (popovers, modais) */
 .pop-in {
   animation: pop-in 0.18s cubic-bezier(0.2, 0.9, 0.2, 1) both;
@@ -397,6 +407,7 @@ input[type="range"].range::-moz-range-thumb {
   }
   .live-dot,
   .slide-in,
+  .sheet-right,
   .pop-in,
   .float-up,
   .dots span {
@@ -968,74 +979,79 @@ html[data-look="glass"] .toast-glass {
   }
 }
 
-/* fundo do nome: uma pílula do tamanho do nome, com as pontas esfumadas */
-.np {
-  position: relative;
-  isolation: isolate;
-  display: inline-flex;
-  min-width: 0;
-  max-width: 100%;
-  border-radius: 9999px;
-  padding: 2px 10px;
-  margin-left: -7px;
+/* lista de membros: linha limpa, como no Discord */
+.mrow {
+  transition: background-color 0.12s ease;
 }
-.np::before {
-  content: "";
+.mrow:hover {
+  background: var(--color-cocoa-3);
+}
+.mrow-off {
+  opacity: 0.4;
+}
+.mrow-off:hover {
+  opacity: 0.9;
+}
+.mrow-off .mrow-name {
+  color: var(--color-oat) !important;
+}
+
+/* fundo do nome: arte que ocupa a linha toda e nasce esfumada da esquerda (a foto e o nome ficam legíveis) */
+.nplate {
   position: absolute;
   inset: 0;
-  z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent);
-  mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent);
+  opacity: 0.9;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.25) 22%, #000 70%);
+  mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.25) 22%, #000 70%);
+  transition: opacity 0.15s ease, filter 0.15s ease;
 }
-/* na lista de membros o fundo vai até o fim da linha: esfuma só a ponta da esquerda, junto do avatar */
-.np-full {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 6px;
-  border-radius: 9999px 8px 8px 9999px;
-  margin-right: -8px;
+.mrow-plate:hover {
+  background: transparent;
 }
-.np-full::before {
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px);
-  mask-image: linear-gradient(90deg, transparent 0, #000 14px);
+.mrow-plate:hover .nplate {
+  opacity: 1;
+  filter: brightness(1.15);
 }
-.np-cinema::before {
-  background: repeating-linear-gradient(90deg, #6b0f1a 0 10px, #8e1a28 10px 16px, #5a0c15 16px 22px),
-    linear-gradient(180deg, #000 0 4px, transparent 4px calc(100% - 4px), #000 calc(100% - 4px));
-  background-blend-mode: multiply;
-  opacity: 0.85;
+.mrow-plate .mrow-name,
+.mrow-plate .mrow-sub {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.55);
 }
-.np-cinema::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: radial-gradient(circle at 50% 50%, #ffe7a8 0 1px, transparent 1.5px) 0 0 / 7px 100%;
-  -webkit-mask-image: linear-gradient(90deg, #000 0 10px, transparent 10px calc(100% - 10px), #000 calc(100% - 10px));
-  mask-image: linear-gradient(90deg, #000 0 10px, transparent 10px calc(100% - 10px), #000 calc(100% - 10px));
-  opacity: 0.55;
-  pointer-events: none;
+/* sessão de cinema: cortina de veludo com a luz do projetor no canto */
+.nplate-cinema {
+  background:
+    radial-gradient(70% 140% at 92% -30%, rgb(255 220 160 / 0.32), transparent 60%),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / 0.28) 0 3px, transparent 3px 10px, rgb(255 255 255 / 0.05) 10px 12px, transparent 12px 17px),
+    linear-gradient(180deg, #8a1830 0%, #5b0c1d 55%, #2c0610 100%);
 }
-.np-brasa::before {
-  background: radial-gradient(120% 160% at 100% 100%, #ff7a1a 0%, #c2300f 38%, #3a0d06 75%), #2a0a05;
+/* brasa: carvão aceso subindo do canto, respirando devagar */
+.nplate-brasa {
+  background:
+    radial-gradient(2px 2px at 78% 30%, #ffd08a, transparent),
+    radial-gradient(1.5px 1.5px at 88% 62%, #ffb36b, transparent),
+    radial-gradient(1.5px 1.5px at 66% 74%, #ffc27a, transparent),
+    radial-gradient(85% 150% at 100% 120%, #ff9636 0%, #e0491c 28%, #7a1a0a 58%, transparent 85%),
+    linear-gradient(90deg, #1e0905, #3a0f07);
   animation: brasa 2.8s ease-in-out infinite alternate;
 }
 @keyframes brasa {
   from {
-    filter: brightness(0.85) saturate(1);
+    filter: brightness(0.9) saturate(1);
   }
   to {
-    filter: brightness(1.15) saturate(1.25);
+    filter: brightness(1.12) saturate(1.2);
   }
 }
-.np-pioneiro::before {
-  background: radial-gradient(1px 1px at 62% 30%, #fff, transparent), radial-gradient(1px 1px at 80% 70%, #cfd5ff, transparent),
-    radial-gradient(1.5px 1.5px at 92% 25%, #fff, transparent), radial-gradient(1px 1px at 72% 82%, #fff, transparent),
-    linear-gradient(160deg, transparent 40%, #ff9a5a55 62%, transparent 66%), linear-gradient(90deg, #1a1c4a, #0b0c22);
+/* pioneiro: céu de madrugada com estrelas e o primeiro clarão no horizonte */
+.nplate-pioneiro {
+  background:
+    radial-gradient(1px 1px at 48% 28%, #fff, transparent), radial-gradient(1px 1px at 58% 70%, #dfe3ff, transparent),
+    radial-gradient(1.5px 1.5px at 66% 22%, #fff, transparent), radial-gradient(1px 1px at 74% 54%, #fff, transparent),
+    radial-gradient(1.5px 1.5px at 84% 32%, #fff, transparent), radial-gradient(1px 1px at 92% 74%, #cfd5ff, transparent),
+    radial-gradient(1px 1px at 96% 18%, #fff, transparent),
+    radial-gradient(90% 120% at 100% 130%, rgb(255 150 90 / 0.55), transparent 60%),
+    linear-gradient(90deg, #12153a, #1d1b52 55%, #3a2466);
 }
 
 /* efeitos do cartão de perfil */
@@ -1223,7 +1239,7 @@ html[data-look="glass"] .toast-glass {
   .deco-twinkle,
   .fx-name-neon,
   .fx-name-glitch,
-  .np-brasa::before,
+  .nplate-brasa,
   .pfx-aurora-a,
   .pfx-aurora-b,
   .pfx-aurora-c,

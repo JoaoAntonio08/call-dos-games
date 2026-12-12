@@ -6,7 +6,8 @@ import { Sparkles } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
-import { EFFECTS, nameplateClass, nameStyle, RARITY, rarityOf, rewardLabel } from "@/lib/badges";
+import { EFFECTS, nameStyle, RARITY, rarityOf, rewardLabel } from "@/lib/badges";
+import { MemberRow } from "./members";
 import type { Flair, Me, Rarity, RewardInfo, UnlockEvent, User } from "@/lib/types";
 import { Avatar } from "./bits";
 import { Plate } from "./badges";
@@ -79,13 +80,8 @@ export function RewardPreview({ reward, user }: { reward: string; user: User }) 
   }
   if (slot === "nameplate")
     return (
-      <span className="relative flex items-center gap-2.5 rounded-[10px] px-2 py-1.5">
-        <Avatar name={user.display_name} avatar={user.avatar} accent={user.accent} size={30} />
-        <span className={`min-w-0 ${nameplateClass(as)} ${nameplateClass(as) ? "np-full" : ""}`}>
-          <span className={`block truncate text-[14px] font-medium ${nameStyle(user, 60).className}`} style={nameStyle(user, 60).style}>
-            {user.display_name}
-          </span>
-        </span>
+      <span className="block rounded-[10px] bg-cocoa-2 p-1.5" style={{ ["--dot-ring" as string]: "var(--color-cocoa-2)" }}>
+        <MemberRow user={as} name={user.display_name} status="online" sub={user.custom_status} />
       </span>
     );
   if (slot === "effect" || slot === "banner")

@@ -73,10 +73,13 @@ export function ChatView({ channelId, server, channel, dm }: { channelId: string
           {server && (
             <button
               type="button"
-              onClick={() => useUI.setState({ showMembers: !showMembers })}
+              onClick={() =>
+                window.matchMedia("(min-width: 64rem)").matches ? useUI.setState({ showMembers: !showMembers }) : useUI.setState({ membersSheet: true })
+              }
               aria-pressed={showMembers}
+              aria-label="Membros"
               title="Membros"
-              className={`press hidden size-8 place-items-center rounded-[9px] lg:grid ${showMembers ? "text-oat" : "text-oat/45 hover:text-oat"}`}
+              className={`press grid size-8 place-items-center rounded-[9px] ${showMembers ? "lg:text-oat" : "lg:text-oat/45"} text-oat/60 hover:text-oat`}
             >
               <Users className="size-[18px]" />
             </button>
