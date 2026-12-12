@@ -1,5 +1,6 @@
 "use client";
 
+import { RoundPanel } from "./rodada";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, Crown, RotateCcw, Search, ShieldPlus, Trash2 } from "lucide-react";
 import { ApiError, api, errorText } from "@/lib/api";
@@ -48,7 +49,7 @@ import { MarketList } from "./mercado";
 /* Meu time · Mercado · Liga · Ajustes (dono e admins).                  */
 /* ------------------------------------------------------------------ */
 
-type Tab = "time" | "mercado" | "liga" | "ajustes";
+type Tab = "time" | "mercado" | "rodada" | "liga" | "ajustes";
 
 const lastComp = (serverId: string) => (typeof window === "undefined" ? null : localStorage.getItem(`cdg:fantasy:${serverId}`));
 
@@ -85,6 +86,7 @@ export function FantasyView({ server }: { server: Server }) {
   const tabs: [Tab, string][] = [
     ["time", "Meu time"],
     ["mercado", "Mercado"],
+    ["rodada", "Rodada"],
     ["liga", "Liga"],
     ...(league?.can_edit ? ([["ajustes", "Ajustes"]] as [Tab, string][]) : []),
   ];
@@ -211,6 +213,7 @@ function Game({ server, comp, tab, setTab }: { server: Server; comp: string; tab
   }, [comp, server.id]);
 
   const teams = useMemo(() => new Map<number, Team>((market?.teams ?? []).map((t) => [t.id, t])), [market]);
+  const mine = useMemo(() => new Set<number>((squad?.picks ?? []).map((p) => p.id)), [squad]);
   const players = useMemo(() => {
     const m = new Map<number, Player | (Squad["picks"][number] & Partial<Player>)>();
     market?.players.forEach((p) => m.set(p.id, p));
@@ -265,7 +268,9 @@ function Game({ server, comp, tab, setTab }: { server: Server; comp: string; tab
   return (
     <div>
       <TeamHero server={server} comp={comp} squad={squad} round={market.rodada} cash={cash} value={value} currency={currency} dirty={open && !sameDraft(saved, draft)} onCrest={(c) => setSquad({ ...squad, crest: c })} />
-      {tab === "liga" ? (
+      {tab === "rodada" ? (
+        <RoundPanel comp={comp} mine={mine} />
+      ) : tab === "liga" ? (
         <RankingPanel server={server} comp={comp} teams={teams} meId={me?.id ?? ""} />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,470px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,520px)_minmax(0,1fr)]">

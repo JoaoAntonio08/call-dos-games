@@ -425,13 +425,13 @@ class Coleta:
                 await self.goal_alerts(match_id, old_live.get(match_id, []), live)
             await self.db.execute(
                 """
-                UPDATE fantasy_matches SET espn_id = $2, live_state = $3, live = $4::jsonb,
+                UPDATE fantasy_matches SET espn_id = $2, live_state = $3, live = $4::jsonb, live_clock = $7,
                     home_goals = CASE WHEN stats_done THEN home_goals ELSE COALESCE($5, home_goals) END,
                     away_goals = CASE WHEN stats_done THEN away_goals ELSE COALESCE($6, away_goals) END,
                     updated_at = now()
                 WHERE id = $1
                 """,
-                match_id, event_id, e.state, json.dumps(live), e.home.score, e.away.score,
+                match_id, event_id, e.state, json.dumps(live), e.home.score, e.away.score, e.clock,
             )
 
     async def goal_alerts(self, match_id: int, old: list[dict], new: list[dict]) -> None:
