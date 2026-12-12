@@ -514,7 +514,8 @@ function handleEvent(t: string, d: any) {
       break;
     }
     case "message_update":
-      patchMessages(d.channel_id, (cur) => ({ ...cur, items: cur.items.map((x) => (x.id === d.id ? d : x)) }));
+      // as reações daqui valem mais: o "eu reagi" de quem mandou o evento não é o seu (elas chegam no evento "reactions")
+      patchMessages(d.channel_id, (cur) => ({ ...cur, items: cur.items.map((x) => (x.id === d.id ? { ...d, reactions: x.reactions } : x)) }));
       break;
     case "message_delete":
       patchMessages(d.channel_id, (cur) => ({ ...cur, items: cur.items.filter((x) => x.id !== d.id) }));

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -22,7 +23,7 @@ EPHEMERAL_TTL = timedelta(hours=12)
 
 
 SELECT_MESSAGES = """
-    SELECT m.id, m.channel_id, m.content, m.kind, m.attachments, m.embeds, m.reply_to, m.edited_at, m.created_at, m.webhook_id, m.author_name, m.author_avatar, m.author_ext, m.visible_to, m.expires_at,
+    SELECT m.id, m.channel_id, m.content, m.kind, m.attachments, m.embeds, m.reply_to, m.edited_at, m.created_at, m.webhook_id, m.author_name, m.author_avatar, m.author_ext, m.visible_to, m.expires_at, m.pinned_at,
            u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name, u.bio AS u_bio,
            u.accent AS u_accent, u.status AS u_status, u.custom_status AS u_custom_status, u.pronouns AS u_pronouns,
            u.created_at AS u_created_at, u.avatar_id AS u_avatar_id, av.animated AS u_avatar_animated,
@@ -48,6 +49,9 @@ async def messages_out(rows: list[Any], viewer: int) -> list[dict]:
     for r in reacts:
         by_msg.setdefault(r["message_id"], []).append({"emoji": r["emoji"], "count": r["n"], "me": r["me"]})
 
+    from .chat_extra import polls_for  # import tardio: evita ciclo
+
+    polls = await polls_for([r["id"] for r in rows if r["kind"] == "poll"])
     reply_ids = [r["reply_to"] for r in rows if r["reply_to"]]
     replies: dict[int, dict] = {}
     if reply_ids:
@@ -94,6 +98,8 @@ async def messages_out(rows: list[Any], viewer: int) -> list[dict]:
                 "embeds": embeds,
                 "reply_to": replies.get(r["reply_to"]) if r["reply_to"] else None,
                 "reply_missing": bool(r["reply_to"] and r["reply_to"] not in replies),
+                "pinned": r["pinned_at"] is not None,
+                **({"poll": polls[r["id"]]} if r["id"] in polls else {}),
                 "reactions": by_msg.get(r["id"], []),
                 "edited_at": r["edited_at"].isoformat() if r["edited_at"] else None,
                 "created_at": r["created_at"].isoformat(),
@@ -226,6 +232,14 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
     content = body.content.strip()
     if len(content) > MAX_LEN:
         raise err(400, f"Mensagem longa demais (máximo {MAX_LEN} caracteres).")
+    if re.match(r"^/votar(\s|$)", content, re.I) and ch["type"] in ("text", "dm"):
+        from .chat_extra import clean_options, start_poll  # import tardio: evita ciclo
+
+        parts = [p.strip() for p in content[6:].split("|")]
+        options = clean_options(parts[1:])
+        if not parts[0] or len(options) < 2:
+            raise err(400, "Use assim: /votar pergunta | opção 1 | opção 2 (até 10 opções).")
+        return await start_poll(cid, me.id, parts[0][:200], options[:10])
     attachments: list[dict] = []
     if body.attachment_ids:
         ids = [parse_id(a) for a in body.attachment_ids[:MAX_ATTACHMENTS]]

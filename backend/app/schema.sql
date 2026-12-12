@@ -767,3 +767,34 @@ CREATE TABLE IF NOT EXISTS spotify_links (
     refresh_token  TEXT NOT NULL,
     linked_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- mensagens fixadas (quem modera fixa; o mural mostra as do canal)
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_by BIGINT;
+CREATE INDEX IF NOT EXISTS messages_pinned_idx ON messages (channel_id, pinned_at) WHERE pinned_at IS NOT NULL;
+
+-- votação ao vivo (/votar): a mensagem é a votação; os votos aparecem na hora para todo mundo
+CREATE TABLE IF NOT EXISTS polls (
+    message_id  BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    question    TEXT NOT NULL,
+    options     JSONB NOT NULL,
+    multi       BOOLEAN NOT NULL DEFAULT false,
+    closes_at   TIMESTAMPTZ
+);
+CREATE TABLE IF NOT EXISTS poll_votes (
+    message_id  BIGINT NOT NULL REFERENCES polls(message_id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option      SMALLINT NOT NULL,
+    PRIMARY KEY (message_id, user_id, option)
+);
+
+-- mensagem agendada: sai sozinha na hora marcada, em nome de quem agendou
+CREATE TABLE IF NOT EXISTS scheduled_messages (
+    id          BIGINT PRIMARY KEY,
+    channel_id  BIGINT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    author_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content     TEXT NOT NULL,
+    send_at     TIMESTAMPTZ NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS scheduled_due_idx ON scheduled_messages (send_at);

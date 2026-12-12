@@ -18,6 +18,7 @@ export const PERM_LABELS: { key: Perm; label: string; hint: string }[] = [
   { key: "hype", label: "Hype", hint: "chamar a turma para a call" },
   { key: "apelidos", label: "Apelidos", hint: "mudar o apelido dos outros" },
   { key: "moderar_voz", label: "Moderar call", hint: "mutar, ensurdecer, mover e tirar gente da call" },
+  { key: "fixar", label: "Fixar mensagens", hint: "fixar e desafixar mensagens no mural do canal" },
   { key: "uso", label: "Ver uso", hint: "quanto cada um gasta transmitindo e limitar quem gasta demais" },
 ];
 
