@@ -7,6 +7,7 @@ import {
   Dices,
   Eraser,
   Gamepad2,
+  Captions,
   Headphones,
   HeadphoneOff,
   Maximize2,
@@ -36,6 +37,7 @@ import {
 import { isUnread, nameInChannel, useNameInServer, useStore, useUser } from "@/lib/store";
 import { ask, openModal, openUserMenu, toast, toggleUI, useUI } from "@/lib/ui";
 import { useVoice, type Spin, type Stroke } from "@/lib/voice";
+import { CallCaptions, captionsSupported, setCaptionsOn, useCaptionsOn } from "./legenda";
 import { MAX_TEAMS, type Teams } from "@/lib/times";
 import { DEFAULT_SHARE, RESOLUTIONS, type Peer, type ShareSettings } from "@/lib/use-call";
 import type { CallProblem } from "@/lib/call-errors";
@@ -313,6 +315,7 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
   }, [v.channelId]);
 
   const me = call.peers.find((p) => p.isLocal);
+  const captionsOn = useCaptionsOn();
   const screens = call.peers.filter((p) => p.screen);
   const options = [
     ...(game ? [{ id: "game", label: GAME_TITLES[game.kind] }] : []),
@@ -441,6 +444,8 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
         ))}
       </div>
 
+      <CallCaptions room={call.room} myId={me?.identity ?? ""} micOn={!!me?.micOn} />
+
       {/* dock */}
       <footer className="relative flex h-[68px] shrink-0 items-center justify-center gap-1 border-t border-cocoa-0/60 px-2 sm:gap-1.5">
         {dock && (
@@ -525,6 +530,26 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
                         },
                       ]
                     : []),
+                  {
+                    id: "listen",
+                    icon: <Headphones />,
+                    label: v.listen ? "Voltar a falar" : "Só escutando",
+                    hint: v.listen ? "tirar o fone do quadro" : "desliga o microfone e mostra um fone",
+                    on: v.listen,
+                    onClick: () => {
+                      setDock(null);
+                      if (!v.listen && me?.micOn && !v.prefs.ptt) void call.toggleMic();
+                      v.setListen(!v.listen);
+                    },
+                  },
+                  {
+                    id: "captions",
+                    icon: <Captions />,
+                    label: "Legenda",
+                    hint: captionsOn ? "ligada" : captionsSupported() ? "texto do que falam na call" : "este navegador não gera legenda",
+                    on: captionsOn,
+                    onClick: () => (setDock(null), setCaptionsOn(!captionsOn)),
+                  },
                   { id: "away", icon: <Clock />, label: v.away ? "Voltei" : "Já volto", hint: v.away ? "tirar o aviso" : "some quando você falar", on: v.away, onClick: () => (setDock(null), v.setAway(!v.away)) },
                   { id: "devices", icon: <Settings2 />, label: "Microfone, fone e câmera", onClick: () => setDock("devices") },
                 ]}
@@ -568,7 +593,7 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
         {/* o resto mora no "Mais": a barra fica só com o que se usa toda hora */}
         <DockButton label="Mais" open={dock === "more"} onClick={() => toggle("more")} className="relative grid">
           <MoreHorizontal />
-          {(v.away || v.clip.ownScreen || v.queue.length > 0) && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-ember" />}
+          {(v.away || v.listen || captionsOn || v.clip.ownScreen || v.queue.length > 0) && <span aria-hidden className="absolute right-1.5 top-1.5 size-2 rounded-full bg-ember" />}
         </DockButton>
         <span className="mx-1 h-7 w-px bg-oat/10" />
         <button type="button" onClick={() => void v.leave()} aria-label="Sair da call" title="Sair da call" className="press grid h-11 w-14 place-items-center rounded-[14px] bg-rust text-oat hover:brightness-110">
@@ -661,6 +686,7 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
   const vol = v.voiceVol[peer.identity] ?? 1;
   const state = useStore((s) => (v.channelId ? s.voice[v.channelId]?.find((m) => m.user_id === peer.identity) : undefined));
   const away = peer.isLocal ? v.away : !!state?.away;
+  const listening = peer.isLocal ? v.listen : !!state?.listen;
   return (
     <div
       onContextMenu={(e) => openUserMenu(e, peer.identity, serverId)}
@@ -686,7 +712,11 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
         {state?.smute ? (
           <MicOff className="size-3.5 shrink-0 text-honey" aria-label="Mutado por um admin" />
         ) : (
-          !peer.micOn && <MicOff className="size-3.5 shrink-0 text-rust" />
+          listening ? (
+            <Headphones className="size-3.5 shrink-0 text-oat/70" aria-label="Só escutando" />
+          ) : (
+            !peer.micOn && <MicOff className="size-3.5 shrink-0 text-rust" />
+          )
         )}
         {!peer.isLocal && v.localMute[peer.identity] && <VolumeX className="size-3.5 shrink-0 text-oat/60" aria-label="Silenciado para você" />}
         <span className="truncate">{name}</span>

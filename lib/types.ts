@@ -254,6 +254,7 @@ export interface VoiceMember {
   laugh?: boolean;
   /** "já volto": saiu um instante e volta quando falar */
   away?: boolean;
+  listen?: boolean;
 }
 
 /** "Ouvindo agora": vem do app de Windows ou da conta do Spotify ligada. */

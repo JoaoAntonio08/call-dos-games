@@ -47,6 +47,8 @@ class Hub:
         self.listening: dict[int, dict[str, Any]] = {}
         self.spotify_now: dict[int, dict[str, Any]] = {}
         self.app_music: dict[int, dict[str, Any]] = {}
+        # status automático (ausente por estar parado, não perturbe jogando em tela cheia): só na memória
+        self.auto_status: dict[int, str] = {}
 
     async def update_game(self, user_id: int) -> None:
         """Recalcula o "jogando agora" da pessoa e avisa quem conhece ela, se mudou."""
@@ -102,6 +104,9 @@ class Hub:
     def presence(self, user_id: int, chosen: str) -> str:
         if not self.online(user_id) or chosen == "invisible":
             return "offline"
+        # o automático só vale para quem está "online"; quem escolheu ausente/não perturbe fica como escolheu
+        if chosen == "online" and (auto := self.auto_status.get(user_id)):
+            return auto
         return chosen
 
     # ---------------- envio
@@ -249,6 +254,8 @@ class Hub:
                 "laugh": bool(state.get("laugh", False)),
                 # "já volto": saiu um instante (volta sozinho quando a pessoa fala)
                 "away": bool(state.get("away", False)),
+                # "só escutando": está ali ouvindo, sem falar (fone no quadro)
+                "listen": bool(state.get("listen", False)),
                 "since": prev.get("since", int(time.time() * 1000)),
             }
             self.user_voice[user_id] = channel_id
@@ -389,6 +396,7 @@ async def gateway(ws: WebSocket) -> None:
             await hub.broadcast_presence(user_id)
         if not hub.online(user_id):
             hub.sockets.pop(user_id, None)
+            hub.auto_status.pop(user_id, None)
             await hub.set_voice(user_id, None, {})
             await hub.broadcast_presence(user_id)
             # o jogo do app de Windows só vale enquanto o app está conectado
@@ -403,6 +411,15 @@ async def handle(user_id: int, ws: WebSocket, msg: dict) -> None:
     op = msg.get("op")
     if op == "ping":
         await ws.send_text('{"t":"pong","d":null}')
+    elif op == "auto_status":
+        want = msg.get("status")
+        want = want if want in ("idle", "dnd") else None
+        if hub.auto_status.get(user_id) != want:
+            if want:
+                hub.auto_status[user_id] = want
+            else:
+                hub.auto_status.pop(user_id, None)
+            await hub.broadcast_presence(user_id)
     elif op == "typing":
         cid = parse_id(msg.get("channel_id"))
         if await can_access_channel(user_id, cid):

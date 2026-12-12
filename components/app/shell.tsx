@@ -31,6 +31,7 @@ import { RetroView } from "./retro";
 import { FantasyView } from "./fantasy/view";
 import { GameReporter } from "./jogo-app";
 import { MusicReporter } from "./ouvindo";
+import { AutoStatus } from "./auto-status";
 import { Modals } from "./modals";
 import { UnlockCelebration } from "./flair";
 import { ScreenGuard } from "./screen-guard";
@@ -226,6 +227,7 @@ export function Shell() {
         <ContextMenuHost />
         <GameReporter />
         <MusicReporter />
+        <AutoStatus />
         <Modals />
         <WhatsNew />
         <ShortcutsHost />

@@ -613,6 +613,87 @@ fn vigiar_musica(app: AppHandle) {
     });
 }
 
+/* ------------------------------------------------------------------ status automático */
+// A cada 5 s: há quanto tempo ninguém mexe no PC e se a janela da frente está em tela cheia.
+// O site usa isso para "Ausente" e para "Não perturbe" enquanto um jogo ocupa a tela.
+
+#[derive(Clone, PartialEq, serde::Serialize)]
+struct Atividade {
+    cheia: bool,
+    parado: u64,
+}
+
+fn vigiar_atividade(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(6));
+        let mut antes: Option<(bool, u64)> = None;
+        loop {
+            let agora = Atividade { cheia: tela_cheia(), parado: segundos_parado() };
+            // manda quando a tela cheia muda ou o tempo parado cruza um minuto (o site decide o resto)
+            let chave = (agora.cheia, agora.parado / 60);
+            if antes != Some(chave) {
+                antes = Some(chave);
+                let _ = app.emit("cdg:activity", agora);
+            }
+            std::thread::sleep(Duration::from_secs(5));
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn tela_cheia() -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+fn segundos_parado() -> u64 {
+    0
+}
+
+/// A janela da frente (de outro programa) cobre o monitor inteiro.
+#[cfg(windows)]
+fn tela_cheia() -> bool {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowRect, GetWindowThreadProcessId};
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.is_null() || h == GetShellWindow() || h == GetDesktopWindow() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, &mut pid);
+        if pid == std::process::id() {
+            return false;
+        }
+        let mut r: RECT = std::mem::zeroed();
+        if GetWindowRect(h, &mut r) == 0 {
+            return false;
+        }
+        let mut info: MONITORINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
+            return false;
+        }
+        let m = info.rcMonitor;
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+}
+
+/// Segundos desde o último toque no teclado ou no mouse (no PC inteiro).
+#[cfg(windows)]
+fn segundos_parado() -> u64 {
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    unsafe {
+        let mut li = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if GetLastInputInfo(&mut li) == 0 {
+            return 0;
+        }
+        u64::from(GetTickCount().wrapping_sub(li.dwTime)) / 1000
+    }
+}
+
 fn vigiar_jogos(app: AppHandle) {
     std::thread::spawn(move || {
         let Ok(mut sys) = System::new() else { return };
@@ -1264,6 +1345,7 @@ fn main() {
             criar_janela(&h, !escondido)?;
             let _ = h.global_shortcut().register("alt+shift+c");
             vigiar_musica(h.clone());
+            vigiar_atividade(h.clone());
             vigiar_jogos(h);
             if updater_ready() {
                 let h = app.handle().clone();
