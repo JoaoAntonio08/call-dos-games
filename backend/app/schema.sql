@@ -729,3 +729,28 @@ CREATE TABLE IF NOT EXISTS fantasy_posts (
     PRIMARY KEY (server_id, comp, season, round, kind)
 );
 CREATE INDEX IF NOT EXISTS fantasy_posts_pending_idx ON fantasy_posts (next_try) WHERE status = 'pending';
+
+-- números da temporada em andamento (do elenco da ESPN): média estimada e preço de partida de quem ainda não
+-- tem rodada nossa. Técnico: vitórias e empates do time na temporada.
+CREATE TABLE IF NOT EXISTS fantasy_season_stats (
+    comp        TEXT NOT NULL,
+    season      INT NOT NULL,
+    player_id   BIGINT NOT NULL REFERENCES fantasy_players(id) ON DELETE CASCADE,
+    games       INT NOT NULL DEFAULT 0,
+    scouts      JSONB NOT NULL DEFAULT '{}'::jsonb,
+    avg         REAL,
+    price       REAL NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (comp, season, player_id)
+);
+
+-- reserva não custa (como no Cartola): quem já tinha comprado reserva recebe o valor de volta uma vez só.
+-- Time novo já nasce na regra nova (default true); o UPDATE só pega os antigos.
+ALTER TABLE fantasy_squads ADD COLUMN IF NOT EXISTS bench_free BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE fantasy_squads ALTER COLUMN bench_free SET DEFAULT true;
+UPDATE fantasy_squads q SET bench_free = true, cash = q.cash + COALESCE((
+    SELECT sum(fp.price) FROM fantasy_picks k
+    JOIN fantasy_prices fp ON fp.comp = k.comp AND fp.season = k.season AND fp.player_id = k.player_id
+    WHERE (k.server_id, k.user_id, k.comp, k.season) = (q.server_id, q.user_id, q.comp, q.season) AND k.role = 'reserva'
+), 0)
+WHERE NOT q.bench_free;

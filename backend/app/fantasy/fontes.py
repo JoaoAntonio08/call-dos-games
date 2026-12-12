@@ -194,6 +194,18 @@ class EspnPlayer:
     name: str
     pos: str | None
     team_id: int
+    # números da temporada no campeonato (vêm de graça no elenco): appearances, totalGoals, saves...
+    season: dict[str, float] = field(default_factory=dict)
+
+
+def _season_stats(a: dict[str, Any]) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for cat in (((a.get("statistics") or {}).get("splits") or {}).get("categories") or []):
+        for s in cat.get("stats") or []:
+            v = s.get("value")
+            if s.get("name") and isinstance(v, (int, float)) and v >= 0:
+                out[str(s["name"])] = float(v)
+    return out
 
 
 def parse_espn_roster(data: dict[str, Any], team_id: int) -> list[EspnPlayer]:
@@ -202,7 +214,7 @@ def parse_espn_roster(data: dict[str, Any], team_id: int) -> list[EspnPlayer]:
         if not a.get("id"):
             continue
         pos = position_of((a.get("position") or {}).get("abbreviation"), generic=True)
-        out.append(EspnPlayer(int(a["id"]), str(a.get("displayName") or a.get("fullName") or ""), pos, team_id))
+        out.append(EspnPlayer(int(a["id"]), str(a.get("displayName") or a.get("fullName") or ""), pos, team_id, _season_stats(a)))
     return out
 
 

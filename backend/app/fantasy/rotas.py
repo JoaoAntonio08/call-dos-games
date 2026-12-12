@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from ..core import Auth, CurrentUser, err, media, parse_id, pool, sid
 from ..perms import member as perms_member
 from .competicoes import COMPS
-from .escalacao import CAPITAO, FORMACOES, SALDO_INICIAL, Invalid, Pedido, cost, validate
+from .escalacao import CAPITAO, FORMACOES, SALDO_INICIAL, Invalid, Pedido, cost, paid, validate
 from .liga import DEFAULT_MULT, market_lock
 from .parciais import partials
 from .social import duel_result, duel_table, pairs_for, seed_of
@@ -75,6 +75,7 @@ async def market_players(comp: str, season: int) -> list[dict]:
         """
         SELECT p.id, p.name, p.pos, p.team_id, fp.price, fp.variation,
                a.games, a.avg, a.home_avg, a.home_games, a.away_avg, a.away_games,
+               ss.games AS s_games, ss.avg AS s_avg, ss.scouts AS s_scouts,
                (SELECT h.points FROM fantasy_price_history h WHERE h.comp = fp.comp AND h.season = fp.season AND h.player_id = p.id
                 ORDER BY h.round DESC LIMIT 1) AS last
         FROM fantasy_prices fp
@@ -86,22 +87,38 @@ async def market_players(comp: str, season: int) -> list[dict]:
                    avg(points) FILTER (WHERE NOT home) AS away_avg, count(*) FILTER (WHERE NOT home) AS away_games
             FROM fantasy_scores s WHERE s.player_id = p.id AND s.comp = fp.comp AND s.season = fp.season AND s.minutes > 0
         ) a ON true
+        LEFT JOIN fantasy_season_stats ss ON ss.comp = fp.comp AND ss.season = fp.season AND ss.player_id = p.id
         WHERE fp.comp = $1 AND fp.season = $2
         """,
         comp, season,
     )
-    scouts: dict[int, dict[str, int]] = {}
+    scouts: dict[int, dict[str, float]] = {}
+    # desarme do setor vem fracionado (0,1, 0,35...): soma como número, não como inteiro
     for r in await db.fetch(
         """
-        SELECT s.player_id, e.key, sum(e.value::int) AS n FROM fantasy_scores s, jsonb_each_text(s.scouts) e
+        SELECT s.player_id, e.key, sum(e.value::numeric) AS n FROM fantasy_scores s, jsonb_each_text(s.scouts) e
         WHERE s.comp = $1 AND s.season = $2 AND s.minutes > 0 GROUP BY s.player_id, e.key
         """,
         comp, season,
     ):
-        scouts.setdefault(r["player_id"], {})[r["key"]] = int(r["n"])
+        n = float(r["n"])
+        scouts.setdefault(r["player_id"], {})[r["key"]] = int(n) if n.is_integer() else round(n, 2)
     rnd = lambda v: None if v is None else round(float(v), 2)  # noqa: E731
-    out = [
-        {
+
+    def season_or_ours(r) -> tuple[int, float | None, dict, bool]:
+        """Média e lances: os nossos (das súmulas) quando já cobrem tanto quanto os da temporada na ESPN."""
+        ours = int(r["games"] or 0)
+        theirs = int(r["s_games"] or 0)
+        if theirs > ours:
+            sc = r["s_scouts"]
+            sc = json.loads(sc) if isinstance(sc, str) else (sc or {})
+            return theirs, rnd(r["s_avg"]), sc, True
+        return ours, rnd(r["avg"]), scouts.get(r["id"], {}), False
+
+    out = []
+    for r in rows:
+        games, avg, sc, estimated = season_or_ours(r)
+        out.append({
             "id": r["id"],
             "name": r["name"],
             "pos": r["pos"],
@@ -109,17 +126,16 @@ async def market_players(comp: str, season: int) -> list[dict]:
             "price": rnd(r["price"]),
             "variation": rnd(r["variation"]),
             "mv": minimum_to_rise(float(r["price"])),
-            "games": r["games"] or 0,
-            "avg": rnd(r["avg"]),
+            "games": games,
+            "avg": avg,
+            "estimated": estimated,
             "home_avg": rnd(r["home_avg"]),
             "home_games": r["home_games"] or 0,
             "away_avg": rnd(r["away_avg"]),
             "away_games": r["away_games"] or 0,
             "last": rnd(r["last"]),
-            "scouts": scouts.get(r["id"], {}),
-        }
-        for r in rows
-    ]
+            "scouts": sc,
+        })
     _market_cache[(comp, season)] = (time.monotonic(), out)
     return out
 
@@ -260,7 +276,8 @@ async def squad_out(server_id: int, user_id: int, comp: str, season: int) -> dic
         """,
         server_id, user_id, comp, season,
     )
-    value = round(sum(float(p["price"] or 0) for p in picks), 2)
+    # reserva não custa: o valor do time é o dos titulares e do técnico
+    value = round(sum(float(p["price"] or 0) for p in picks if p["role"] != "reserva"), 2)
     history = await db.fetch(
         "SELECT round, points FROM fantasy_lineups WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 ORDER BY round",
         server_id, user_id, comp, season,
@@ -329,11 +346,13 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
             "SELECT cash FROM fantasy_squads WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 FOR UPDATE",
             srv, me.id, comp, season,
         )
-        old_pos = {r["player_id"]: r["pos"] for r in await con.fetch(
-            "SELECT player_id, pos FROM fantasy_picks WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
+        old = await con.fetch(
+            "SELECT player_id, pos, role FROM fantasy_picks WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
             srv, me.id, comp, season,
-        )}
+        )
+        old_pos = {r["player_id"]: r["pos"] for r in old}
         old_ids = set(old_pos)
+        old_paid = {r["player_id"] for r in old if r["role"] != "reserva"}
         rows = await con.fetch(
             """
             SELECT p.id, p.pos, p.team_id, fp.price, ct.team_id IS NOT NULL AS listed FROM fantasy_players p
@@ -347,8 +366,9 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
         # compra nova só de quem está no campeonato agora; quem já era seu pode ficar
         # e quem já era seu mantém a posição da compra
         pos_of = {i: old_pos.get(i) or info[i]["pos"] for i in new_ids if i in info and (info[i]["listed"] or i in old_ids)}
+        price = {i: float(r["price"]) for i, r in info.items()}
         try:
-            validate(p, pos_of)
+            validate(p, pos_of, price)
         except Invalid as e:
             raise err(400, str(e)) from None
         # jogo adiado ou antecipado para fora da rodada: não dá para comprar quem não vai jogar
@@ -358,8 +378,8 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
             if out:
                 names = ", ".join(r["name"] for r in await con.fetch("SELECT name FROM fantasy_players WHERE id = ANY($1::bigint[])", out))
                 raise err(400, f"Sem jogo nesta rodada (adiado ou fora da data): {names}.")
-        price = {i: float(r["price"]) for i, r in info.items()}
-        cash = round(float(q["cash"]) + cost(old_ids, new_ids, price), 2)
+        # o saldo só paga titular e técnico: mandar para o banco devolve o preço, tirar do banco cobra
+        cash = round(float(q["cash"]) + cost(old_paid, paid(p), price), 2)
         if cash < 0:
             raise err(400, f"Saldo insuficiente: faltam {abs(cash):.2f}.")
         await con.execute(
@@ -477,7 +497,7 @@ async def ranking(server_id: str, comp: str, rodada: int | None = None, me: Auth
                q.name AS team_name, q.cash, q.crest,
                (SELECT COALESCE(sum(fp.price), 0) FROM fantasy_picks k
                   JOIN fantasy_prices fp ON fp.comp = k.comp AND fp.season = k.season AND fp.player_id = k.player_id
-                 WHERE (k.server_id, k.user_id, k.comp, k.season) = (q.server_id, q.user_id, q.comp, q.season)) AS value,
+                 WHERE (k.server_id, k.user_id, k.comp, k.season) = (q.server_id, q.user_id, q.comp, q.season) AND k.role <> 'reserva') AS value,
                (SELECT COALESCE(sum(points), 0) FROM fantasy_lineups l
                  WHERE (l.server_id, l.user_id, l.comp, l.season) = (q.server_id, q.user_id, q.comp, q.season)) AS total,
                (SELECT count(*) FROM fantasy_lineups l

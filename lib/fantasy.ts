@@ -82,6 +82,8 @@ export interface Player {
   mv: number;
   games: number;
   avg: number | null;
+  /** média e lances estimados pelos números da temporada na ESPN (ainda sem rodadas nossas suficientes) */
+  estimated?: boolean;
   home_avg: number | null;
   home_games: number;
   away_avg: number | null;
@@ -295,10 +297,36 @@ export function swapBench(d: Draft, reserve: number, pos: PosOf): Draft {
   };
 }
 
-/** Saldo depois de salvar: vende quem saiu e compra quem entrou, pelo preço de agora. */
+/** Quem o saldo paga: titulares e técnico. Reserva não custa (como no Cartola). */
+export function paidIds(d: Draft): number[] {
+  return [...d.starters, ...(d.coach !== null ? [d.coach] : [])];
+}
+
+/** Teto de preço do reserva de cada posição: o titular mais barato dela. */
+export function benchLimit(d: Draft, pos: PosOf, price: (id: number) => number): Partial<Record<FieldPos, number>> {
+  const out: Partial<Record<FieldPos, number>> = {};
+  for (const id of d.starters) {
+    const p = pos(id);
+    if (!p || p === "TEC") continue;
+    out[p] = Math.min(out[p] ?? Infinity, price(id));
+  }
+  return out;
+}
+
+/** Reservas mais caros que o titular mais barato da posição (o servidor não deixa salvar assim). */
+export function benchTooExpensive(d: Draft, pos: PosOf, price: (id: number) => number): { id: number; limit: number }[] {
+  const limit = benchLimit(d, pos, price);
+  return d.reserves.flatMap((id) => {
+    const p = pos(id);
+    const max = p && p !== "TEC" ? limit[p] : undefined;
+    return max !== undefined && price(id) > max + 1e-9 ? [{ id, limit: max }] : [];
+  });
+}
+
+/** Saldo depois de salvar: vende quem saiu e compra quem entrou, pelo preço de agora. Reserva não entra na conta. */
 export function cashAfter(cash: number, saved: Draft, draft: Draft, price: (id: number) => number): number {
-  const before = new Set(draftIds(saved));
-  const after = new Set(draftIds(draft));
+  const before = new Set(paidIds(saved));
+  const after = new Set(paidIds(draft));
   let c = cash;
   before.forEach((id) => {
     if (!after.has(id)) c += price(id);

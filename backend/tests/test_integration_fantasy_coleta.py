@@ -325,3 +325,121 @@ async def test_one_broken_sheet_does_not_stop_the_others_and_waits_its_turn():
         clock["now"] += timedelta(minutes=5)
         out = await col.tick()
         assert busy.calls == []
+
+
+class StatsEspn(FakeEspn):
+    """Elenco com os números da temporada: um craque, um titular comum e um que nunca entrou."""
+
+    async def roster(self, league, team_id):
+        from app.fantasy.fontes import EspnPlayer
+
+        self.calls.append(f"roster:{team_id}")
+        star = {"appearances": 14.0, "totalGoals": 12.0, "shotsOnTarget": 23.0, "totalShots": 48.0, "foulsCommitted": 11.0,
+                "foulsSuffered": 8.0, "offsides": 1.0, "goalsConceded": 17.0}
+        return [
+            EspnPlayer(team_id * 1000 + 1, "Craque", "ATA", team_id, star),
+            EspnPlayer(team_id * 1000 + 2, "Comum", "ATA", team_id, {"appearances": 5.0, "totalGoals": 1.0, "totalShots": 4.0}),
+            EspnPlayer(team_id * 1000 + 3, "Banco", "ATA", team_id, {"appearances": 0.0}),
+        ]
+
+
+@pytest.mark.asyncio
+async def test_season_numbers_set_prices_and_market_until_our_rounds_count():
+    from app import core
+    from app.fantasy import rotas
+    from app.fantasy.coleta import Coleta
+    from app.fantasy.orcamento import Budget
+    from app.fantasy.rodadas import season_prices
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        db = core.pool()
+        for t in ("fantasy_season_stats", "fantasy_price_history", "fantasy_prices", "fantasy_rounds", "fantasy_scores", "fantasy_player_stats",
+                  "fantasy_matches", "fantasy_players", "fantasy_team_map", "fantasy_comp_teams", "fantasy_teams", "fantasy_calls", "fantasy_sync",
+                  "fantasy_server_comps"):
+            await db.execute(f"DELETE FROM {t}")
+        uid, sid = core.new_id(), core.new_id()
+        await db.execute("INSERT INTO users (id, username, display_name) VALUES ($1, $2, 'Fã')", uid, f"fs{uid % 10**8}")
+        await db.execute("INSERT INTO servers (id, name, owner_id) VALUES ($1, 'Liga', $2)", sid, uid)
+        await db.execute("INSERT INTO fantasy_server_comps (server_id, comp) VALUES ($1, 'BSA')", sid)
+
+        espn = StatsEspn()
+        col = Coleta(db, FakeFd(), espn, Budget(limit=100), now=lambda: datetime(2026, 10, 18, 23, 0, tzinfo=timezone.utc))
+        await col.tick()
+        await col.tick()
+        team = int(next(c for c in espn.calls if c.startswith("roster:")).split(":")[1])
+        star, plain, bench = team * 1000 + 1, team * 1000 + 2, team * 1000 + 3
+
+        stats = {r["player_id"]: r for r in await db.fetch("SELECT * FROM fantasy_season_stats WHERE player_id = ANY($1::bigint[])", [star, plain, bench])}
+        assert stats[star]["games"] == 14 and stats[star]["avg"] == pytest.approx(9.57, abs=0.01)
+        assert stats[bench]["games"] == 0, "temporada andando: quem nunca entrou também ganha preço (de reserva)"
+        price = {r["player_id"]: r["price"] for r in await db.fetch("SELECT player_id, price FROM fantasy_prices WHERE comp = 'BSA'")}
+        assert price[star] == pytest.approx(19.03, abs=0.01)
+        assert price[star] > 2 * price[plain] and price[bench] == pytest.approx(3.33, abs=0.01)
+        # técnicos: pelo resultado dos jogos encerrados do time na temporada
+        coaches = await db.fetchval("SELECT count(*) FROM fantasy_season_stats WHERE player_id < 0")
+        assert coaches > 0
+        assert await db.fetchval(
+            "SELECT count(*) FROM fantasy_season_stats ss JOIN fantasy_prices fp USING (comp, season, player_id) WHERE ss.player_id < 0 AND fp.price <> ss.price"
+        ) == 0
+
+        # mercado: sem rodada nossa, jogos e média vêm da temporada (marcados como estimativa)
+        rotas._market_cache.clear()
+        season = await db.fetchval("SELECT max(season) FROM fantasy_matches WHERE comp = 'BSA'")
+        mk = {p["id"]: p for p in await rotas.market_players("BSA", season)}
+        assert mk[star]["games"] == 14 and mk[star]["estimated"] and mk[star]["scouts"]["G"] == 12
+        assert mk[star]["mv"] == pytest.approx(0.45 * 19.03, abs=0.01)
+        # desarme do setor fracionado numa súmula nossa não derruba o mercado (somava como inteiro)
+        match = await db.fetchval("SELECT id FROM fantasy_matches WHERE comp = 'BSA' LIMIT 1")
+        await db.execute(
+            "INSERT INTO fantasy_scores (match_id, player_id, comp, season, round, home, points, minutes, scouts) VALUES ($1, $2, 'BSA', $3, 31, true, 1.1, 90, $4::jsonb)",
+            match, bench, season, '{"DS": 0.35, "FS": 1}',
+        )
+        rotas._market_cache.clear()
+        mk = {p["id"]: p for p in await rotas.market_players("BSA", season)}
+        assert mk[bench]["games"] == 1 and mk[bench]["scouts"] == {"DS": 0.35, "FS": 1} and not mk[bench]["estimated"]
+
+        # quem já tem rodada nossa segue o preço dinâmico: os números da temporada não mexem mais nele
+        await db.execute(
+            "INSERT INTO fantasy_price_history (comp, season, round, player_id, points, price_before, price_after) VALUES ('BSA', $1, 30, $2, 2, 19.03, 15)",
+            season, star,
+        )
+        await db.execute("UPDATE fantasy_prices SET price = 15 WHERE player_id = $1", star)
+        await season_prices(db, "BSA", season)
+        assert await db.fetchval("SELECT price FROM fantasy_prices WHERE player_id = $1", star) == 15
+
+
+@pytest.mark.asyncio
+async def test_league_joined_mid_season_learns_laterals_from_the_last_full_round_once():
+    from app import core
+    from app.fantasy.coleta import Coleta
+    from app.fantasy.orcamento import Budget
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        db = core.pool()
+        for t in ("fantasy_season_stats", "fantasy_price_history", "fantasy_prices", "fantasy_rounds", "fantasy_scores", "fantasy_player_stats",
+                  "fantasy_matches", "fantasy_players", "fantasy_team_map", "fantasy_comp_teams", "fantasy_teams", "fantasy_calls", "fantasy_sync",
+                  "fantasy_server_comps"):
+            await db.execute(f"DELETE FROM {t}")
+        uid, sid = core.new_id(), core.new_id()
+        await db.execute("INSERT INTO users (id, username, display_name) VALUES ($1, $2, 'Fã')", uid, f"fp{uid % 10**8}")
+        await db.execute("INSERT INTO servers (id, name, owner_id) VALUES ($1, 'Liga', $2)", sid, uid)
+        await db.execute("INSERT INTO fantasy_server_comps (server_id, comp) VALUES ($1, 'BSA')", sid)
+        clock = {"now": datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)}
+        espn = FakeEspn()
+        col = Coleta(db, FakeFd(), espn, Budget(limit=100), now=lambda: clock["now"])
+        await col.tick()  # tabela e times; a rodada 31 ainda não aconteceu
+        # semanas depois (liga ligada agora): a rodada 31 acabou toda, mas ninguém leu os placares dela
+        clock["now"] = datetime(2026, 10, 25, 12, 0, tzinfo=timezone.utc)
+        await db.execute("UPDATE fantasy_matches SET status = 'FINISHED', espn_id = NULL, live_state = 'pre' WHERE round = 31")
+        before = len(espn.calls)
+        assert await col.learn_positions("BSA", 0) >= 1
+        assert "sb:20261018" in espn.calls[before:]
+        assert await db.fetchval("SELECT count(*) FROM fantasy_matches WHERE round = 31 AND espn_id IS NOT NULL AND live_state = 'post'") >= 1
+        # a busca normal lê as súmulas desses jogos: posições aprendidas (laterais incluídos)
+        await col.fetch_sheets(0)
+        assert await db.fetchval("SELECT count(*) FROM fantasy_players WHERE pos_seen ? 'LAT'") > 0
+        # uma vez só por temporada
+        n = len(espn.calls)
+        assert await col.learn_positions("BSA", 0) == 0 and len(espn.calls) == n
