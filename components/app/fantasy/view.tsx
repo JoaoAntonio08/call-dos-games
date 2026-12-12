@@ -11,12 +11,15 @@ import {
   FORMATIONS,
   POS_NAME,
   addToDraft,
+  benchLimit,
+  benchTooExpensive,
   cashAfter,
   changeFormation,
   draftFrom,
   draftIds,
   missing,
   money,
+  paidIds,
   pts,
   removeFromDraft,
   sameDraft,
@@ -106,7 +109,7 @@ export function FantasyView({ server }: { server: Server }) {
         {league && league.comps.length === 1 && <span className="ml-1 truncate text-[13px] text-oat/45">{league.comps[0].name}</span>}
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[980px] px-3 pb-24 pt-5 sm:px-6">
+        <div className="mx-auto max-w-[1280px] px-3 pb-16 pt-4 sm:px-5">
           {error && <p className="text-[14px] text-ember-2">{error}</p>}
           {!league && !error && <p className="text-[14px] text-oat/40">Abrindo o Fantasy…</p>}
           {league && !comp && (league.can_edit ? (
@@ -124,17 +127,31 @@ export function FantasyView({ server }: { server: Server }) {
           ))}
           {league && comp && (
             <>
-              <nav className="mb-5 flex gap-1 rounded-[12px] bg-cocoa-2 p-1">
-                {tabs.map(([k, label]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => setTab(k)}
-                    className={`press flex-1 whitespace-nowrap rounded-[9px] px-2 py-1.5 text-[13.5px] font-semibold sm:px-3 sm:text-[14px] ${tab === k ? "bg-cocoa-4 text-oat" : "text-oat/50 hover:text-oat/80"}`}
-                  >
-                    {label}
-                  </button>
-                ))}
+              <nav className="mb-4 flex gap-1 border-b border-white/[0.06]">
+                {tabs.map(([k, label]) => {
+                  // no computador o mercado já fica ao lado do campo: "Meu time" vira "Escalação"
+                  const on = tab === k || (k === "time" && tab === "mercado");
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setTab(k)}
+                      className={`press relative whitespace-nowrap px-3 pb-2.5 pt-1 text-[14px] font-semibold transition-colors ${k === "mercado" ? "lg:hidden" : ""} ${
+                        tab === k ? "text-oat" : on ? "text-oat lg:text-oat max-lg:text-oat/50" : "text-oat/45 hover:text-oat/80"
+                      }`}
+                    >
+                      {k === "time" ? (
+                        <>
+                          <span className="lg:hidden">{label}</span>
+                          <span className="hidden lg:inline">Escalação</span>
+                        </>
+                      ) : (
+                        label
+                      )}
+                      <span className={`absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-ember transition-opacity ${tab === k ? "opacity-100" : on ? "opacity-0 lg:opacity-100" : "opacity-0"}`} />
+                    </button>
+                  );
+                })}
               </nav>
               {tab === "ajustes" ? (
                 <ConfigPanel server={server} league={league} onSaved={onSaved} />
@@ -162,7 +179,9 @@ function Intro() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Um campeonato: mercado + meu time + liga                             */
+/* Um campeonato: cabeçalho do time + campo e mercado + liga            */
+/* No computador o campo e o mercado ficam lado a lado; no celular,     */
+/* "Meu time" e "Mercado" são abas.                                     */
 /* ------------------------------------------------------------------ */
 
 function Game({ server, comp, tab, setTab }: { server: Server; comp: string; tab: Tab; setTab: (t: Tab) => void }) {
@@ -209,6 +228,8 @@ function Game({ server, comp, tab, setTab }: { server: Server; comp: string; tab
   const open = market.rodada.status === "aberto";
   const currency = squad.league.currency;
   const owned = new Set(draftIds(draft));
+  const cash = open ? cashAfter(squad.cash, saved, draft, priceOf) : squad.cash;
+  const value = open ? paidIds(draft).reduce((s, id) => s + priceOf(id), 0) : squad.value;
 
   const add = (p: Player) => {
     const next = addToDraft(draft, p, posOf);
@@ -217,96 +238,156 @@ function Game({ server, comp, tab, setTab }: { server: Server; comp: string; tab
       return;
     }
     setDraft(next);
+    if (next.reserves.length > draft.reserves.length) toast(`${p.name} foi para o banco (reserva não custa nada).`);
   };
   const remove = (id: number) => setDraft(removeFromDraft(draft, id));
+  const goMarket = (p: Pos | "") => {
+    setPosFilter(p);
+    setTab("mercado");
+  };
+
+  const marketPanel = (
+    <MarketList
+      market={market}
+      teams={teams}
+      owned={owned}
+      pos={posFilter}
+      onPos={setPosFilter}
+      editable={open}
+      onAdd={add}
+      onRemove={(p) => remove(p.id)}
+      cash={open ? cash : undefined}
+      currency={currency}
+      className="h-[calc(100dvh-15rem)] min-h-[420px] lg:sticky lg:top-4 lg:h-[calc(100dvh-7.5rem)]"
+    />
+  );
 
   return (
     <div>
-      <RoundBar round={market.rodada} />
-      {tab === "time" &&
-        (open ? (
-          <TeamEditor
-            server={server}
-            comp={comp}
-            squad={squad}
-            saved={saved}
-            draft={draft}
-            setDraft={setDraft}
-            teams={teams}
-            posOf={posOf}
-            priceOf={priceOf}
-            players={players}
-            currency={currency}
-            onSaved={(s) => {
-              setSquad(s);
-              setDraft(draftFrom(s));
-            }}
-            goMarket={(p) => {
-              setPosFilter(p);
-              setTab("mercado");
-            }}
-            remove={remove}
-            playing={market.playing}
-            onCrest={(c) => setSquad({ ...squad, crest: c })}
-          />
-        ) : (
-          <FrozenTeam server={server} comp={comp} meId={me?.id ?? ""} round={market.rodada} teams={teams} squad={squad} />
-        ))}
-      {tab === "mercado" && (
-        <>
-          {open && !sameDraft(saved, draft) && (
-            <DraftBar cash={cashAfter(squad.cash, saved, draft, priceOf)} currency={currency} onTeam={() => setTab("time")} />
-          )}
-          {!open && <p className="mb-3 rounded-[12px] bg-cocoa-3 px-4 py-2.5 text-[13.5px] text-oat/60">O mercado está fechado durante a rodada. Dá para olhar, mas não comprar nem vender.</p>}
-          <MarketList market={market} teams={teams} owned={owned} pos={posFilter} onPos={setPosFilter} editable={open} onAdd={add} onRemove={(p) => remove(p.id)} />
-        </>
+      <TeamHero server={server} comp={comp} squad={squad} round={market.rodada} cash={cash} value={value} currency={currency} dirty={open && !sameDraft(saved, draft)} onCrest={(c) => setSquad({ ...squad, crest: c })} />
+      {tab === "liga" ? (
+        <RankingPanel server={server} comp={comp} teams={teams} meId={me?.id ?? ""} />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,470px)_minmax(0,1fr)] xl:grid-cols-[minmax(0,520px)_minmax(0,1fr)]">
+          <div className={tab === "mercado" ? "hidden lg:block" : ""}>
+            {open ? (
+              <TeamEditor
+                server={server}
+                comp={comp}
+                squad={squad}
+                saved={saved}
+                draft={draft}
+                setDraft={setDraft}
+                teams={teams}
+                posOf={posOf}
+                priceOf={priceOf}
+                players={players}
+                cash={cash}
+                onSaved={(s) => {
+                  setSquad(s);
+                  setDraft(draftFrom(s));
+                }}
+                goMarket={goMarket}
+                remove={remove}
+                playing={market.playing}
+              />
+            ) : (
+              <FrozenTeam server={server} comp={comp} meId={me?.id ?? ""} round={market.rodada} teams={teams} squad={squad} />
+            )}
+          </div>
+          <div className={tab === "time" ? "hidden lg:block" : ""}>
+            {!open && <p className="mb-3 rounded-[12px] bg-cocoa-3 px-4 py-2.5 text-[13px] text-oat/60">Mercado fechado durante a rodada: dá para olhar, mas não comprar nem vender.</p>}
+            {marketPanel}
+          </div>
+        </div>
       )}
-      {tab === "liga" && <RankingPanel server={server} comp={comp} teams={teams} meId={me?.id ?? ""} />}
     </div>
   );
 }
 
-function RoundBar({ round }: { round: Round }) {
+/* ------------------------------------------------------------------ */
+/* Cabeçalho: escudo, nome, rodada e os números do time                 */
+/* ------------------------------------------------------------------ */
+
+function useCountdown(iso: string | null): string {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
   }, []);
-  if (round.status === "sem_dados" || round.numero === null) return null;
-  let text = "";
-  let tone = "bg-[#3ecf8e]/12 text-[#8fe8bb] ring-[#3ecf8e]/25";
-  if (round.status === "aberto") {
-    const left = round.fecha_em ? new Date(round.fecha_em).getTime() - now : 0;
-    const h = Math.floor(left / 3_600_000);
-    const soon = left > 0 && h < 48 ? ` (${h >= 1 ? `${h} h` : `${Math.max(1, Math.floor(left / 60_000))} min`})` : "";
-    text = round.fecha_em ? `Mercado aberto · fecha ${whenText(round.fecha_em)}${soon}` : "Mercado aberto";
-  } else if (round.status === "fechado") {
-    text = "Mercado fechado · a rodada está rolando";
-    tone = "bg-[#ffb347]/12 text-[#ffcf8f] ring-[#ffb347]/25";
-  } else {
-    text = "Temporada encerrada";
-    tone = "bg-cocoa-3 text-oat/60 ring-white/5";
-  }
+  if (!iso) return "";
+  const left = new Date(iso).getTime() - now;
+  if (left <= 0) return "";
+  const d = Math.floor(left / 86_400_000);
+  const h = Math.floor((left % 86_400_000) / 3_600_000);
+  const m = Math.max(1, Math.floor((left % 3_600_000) / 60_000));
+  return d >= 1 ? `${d}d ${h}h` : h >= 1 ? `${h}h ${m}min` : `${m} min`;
+}
+
+function TeamHero({
+  server,
+  comp,
+  squad,
+  round,
+  cash,
+  value,
+  currency,
+  dirty,
+  onCrest,
+}: {
+  server: Server;
+  comp: string;
+  squad: Squad;
+  round: Round;
+  cash: number;
+  value: number;
+  currency: string;
+  dirty: boolean;
+  onCrest: (c: MyCrest) => void;
+}) {
+  const left = useCountdown(round.status === "aberto" ? round.fecha_em : null);
+  const last = squad.history.length ? squad.history[squad.history.length - 1] : null;
+  const total = squad.history.reduce((s, h) => s + (h.points ?? 0), 0);
+  const tint = squad.crest?.color ?? "#2f6b45";
+  let chip: { text: string; tone: string } | null = null;
+  if (round.status === "aberto") chip = { text: left ? `Mercado aberto · fecha em ${left}` : "Mercado aberto", tone: "bg-[#3ecf8e]/15 text-[#8fe8bb]" };
+  else if (round.status === "fechado") chip = { text: "Rodada rolando · mercado fechado", tone: "bg-[#ffb347]/15 text-[#ffcf8f]" };
+  else if (round.status === "fim") chip = { text: "Temporada encerrada", tone: "bg-white/10 text-oat/60" };
+
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <span className="font-display text-[22px] font-bold">Rodada {round.numero}</span>
-      <span className={`rounded-full px-3 py-1 text-[12.5px] font-semibold ring-1 ${tone}`}>{text}</span>
-    </div>
+    <section
+      className="relative mb-4 overflow-hidden rounded-[20px] ring-1 ring-white/[0.06]"
+      style={{ background: `radial-gradient(120% 140% at 0% 0%, ${tint}55 0%, transparent 55%), linear-gradient(180deg, rgba(255,255,255,0.025), transparent), var(--color-cocoa-2)` }}
+    >
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-4 p-4 sm:p-5">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <CrestEditor server={server} comp={comp} crest={squad.crest} name={squad.name} onSaved={onCrest} size={50} />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              {round.numero !== null && <span className="label text-oat/55">Rodada {round.numero}</span>}
+              {chip && <span className={`rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${chip.tone}`}>{chip.text}</span>}
+            </div>
+            <h2 className="mt-1 truncate font-display text-[clamp(22px,3vw,30px)] font-bold leading-tight">{squad.name || "Seu time"}</h2>
+            {round.status === "aberto" && round.fecha_em && <p className="text-[12.5px] text-oat/45">Fecha {whenText(round.fecha_em)}</p>}
+          </div>
+        </div>
+        <div className="grid w-full grid-cols-4 gap-1.5 sm:w-auto sm:gap-2">
+          <Kpi label={dirty ? "Saldo após salvar" : "Saldo"} value={money(cash)} sub={currency} bad={cash < 0} />
+          <Kpi label="Patrimônio" value={money(cash + value)} sub={currency} />
+          <Kpi label="Última" value={last ? pts(last.points) : "—"} sub={last ? `rodada ${last.round}` : "rodada"} />
+          <Kpi label="Total" value={squad.history.length ? pts(total) : "—"} sub={`${squad.history.length} rodada${squad.history.length === 1 ? "" : "s"}`} />
+        </div>
+      </div>
+    </section>
   );
 }
 
-function DraftBar({ cash, currency, onTeam }: { cash: number; currency: string; onTeam: () => void }) {
+function Kpi({ label, value, sub, bad }: { label: string; value: string; sub: string; bad?: boolean }) {
   return (
-    <div className="sticky top-0 z-10 mb-3 flex items-center gap-3 rounded-[12px] bg-cocoa-3/95 px-4 py-2.5 ring-1 ring-ember/30 backdrop-blur">
-      <span className="text-[13.5px] text-oat/70">
-        Time com mudanças · saldo depois de salvar:{" "}
-        <b className={cash < 0 ? "text-[#ff8f8f]" : "text-oat"}>
-          {money(cash)} {currency}
-        </b>
-      </span>
-      <button type="button" onClick={onTeam} className="press ml-auto rounded-[9px] bg-ember px-3 py-1.5 text-[13px] font-semibold text-white">
-        Ver time
-      </button>
+    <div className="min-w-0 rounded-[12px] bg-black/20 px-2.5 py-2 ring-1 ring-white/[0.05] sm:min-w-[104px] sm:px-3">
+      <p className="truncate text-[10.5px] font-semibold uppercase tracking-wider text-oat/45">{label}</p>
+      <p className={`mt-0.5 truncate font-display text-[18px] font-bold leading-tight tabular-nums sm:text-[21px] ${bad ? "text-[#ff8f8f]" : ""}`}>{value}</p>
+      <p className="truncate text-[10.5px] text-oat/35">{sub}</p>
     </div>
   );
 }
@@ -326,12 +407,11 @@ function TeamEditor({
   posOf,
   priceOf,
   players,
-  currency,
+  cash,
   onSaved,
   goMarket,
   remove,
   playing,
-  onCrest,
 }: {
   server: Server;
   comp: string;
@@ -343,27 +423,36 @@ function TeamEditor({
   posOf: (id: number) => Pos | undefined;
   priceOf: (id: number) => number;
   players: Map<number, { id: number; name: string; pos: Pos; team: number; price: number }>;
-  currency: string;
+  cash: number;
   onSaved: (s: Squad) => void;
   goMarket: (p: Pos | "") => void;
   remove: (id: number) => void;
   playing: number[] | null;
-  onCrest: (c: MyCrest) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState(squad.name);
   const [menu, setMenu] = useState<{ rect: DOMRect; id: number; where: SlotWhere } | null>(null);
 
-  const cash = cashAfter(squad.cash, saved, draft, priceOf);
-  const value = draftIds(draft).reduce((s, id) => s + priceOf(id), 0);
   const lack = missing(draft, posOf);
+  const pricey = benchTooExpensive(draft, posOf, priceOf);
+  const pricyIds = new Set(pricey.map((x) => x.id));
+  const limits = benchLimit(draft, posOf, priceOf);
   const dirty = !sameDraft(saved, draft) || name.trim() !== squad.name;
 
   const slot = (id: number): SlotData => {
     const p = players.get(id);
     const noGame = !!p && playing !== null && !playing.includes(p.team);
-    return { id, name: p?.name ?? "?", pos: p?.pos ?? "MEI", team: p ? (teams.get(p.team) ?? null) : null, price: priceOf(id), captain: id === draft.captain, noGame };
+    return {
+      id,
+      name: p?.name ?? "?",
+      pos: p?.pos ?? "MEI",
+      team: p ? (teams.get(p.team) ?? null) : null,
+      price: priceOf(id),
+      captain: id === draft.captain,
+      noGame,
+      overLimit: pricyIds.has(id),
+    };
   };
   const starters = draft.starters.map(slot);
   const reserves: Partial<Record<FieldPos, SlotData>> = {};
@@ -398,105 +487,82 @@ function TeamEditor({
 
   const menuPlayer = menu ? players.get(menu.id) : null;
   const menuPos = menu ? posOf(menu.id) : undefined;
+  const blocked = lack.length > 0 || cash < 0 || pricey.length > 0;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-      <div className="min-w-0">
-        <Pitch formation={draft.formation} starters={starters} reserves={reserves} coach={coach} show="price" onSlot={onSlot} />
-        <p className="mt-2 text-center text-[12.5px] text-oat/40">Toque numa vaga vazia para escolher no mercado. Toque num jogador para capitão, banco ou venda.</p>
-        <p className="mt-1 text-center text-[12.5px] text-oat/40">
-          ⚡ Bônus: {BONUSES.ataque.rule}; {BONUSES.garcom.rule}. O capitão não multiplica bônus.
-        </p>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2 rounded-[16px] bg-cocoa-2 p-2.5 ring-1 ring-white/[0.05]">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={40}
+          placeholder="Nome do time"
+          aria-label="Nome do time"
+          className="min-w-0 flex-1 basis-[160px] rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] font-semibold outline-none ring-1 ring-white/[0.06] focus:ring-ember/60"
+        />
+        <div className="flex gap-1 overflow-x-auto [scrollbar-width:none]" role="radiogroup" aria-label="Formação">
+          {Object.keys(FORMATIONS).map((f) => (
+            <button
+              key={f}
+              type="button"
+              role="radio"
+              aria-checked={f === draft.formation}
+              onClick={() => setDraft(changeFormation(draft, f, posOf))}
+              className={`press shrink-0 rounded-[8px] px-2 py-1.5 text-[12.5px] font-semibold tabular-nums ${f === draft.formation ? "bg-oat text-cocoa-0" : "bg-cocoa-3 text-oat/60 hover:bg-cocoa-4"}`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
       </div>
 
-      <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
-        <div className="rounded-[16px] bg-cocoa-2 p-4">
-          <label className="label text-oat/45" htmlFor="ft-name">
-            Nome do time
-          </label>
-          <div className="mt-2 flex items-center gap-2">
-            <CrestEditor server={server} comp={comp} crest={squad.crest} name={name} onSaved={onCrest} />
-            <input
-              id="ft-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={40}
-              placeholder="Ex.: Os Brabos FC"
-              className="min-w-0 flex-1 rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] outline-none ring-1 ring-white/[0.06] focus:ring-ember/60"
-            />
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <Money label="Saldo" value={cash} currency={currency} bad={cash < 0} />
-            <Money label="Valor do time" value={value} currency={currency} />
-          </div>
-          <p className="mt-2 text-[12px] text-oat/40">
-            Patrimônio: {money(cash + value)} {currency}
-          </p>
+      <Pitch formation={draft.formation} starters={starters} reserves={reserves} coach={coach} show="price" onSlot={onSlot} benchLimits={limits} />
 
-          <p className="label mt-4 text-oat/45">Formação</p>
-          <div className="mt-2 grid grid-cols-4 gap-1">
-            {Object.keys(FORMATIONS).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setDraft(changeFormation(draft, f, posOf))}
-                className={`press rounded-[8px] py-1.5 text-[13px] font-semibold tabular-nums ${f === draft.formation ? "bg-oat text-cocoa-0" : "bg-cocoa-3 text-oat/60 hover:bg-cocoa-4"}`}
-              >
-                {f}
-              </button>
-            ))}
-          </div>
-
-          {lack.length > 0 && <p className="mt-4 text-[13px] text-oat/55">Falta escolher: {lack.join(", ")}.</p>}
+      {(lack.length > 0 || benchedOut.length > 0 || pricey.length > 0) && (
+        <div className="space-y-1.5 text-[13px]">
+          {lack.length > 0 && <p className="rounded-[10px] bg-cocoa-2 px-3 py-2 text-oat/60">Falta escolher: {lack.join(", ")}.</p>}
+          {pricey.map((x) => (
+            <p key={x.id} className="rounded-[10px] bg-[#ff6b6b]/10 px-3 py-2 text-[#ffb0b0]">
+              Reserva {players.get(x.id)?.name}: custa {money(priceOf(x.id))}, mas o banco aceita até {money(x.limit)} (o titular mais barato da posição).
+            </p>
+          ))}
           {benchedOut.length > 0 && (
-            <p className="mt-3 rounded-[10px] bg-[#ff6b6b]/10 px-3 py-2 text-[13px] text-[#ffb0b0]">
-              Sem jogo nesta rodada (adiado ou fora da data): {benchedOut.map((s) => s.name).join(", ")}. Eles fazem 0; troque ou deixe um reserva da mesma posição.
+            <p className="rounded-[10px] bg-[#ff6b6b]/10 px-3 py-2 text-[#ffb0b0]">
+              Sem jogo nesta rodada: {benchedOut.map((s) => s.name).join(", ")}. Eles fazem 0; troque ou deixe um reserva da mesma posição.
             </p>
           )}
-          <FormError>{error}</FormError>
-          <div className="mt-4 flex gap-2">
-            <button
-              type="button"
-              onClick={save}
-              disabled={busy || !dirty || lack.length > 0 || cash < 0}
-              className="press flex-1 rounded-[10px] bg-ember px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-40"
-            >
-              {busy ? "Salvando…" : dirty ? "Salvar time" : "Time salvo"}
-            </button>
-            {dirty && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDraft(saved);
-                  setName(squad.name);
-                }}
-                className="press grid size-10 place-items-center rounded-[10px] bg-cocoa-3 text-oat/60 hover:bg-cocoa-4"
-                title="Desfazer mudanças"
-                aria-label="Desfazer mudanças"
-              >
-                <RotateCcw className="size-4" />
-              </button>
-            )}
-          </div>
-          <button type="button" onClick={() => goMarket("")} className="press mt-2 flex w-full items-center justify-center gap-2 rounded-[10px] bg-cocoa-3 py-2 text-[13.5px] font-semibold text-oat/75 hover:bg-cocoa-4">
-            <Search className="size-4" /> Abrir o mercado
-          </button>
         </div>
+      )}
 
-        {squad.history.length > 0 && (
-          <div className="rounded-[16px] bg-cocoa-2 p-4">
-            <p className="label text-oat/45">Suas rodadas</p>
-            <ul className="mt-2 space-y-1 text-[13.5px]">
-              {[...squad.history].reverse().slice(0, 8).map((h) => (
-                <li key={h.round} className="flex justify-between">
-                  <span className="text-oat/55">Rodada {h.round}</span>
-                  <b className="tabular-nums">{pts(h.points)}</b>
-                </li>
-              ))}
-            </ul>
-          </div>
+      <div className="sticky bottom-2 z-10 flex items-center gap-2 rounded-[16px] bg-cocoa-3/95 p-2 ring-1 ring-white/[0.07] backdrop-blur">
+        <p className="min-w-0 flex-1 px-1.5 text-[12.5px] leading-tight text-oat/55">
+          {dirty ? "Mudanças não salvas." : "Time salvo."} <span className="hidden sm:inline">Reserva não custa: entra se o titular da posição não jogar.</span>
+        </p>
+        <button type="button" onClick={() => goMarket("")} className="press flex items-center gap-1.5 rounded-[10px] bg-cocoa-4 px-3 py-2 text-[13px] font-semibold text-oat/80 lg:hidden">
+          <Search className="size-4" /> Mercado
+        </button>
+        {dirty && (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(saved);
+              setName(squad.name);
+            }}
+            className="press grid size-9 place-items-center rounded-[10px] bg-cocoa-4 text-oat/60 hover:text-oat"
+            title="Desfazer mudanças"
+            aria-label="Desfazer mudanças"
+          >
+            <RotateCcw className="size-4" />
+          </button>
         )}
-      </aside>
+        <button type="button" onClick={save} disabled={busy || !dirty || blocked} className="btn-ember h-9 px-4 text-[14px]">
+          {busy ? "Salvando…" : "Salvar time"}
+        </button>
+      </div>
+      <FormError>{error}</FormError>
+      <p className="text-center text-[12px] text-oat/35">
+        Toque numa vaga vazia para escolher no mercado, ou num jogador para capitão, banco ou venda. ⚡ {BONUSES.ataque.rule}; {BONUSES.garcom.rule}.
+      </p>
 
       {menu && menuPlayer && (
         <Popover anchor={menu.rect} onClose={() => setMenu(null)} side="bottom" className="w-[230px]">
@@ -555,7 +621,7 @@ function TeamEditor({
               setMenu(null);
             }}
           >
-            Vender ({money(priceOf(menu.id))})
+            {menu.where === "reserva" ? "Tirar do banco" : `Vender (${money(priceOf(menu.id))})`}
           </MenuBtn>
           </div>
         </Popover>
@@ -574,17 +640,6 @@ function MenuBtn({ icon, children, onClick, danger }: { icon: React.ReactNode; c
       {icon}
       {children}
     </button>
-  );
-}
-
-function Money({ label, value, currency, bad }: { label: string; value: number; currency: string; bad?: boolean }) {
-  return (
-    <div className="rounded-[10px] bg-cocoa-0/40 px-3 py-2">
-      <p className={`font-display text-[20px] font-bold leading-none tabular-nums ${bad ? "text-[#ff8f8f]" : ""}`}>{money(value)}</p>
-      <p className="mt-1 truncate text-[11.5px] text-oat/50">
-        {label} · {currency}
-      </p>
-    </div>
   );
 }
 
@@ -657,7 +712,7 @@ function initials(name: string): string {
   return out || "FC";
 }
 
-function CrestEditor({ server, comp, crest, name, onSaved }: { server: Server; comp: string; crest: MyCrest | null; name: string; onSaved: (c: MyCrest) => void }) {
+function CrestEditor({ server, comp, crest, name, onSaved, size = 30 }: { server: Server; comp: string; crest: MyCrest | null; name: string; onSaved: (c: MyCrest) => void; size?: number }) {
   const [open, setOpen] = useState(false);
   const [c, setC] = useState<MyCrest>(crest ?? { color: "#5865f2", alt_color: "#ffd24a", abbr: initials(name) });
   const [busy, setBusy] = useState(false);
@@ -689,7 +744,7 @@ function CrestEditor({ server, comp, crest, name, onSaved }: { server: Server; c
         title={crest ? "Mudar o escudo" : "Criar o escudo do seu time"}
         aria-label="Escudo do time"
       >
-        <Crest team={crestTeam(shown, name)} size={30} className={crest ? "" : "opacity-60"} />
+        <Crest team={crestTeam(shown, name)} size={size} className={crest ? "" : "opacity-60"} />
       </button>
       {open && anchor && (
         <Popover anchor={anchor} onClose={() => setOpen(false)} side="bottom" className="w-[260px]">

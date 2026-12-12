@@ -26,12 +26,13 @@ from .competicoes import COMPS
 from .fontes import Espn, EspnEvent, EspnTeam, FdMatch, FootballData, MatchSheet, SourceBusy, espn_day, parse_time
 from .ligacao import link, name_score
 from .orcamento import Budget, live_interval
-from .rodadas import advance, assign_cup_rounds
+from .rodadas import advance, assign_cup_rounds, save_season
 
 log = logging.getLogger("fantasy")
 
 CALENDAR_EVERY = timedelta(hours=6)
-ROSTER_EVERY = timedelta(days=14)
+ROSTER_EVERY = timedelta(days=7)
+ROSTER_RETRY_STATS = timedelta(days=1)  # elenco salvo antes de guardarmos os números da temporada: busca de novo
 ROSTER_SPARE = 20  # só busca elenco se sobrar isso além da reserva
 ROSTERS_PER_TICK = 5
 MATCH_LENGTH = timedelta(minutes=115)  # 90 + intervalo + acréscimos
@@ -241,10 +242,12 @@ class Coleta:
             """
             SELECT ct.team_id FROM fantasy_comp_teams ct
             LEFT JOIN fantasy_sync s ON s.key = 'roster:' || ct.team_id
-            WHERE ct.comp = $1 AND ct.season = $2 AND (s.at IS NULL OR s.at < $3)
+            WHERE ct.comp = $1 AND ct.season = $2 AND (s.at IS NULL OR s.at < $3 OR (s.at < $5 AND NOT EXISTS (
+                SELECT 1 FROM fantasy_season_stats ss JOIN fantasy_players p ON p.id = ss.player_id
+                WHERE ss.comp = $1 AND ss.season = $2 AND p.team_id = ct.team_id AND p.pos <> 'TEC')))
             ORDER BY s.at NULLS FIRST LIMIT $4
             """,
-            code, season, self.now() - ROSTER_EVERY, ROSTERS_PER_TICK,
+            code, season, self.now() - ROSTER_EVERY, ROSTERS_PER_TICK, self.now() - ROSTER_RETRY_STATS,
         )
         done = 0
         for r in rows:
@@ -258,6 +261,8 @@ class Coleta:
             ok, players = await self.attempt(f"roster:{team}", "espn", lambda t=team: self.espn.roster(COMPS[code].espn, t))
             if not ok or players is None:
                 continue
+            # temporada já andando (alguém do elenco com 3+ jogos): quem tem 0 jogos também ganha linha (preço de reserva)
+            underway = max((p.season.get("appearances", 0) for p in players), default=0) >= 3
             for p in players:
                 await self.db.execute(
                     """
@@ -268,9 +273,63 @@ class Coleta:
                     """,
                     p.id, p.name, p.pos or "MEI", p.team_id,
                 )
+                await save_season(self.db, code, season, p, underway)
             await self.mark(f"roster:{r['team_id']}")
             done += 1
         return done
+
+    # ---------------------------------------------------------------- posições de quem entrou no meio
+    async def learn_positions(self, code: str, reserve: int) -> int:
+        """Campeonato ligado no meio da temporada: o elenco só diz "defensor", e lateral só aparece na súmula.
+        Uma vez por temporada, pega o placar dos dias da última rodada completa; com isso os jogos ficam
+        encerrados e a busca normal de súmulas lê as escalações (e as posições de todo titular).
+        Custa 1 chamada por dia de jogo da rodada (e depois 1 por jogo, nas súmulas)."""
+        season = await self.season_of(code)
+        if season is None:
+            return 0
+        key = f"posicoes:{code}:{season}"
+        if await self.synced(key) is not None:
+            return 0
+        laterals = await self.db.fetchval(
+            """
+            SELECT count(*) FROM fantasy_players p JOIN fantasy_comp_teams ct ON ct.team_id = p.team_id AND ct.comp = $1 AND ct.season = $2
+            WHERE p.pos = 'LAT'
+            """,
+            code, season,
+        )
+        teams = await self.db.fetchval("SELECT count(*) FROM fantasy_comp_teams WHERE comp = $1 AND season = $2", code, season)
+        if laterals >= teams:  # já tem lateral de sobra (temporada acompanhada desde o começo)
+            await self.mark(key)
+            return 0
+        rnd = await self.db.fetchval(
+            """
+            SELECT max(round) FROM fantasy_matches m WHERE comp = $1 AND season = $2 AND round IS NOT NULL AND kickoff < $3
+              AND NOT EXISTS (SELECT 1 FROM fantasy_matches x WHERE x.comp = m.comp AND x.season = m.season AND x.round = m.round
+                              AND (x.status <> 'FINISHED' OR x.kickoff >= $3))
+            """,
+            code, season, self.now() - timedelta(hours=6),
+        )
+        if rnd is None:
+            return 0  # nenhuma rodada completa ainda: as posições vêm das súmulas normais (ou daqui, mais tarde)
+        rows = await self.db.fetch(
+            "SELECT kickoff FROM fantasy_matches WHERE comp = $1 AND season = $2 AND round = $3 AND espn_id IS NULL",
+            code, season, rnd,
+        )
+        days = sorted({espn_day(r["kickoff"]) for r in rows})
+        calls = 0
+        for day in days:
+            res = f"sb:{code}:{day}"
+            if await self.blocked("espn", res):
+                return calls
+            if await self.budget.left(self.db) - reserve < ROSTER_SPARE or not await self.budget.take(self.db, reserve):
+                return calls  # sem folga hoje: tenta na próxima volta
+            ok, events = await self.attempt(res, "espn", lambda d=day: self.espn.scoreboard(COMPS[code].espn, d))
+            calls += 1
+            if not ok or events is None:
+                return calls
+            await self.apply_scoreboard(code, events)
+        await self.mark(key)
+        return calls
 
     # ---------------------------------------------------------------- dia de jogo
     async def pending(self) -> list[dict[str, Any]]:
@@ -523,6 +582,7 @@ class Coleta:
             out["teams"] += await self.stage(f"times {code}", lambda c=code: self.ensure_teams(c, reserve))
             out["rosters"] += await self.stage(f"elencos {code}", lambda c=code: self.fill_rosters(c, reserve))
             await self.stage(f"nomes {code}", lambda c=code: self.map_by_name(c))
+            out["scoreboards"] += await self.stage(f"posições {code}", lambda c=code: self.learn_positions(c, reserve))
         # pontos, preços e rodadas: só banco, nenhuma chamada, e sempre roda (mesmo com a coleta falhando)
         for code in comps:
             closed: list[int] = []

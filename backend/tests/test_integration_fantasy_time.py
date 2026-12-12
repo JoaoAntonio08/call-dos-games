@@ -26,7 +26,9 @@ def pick_451(players: list[dict]) -> dict:
     for pos, n in want.items():
         starters += [p["id"] for p in by if p["pos"] == pos][:n]
     coach = next(p["id"] for p in by if p["pos"] == "TEC")
-    reserve = next(p["id"] for p in by if p["pos"] == "GOL" and p["id"] not in starters)
+    # reserva custa no máximo o titular mais barato da posição: o goleiro mais barato fica no banco
+    keepers = [p["id"] for p in by if p["pos"] == "GOL"]
+    reserve, starters[0] = keepers[0], keepers[1]
     return {"formation": "4-5-1", "starters": starters, "reserves": [reserve], "captain": starters[-1], "coach": coach}
 
 
@@ -116,8 +118,15 @@ async def test_market_and_my_team(monkeypatch):
             assert r.status_code == 200, r.text
             t = r.json()
             price = {p["id"]: p["price"] for p in players}
-            spent = sum(price[i] for i in body["starters"] + body["reserves"] + [body["coach"]])
+            # reserva não custa: o saldo pagou só titulares e técnico
+            spent = sum(price[i] for i in body["starters"] + [body["coach"]])
             assert t["cash"] == pytest.approx(100 - spent, abs=0.01)
+            assert t["value"] == pytest.approx(spent, abs=0.01)
+            # reserva mais caro que o titular da posição não passa
+            pricier = dict(body, starters=[body["reserves"][0], *body["starters"][1:]], reserves=[body["starters"][0]])
+            if price[body["starters"][0]] > price[body["reserves"][0]]:
+                r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=pricier)
+                assert r.status_code == 400 and "titular mais barato" in r.json()["error"]
             assert t["name"] == "Os Brabos" and len(t["picks"]) == 13 and t["captain"] == body["captain"]
 
             # a posição do jogador muda depois (elenco da ESPN corrigiu): no meu time ele segue na da compra

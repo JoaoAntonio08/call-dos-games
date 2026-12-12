@@ -33,8 +33,31 @@ class Pedido:
     coach: int | None
 
 
-def validate(p: Pedido, pos_of: dict[int, str]) -> None:
-    """Confere a escalação. pos_of: posição de cada jogador do pedido (quem não está no mercado fica de fora)."""
+def _br(v: float) -> str:
+    return f"{v:.2f}".replace(".", ",")
+
+
+NOME_POS = {"GOL": "goleiro", "ZAG": "zagueiro", "LAT": "lateral", "MEI": "meia", "ATA": "atacante"}
+
+
+def paid(p: Pedido) -> set[int]:
+    """Quem o saldo paga: titulares e técnico. Reserva não custa (como no Cartola)."""
+    return set(p.starters) | ({p.coach} if p.coach is not None else set())
+
+
+def bench_limit(p: Pedido, pos_of: dict[int, str], price: dict[int, float]) -> dict[str, float]:
+    """Teto de preço do reserva de cada posição: o titular mais barato dela."""
+    out: dict[str, float] = {}
+    for x in p.starters:
+        pos = pos_of.get(x)
+        if pos and x in price:
+            out[pos] = min(out.get(pos, price[x]), price[x])
+    return out
+
+
+def validate(p: Pedido, pos_of: dict[int, str], price: dict[int, float] | None = None) -> None:
+    """Confere a escalação. pos_of: posição de cada jogador do pedido (quem não está no mercado fica de fora).
+    price: com ele, confere também que cada reserva custa no máximo o titular mais barato da posição."""
     if p.formation not in FORMACOES:
         raise Invalid("Formação inválida.")
     everyone = list(p.starters) + list(p.reserves) + ([p.coach] if p.coach is not None else [])
@@ -64,6 +87,15 @@ def validate(p: Pedido, pos_of: dict[int, str]) -> None:
         seen.add(pos)
     if p.captain is None or p.captain not in p.starters:
         raise Invalid("O capitão tem que ser um titular.")
+    if price is not None:
+        limit = bench_limit(p, pos_of, price)
+        for x in p.reserves:
+            pos = pos_of[x]
+            if pos in limit and price.get(x, 0.0) > limit[pos] + 1e-9:
+                raise Invalid(
+                    f"O reserva {NOME_POS.get(pos, pos)} custa {_br(price[x])}: tem que custar no máximo "
+                    f"{_br(limit[pos])}, o preço do titular mais barato da posição."
+                )
 
 
 def cost(old: set[int], new: set[int], price: dict[int, float]) -> float:

@@ -62,6 +62,8 @@ export interface SlotData {
   noGame?: boolean;
   /** bônus de setor que ele ganhou (entra nos pontos mostrados) */
   bonus?: number;
+  /** reserva mais caro que o titular mais barato da posição */
+  overLimit?: boolean;
 }
 
 type Show = "price" | "points";
@@ -73,7 +75,7 @@ function shortName(name: string): string {
   return parts[parts.length - 1].length >= 4 ? parts[parts.length - 1] : `${parts[0][0]}. ${parts.slice(1).join(" ")}`;
 }
 
-function Slot({ s, pos, show, onClick, dim }: { s?: SlotData; pos: Pos; show: Show; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; dim?: boolean }) {
+function Slot({ s, pos, show, onClick, dim, hint }: { s?: SlotData; pos: Pos; show: Show; onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; dim?: boolean; hint?: string }) {
   if (!s) {
     return (
       <button
@@ -87,6 +89,7 @@ function Slot({ s, pos, show, onClick, dim }: { s?: SlotData; pos: Pos; show: Sh
           <Plus className="size-5" />
         </span>
         <span className="rounded-full bg-black/35 px-2 py-[2px] text-[10.5px] font-bold tracking-wide text-white/70">{POS_SHORT[pos]}</span>
+        {hint && <span className="text-[10px] tabular-nums leading-none text-white/45">{hint}</span>}
       </button>
     );
   }
@@ -112,7 +115,12 @@ function Slot({ s, pos, show, onClick, dim }: { s?: SlotData; pos: Pos; show: Sh
         {s.captain && (
           <span className="absolute -right-2 -top-1 grid size-[18px] place-items-center rounded-full bg-[#ffd24a] text-[10.5px] font-black text-[#3b2a00] shadow ring-2 ring-black/30">C</span>
         )}
-        {s.noGame && (
+        {s.overLimit && (
+          <span className="absolute -bottom-1 -right-2 grid size-[18px] place-items-center rounded-full bg-[#ff6b6b] text-[11px] font-black text-white shadow ring-2 ring-black/30" title="Mais caro que o titular mais barato da posição">
+            $
+          </span>
+        )}
+        {s.noGame && !s.overLimit && (
           <span className="absolute -bottom-1 -right-2 grid size-[18px] place-items-center rounded-full bg-[#ff6b6b] text-[11px] font-black text-white shadow ring-2 ring-black/30" title="Sem jogo nesta rodada">
             !
           </span>
@@ -127,7 +135,7 @@ function Slot({ s, pos, show, onClick, dim }: { s?: SlotData; pos: Pos; show: Sh
         )}
       </span>
       <span className="max-w-full truncate rounded-[6px] bg-black/55 px-1.5 py-[2px] text-[11px] font-semibold leading-tight text-white">{shortName(s.name)}</span>
-      <span className={`text-[11px] font-bold tabular-nums leading-none ${tone}`}>{show === "points" ? pts(value) : money(value)}</span>
+      <span className={`text-[11px] font-bold tabular-nums leading-none ${s.overLimit ? "text-[#ff9b9b]" : tone}`}>{show === "points" ? pts(value) : money(value)}</span>
     </button>
   );
 }
@@ -139,12 +147,15 @@ export function Pitch({
   coach,
   show,
   onSlot,
+  benchLimits,
 }: {
   formation: string;
   starters: SlotData[];
   reserves: Partial<Record<FieldPos, SlotData>>;
   coach: SlotData | null;
   show: Show;
+  /** montando o time: até quanto o reserva de cada posição pode custar */
+  benchLimits?: Partial<Record<FieldPos, number>>;
   /** sem onSlot o campo é só para ver */
   onSlot?: (pos: Pos, s: SlotData | undefined, where: SlotWhere, e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
@@ -195,7 +206,15 @@ export function Pitch({
       <div className="flex items-start gap-1 overflow-x-auto bg-[#12261a] px-3 py-3 sm:justify-center sm:gap-3">
         <span className="label mr-1 mt-4 shrink-0 rotate-180 text-white/40 [writing-mode:vertical-rl]">banco</span>
         {FIELD_POS.map((p) => (
-          <Slot key={p} s={reserves[p]} pos={p} show={show} onClick={click(p, reserves[p], "reserva")} dim={show === "points" && !!reserves[p] && !reserves[p]?.fromBench} />
+          <Slot
+            key={p}
+            s={reserves[p]}
+            pos={p}
+            show={show}
+            onClick={click(p, reserves[p], "reserva")}
+            dim={show === "points" && !!reserves[p] && !reserves[p]?.fromBench}
+            hint={benchLimits?.[p] !== undefined ? `até ${money(benchLimits[p])}` : undefined}
+          />
         ))}
         <span className="mx-1 w-px self-stretch bg-white/10" />
         <Slot s={coach ?? undefined} pos="TEC" show={show} onClick={click("TEC", coach ?? undefined, "tecnico")} />

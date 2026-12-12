@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 
 from .liga import score_lineups, snapshot
 from .pontos import TEC, coach_id, score_coach, score_player, split_tackles
-from .preco import initial_price, next_price
+from .preco import coach_season, initial_price, next_price, season_points, season_price, season_scouts
 
 log = logging.getLogger("fantasy")
 
@@ -141,6 +141,77 @@ async def _ensure_coach(con, team_id: int) -> None:
     )
 
 
+# ---------------------------------------------------------------- temporada em andamento
+async def save_season(db, comp: str, season: int, p, underway: bool) -> bool:
+    """Guarda os números da temporada de um jogador do elenco (p: EspnPlayer). A posição é a do nosso cadastro."""
+    pos = await db.fetchval("SELECT pos FROM fantasy_players WHERE id = $1", p.id) or p.pos or "MEI"
+    games, scouts = season_scouts(pos, p.season)
+    if games < 1 and not (underway and p.season):
+        return False
+    total = season_points(scouts)
+    await db.execute(
+        """
+        INSERT INTO fantasy_season_stats (comp, season, player_id, games, scouts, avg, price, updated_at)
+        VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, now())
+        ON CONFLICT (comp, season, player_id) DO UPDATE SET games = EXCLUDED.games, scouts = EXCLUDED.scouts,
+            avg = EXCLUDED.avg, price = EXCLUDED.price, updated_at = now()
+        """,
+        comp, season, p.id, games, json.dumps(scouts), round(total / games, 2) if games else None, season_price(total, games),
+    )
+    return True
+
+
+async def coach_seasons(db, comp: str, season: int) -> int:
+    """Técnico de cada time: vitórias e empates nos jogos já encerrados da temporada."""
+    rows = await db.fetch(
+        """
+        WITH r AS (
+            SELECT tm.team_id, CASE WHEN m.home_goals = m.away_goals THEN 'E'
+                WHEN (m.home_goals > m.away_goals) = (tm.fd_id = m.home_fd) THEN 'V' ELSE 'D' END AS res
+            FROM fantasy_matches m
+            JOIN fantasy_team_map tm ON tm.fd_id IN (m.home_fd, m.away_fd)
+            JOIN fantasy_comp_teams ct ON ct.team_id = tm.team_id AND ct.comp = m.comp AND ct.season = m.season
+            WHERE m.comp = $1 AND m.season = $2 AND m.status = 'FINISHED' AND m.home_goals IS NOT NULL AND m.away_goals IS NOT NULL
+        )
+        SELECT team_id, count(*) AS games, count(*) FILTER (WHERE res = 'V') AS won, count(*) FILTER (WHERE res = 'E') AS drawn
+        FROM r GROUP BY team_id
+        """,
+        comp, season,
+    )
+    for r in rows:
+        avg, price = coach_season(int(r["won"]), int(r["drawn"]), int(r["games"]))
+        await db.execute(
+            """
+            INSERT INTO fantasy_season_stats (comp, season, player_id, games, scouts, avg, price, updated_at)
+            SELECT $1, $2, $3, $4, $5::jsonb, $6, $7, now() WHERE EXISTS (SELECT 1 FROM fantasy_players WHERE id = $3)
+            ON CONFLICT (comp, season, player_id) DO UPDATE SET games = EXCLUDED.games, scouts = EXCLUDED.scouts,
+                avg = EXCLUDED.avg, price = EXCLUDED.price, updated_at = now()
+            WHERE fantasy_season_stats.scouts <> EXCLUDED.scouts OR fantasy_season_stats.games <> EXCLUDED.games
+            """,
+            comp, season, coach_id(r["team_id"]), int(r["games"]),
+            json.dumps({k: v for k, v in (("V", int(r["won"])), ("E", int(r["drawn"]))) if v}), avg, price,
+        )
+    return len(rows)
+
+
+async def season_prices(db, comp: str, season: int) -> int:
+    """Quem ainda não tem rodada nossa nesta temporada fica com o preço dos números da temporada."""
+    n = await db.fetchval(
+        """
+        WITH up AS (
+            UPDATE fantasy_prices fp SET price = ss.price, variation = 0
+            FROM fantasy_season_stats ss
+            WHERE ss.comp = fp.comp AND ss.season = fp.season AND ss.player_id = fp.player_id
+              AND fp.comp = $1 AND fp.season = $2 AND fp.price <> ss.price
+              AND NOT EXISTS (SELECT 1 FROM fantasy_price_history h WHERE h.comp = fp.comp AND h.season = fp.season AND h.player_id = fp.player_id)
+            RETURNING 1
+        ) SELECT count(*) FROM up
+        """,
+        comp, season,
+    )
+    return int(n or 0)
+
+
 # ---------------------------------------------------------------- preços
 async def ensure_prices(db, comp: str, season: int) -> int:
     """Dá preço inicial a quem está num time do campeonato e ainda não tem (inclusive os técnicos)."""
@@ -165,6 +236,8 @@ async def ensure_prices(db, comp: str, season: int) -> int:
             "INSERT INTO fantasy_prices (comp, season, player_id, price) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
             comp, season, r["id"], price,
         )
+    await coach_seasons(db, comp, season)
+    await season_prices(db, comp, season)
     return len(rows)
 
 
