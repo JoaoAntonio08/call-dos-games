@@ -596,6 +596,7 @@ fn escanear(app: &AppHandle, sys: &mut System) {
 /* ------------------------------------------------------------------ música tocando no PC */
 // A cada 10 s pergunta ao Windows o que está tocando e avisa o site quando muda.
 
+#[cfg(windows)]
 fn vigiar_musica(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
@@ -1336,6 +1337,8 @@ fn main() {
             criar_bandeja(&h)?;
             criar_janela(&h, !escondido)?;
             let _ = h.global_shortcut().register("alt+shift+c");
+            // a sessão de mídia (o que está tocando) só existe no Windows
+            #[cfg(windows)]
             vigiar_musica(h.clone());
             // tela cheia e tempo parado só existem no Windows (no resto, o site cuida sozinho)
             #[cfg(windows)]

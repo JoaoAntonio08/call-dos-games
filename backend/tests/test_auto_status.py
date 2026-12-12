@@ -31,12 +31,22 @@ async def test_auto_status_op_sets_clears_and_ignores_junk(monkeypatch):
 
     monkeypatch.setattr(hub, "broadcast_presence", fake_broadcast)
     monkeypatch.setattr(realtime, "hub", hub)
-    await realtime.handle(7, object(), {"op": "auto_status", "status": "idle"})
+    monkeypatch.setattr(hub, "online", lambda _uid: True)
+    ws, other = object(), object()
+    await realtime.handle(7, ws, {"op": "auto_status", "status": "idle"})
     assert hub.auto_status == {7: "idle"} and sent == [7]
-    await realtime.handle(7, object(), {"op": "auto_status", "status": "idle"})
+    await realtime.handle(7, ws, {"op": "auto_status", "status": "idle"})
     assert sent == [7]  # sem mudança, sem aviso
-    await realtime.handle(7, object(), {"op": "auto_status", "status": "offline"})  # valor estranho = limpar
+    await realtime.handle(7, ws, {"op": "auto_status", "status": "offline"})  # valor estranho = limpar
     assert hub.auto_status == {} and sent == [7, 7]
+    # duas conexões: ausente só se as duas estão paradas; tela cheia em qualquer uma = não perturbe
+    await realtime.handle(7, ws, {"op": "auto_status", "status": "idle"})
+    await realtime.handle(7, other, {"op": "auto_status", "status": None})
+    assert hub.auto_status == {}, "mexendo em outra conexão não é ausente"
+    await realtime.handle(7, other, {"op": "auto_status", "status": "dnd"})
+    assert hub.auto_status == {7: "dnd"}
+    await hub.set_auto_want(7, other, None, gone=True)  # a conexão caiu: a opinião dela sai junto
+    assert hub.auto_status == {7: "idle"}
 
 
 @pytest.mark.asyncio
@@ -67,3 +77,37 @@ async def test_invisible_hides_music_and_game(monkeypatch):
     hidden.add(7)
     await hub.update_listening(7)
     assert told[-1] == ("listening", None) and 7 not in hub.listening
+
+
+@pytest.mark.asyncio
+async def test_stale_activity_expires(monkeypatch):
+    import time as _t
+
+    from app.realtime import ACTIVITY_TTL, Hub
+
+    h = Hub()
+    sent = []
+
+    async def to_audience(_uid, event, data):
+        sent.append((event, data))
+
+    async def nobody(_ids):
+        return set()
+
+    async def presence(uid):
+        sent.append(("presence", uid))
+
+    h.to_audience = to_audience
+    h.invisible_among = nobody
+    h.broadcast_presence = presence
+    h.app_music[1] = {"title": "X", "artist": "", "app": "", "source": "app"}
+    h.app_games[1] = {"name": "Jogo", "appid": "", "source": "app"}
+    h.auto_status[1] = "idle"
+    h.auto_wants[1] = {object(): "idle"}
+    for k in ("app_music", "app_games", "auto_status"):
+        h.touch(k, 1)
+    await h.expire_activity(_t.time() + ACTIVITY_TTL - 5)
+    assert 1 in h.app_music and 1 in h.app_games and 1 in h.auto_status, "renovado há pouco: fica"
+    await h.expire_activity(_t.time() + ACTIVITY_TTL + 5)
+    assert 1 not in h.app_music and 1 not in h.app_games and 1 not in h.auto_status
+    assert ("presence", 1) in sent and not h.seen

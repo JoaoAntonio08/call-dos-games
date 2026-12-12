@@ -107,6 +107,7 @@ class _Pool:
 
     async def execute(self, q, *args):
         self.sql.append(q)
+        return "UPDATE 1"
 
 
 @pytest.mark.asyncio
@@ -150,3 +151,24 @@ async def test_one_bad_account_does_not_stop_the_others(monkeypatch):
     ouvindo._pause["until"] = 0
     await ouvindo.spotify_tick()
     assert seen == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_legacy_token_revoked_deletes_the_resealed_value(monkeypatch):
+    db = _Pool()
+    monkeypatch.setattr(ouvindo, "pool", lambda: db)
+    ouvindo._tokens.clear()
+    with pytest.raises(ouvindo.Revoked) as gone:
+        await ouvindo._access(_Client(_Resp(400, {"error": "invalid_grant"})), 1, "texto-antigo")
+    assert gone.value.stored.startswith("v1:"), "o DELETE mira o valor recifrado, que é o que está no banco"
+
+
+def test_retry_after_is_validated():
+    import email.utils as eu
+    import time as _t
+
+    w = ouvindo._wait_for
+    assert w(None) == 60 and w("") == 60 and w("nan") == 60 and w("lixo") == 60
+    assert w("inf") == 60 and w("999999") == ouvindo.PAUSE_MAX and w("-5") == 1 and w("30") == 30
+    assert 80 < w(eu.formatdate(_t.time() + 90, usegmt=True)) <= 91
+    assert w(eu.formatdate(_t.time() - 90, usegmt=True)) == 1

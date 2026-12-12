@@ -835,6 +835,8 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
   const [draftOf, setDraftOf] = useState<string | null>(null);
   if (draftOf !== channelId) {
     setDraftOf(channelId);
+    // gravação é do canal onde começou: trocou de canal, ela acaba (voltar não reabre o gravador)
+    setRecordingIn(null);
     setText(readDraft(channelId));
     setReplyTo(null);
     setFiles([]);

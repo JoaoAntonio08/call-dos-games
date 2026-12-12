@@ -19,7 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .core import close_db, connect_db, settings
 from .files import router as files_router
-from .realtime import router as realtime_router
+from .realtime import activity_loop, router as realtime_router
 from .routes.auth import router as auth_router
 from .routes.extras import router as extras_router
 from .routes.messages import router as messages_router
@@ -54,7 +54,7 @@ async def lifespan(_: FastAPI):
     await connect_db()
     loop = asyncio.create_task(steam_loop()) if settings.steam_key else None
     spotify = asyncio.create_task(spotify_loop()) if settings.spotify_client_id and settings.spotify_client_secret else None
-    chores = [asyncio.create_task(expire_loop()), asyncio.create_task(reminder_loop()), asyncio.create_task(share_expire_loop()), asyncio.create_task(free_games_loop()), asyncio.create_task(discord_loop()), asyncio.create_task(noites_loop()), asyncio.create_task(stats_loop()), asyncio.create_task(games_cleanup_loop()), asyncio.create_task(recados_loop()), asyncio.create_task(fantasy_loop()), asyncio.create_task(scheduled_loop())]
+    chores = [asyncio.create_task(expire_loop()), asyncio.create_task(reminder_loop()), asyncio.create_task(share_expire_loop()), asyncio.create_task(free_games_loop()), asyncio.create_task(discord_loop()), asyncio.create_task(noites_loop()), asyncio.create_task(stats_loop()), asyncio.create_task(games_cleanup_loop()), asyncio.create_task(recados_loop()), asyncio.create_task(fantasy_loop()), asyncio.create_task(scheduled_loop()), asyncio.create_task(activity_loop())]
     yield
     if loop:
         loop.cancel()

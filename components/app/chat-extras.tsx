@@ -305,9 +305,22 @@ export function VoiceRecorder({ onSend, onCancel }: { onSend: (f: File) => void;
           return;
         }
         stream = s;
-        const type = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
-        const r = new MediaRecorder(s, type ? { mimeType: type, audioBitsPerSecond: 48_000 } : undefined);
+        let r: MediaRecorder;
+        try {
+          const type = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"].find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+          r = new MediaRecorder(s, type ? { mimeType: type, audioBitsPerSecond: 48_000 } : undefined);
+        } catch {
+          // o navegador não grava nesse formato: devolve o microfone na hora
+          release();
+          setError("Este navegador não consegue gravar áudio aqui.");
+          return;
+        }
         rec.current = r;
+        r.onerror = () => {
+          window.clearInterval(timer);
+          release();
+          if (alive) setError("A gravação parou com um erro. Tente de novo.");
+        };
         r.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
         r.onstop = () => {
           window.clearInterval(timer);
@@ -319,7 +332,13 @@ export function VoiceRecorder({ onSend, onCancel }: { onSend: (f: File) => void;
           if (send.current) onSendRef.current(file);
           else setReady(file);
         };
-        r.start(250);
+        try {
+          r.start(250);
+        } catch {
+          release();
+          setError("Não deu para começar a gravar. Tente de novo.");
+          return;
+        }
         const t0 = Date.now();
         timer = window.setInterval(() => {
           const s2 = Math.min(MAX_VOICE_SECONDS, (Date.now() - t0) / 1000);

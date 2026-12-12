@@ -18,6 +18,9 @@ router = APIRouter()
 
 
 CLIENT_KINDS = ("desktop", "web", "mobile")
+# música, jogo do app e status automático são renovados pelos clientes a cada 2 minutos;
+# sem renovação por mais que isso, o estado é velho (app travou, conexão caiu sem aviso) e some
+ACTIVITY_TTL = 300
 
 
 def client_kind(raw: object) -> str:
@@ -49,6 +52,58 @@ class Hub:
         self.app_music: dict[int, dict[str, Any]] = {}
         # status automático (ausente por estar parado, não perturbe jogando em tela cheia): só na memória
         self.auto_status: dict[int, str] = {}
+        # o que cada conexão acha (mexendo aqui = None): a conexão caiu, a opinião dela sai junto
+        self.auto_wants: dict[int, dict[Any, str | None]] = {}
+        self.seen: dict[tuple[str, int], float] = {}
+
+    def touch(self, kind: str, user_id: int) -> None:
+        self.seen[(kind, user_id)] = time.time()
+
+    async def expire_activity(self, now: float | None = None) -> None:
+        """Tira música, jogo do app e status automático que pararam de ser renovados."""
+        now = time.time() if now is None else now
+        for (kind, uid), at in list(self.seen.items()):
+            if now - at <= ACTIVITY_TTL:
+                continue
+            self.seen.pop((kind, uid), None)
+            if kind == "app_music" and self.app_music.pop(uid, None):
+                await self.update_listening(uid)
+            elif kind == "app_games" and self.app_games.pop(uid, None):
+                await self.update_game(uid)
+            elif kind == "auto_status":
+                self.auto_wants.pop(uid, None)
+                if self.auto_status.pop(uid, None):
+                    await self.broadcast_presence(uid)
+
+    async def set_auto_want(self, user_id: int, ws: Any, want: str | None, *, gone: bool = False) -> None:
+        """Junta o que cada conexão diz: não perturbe se alguma está em tela cheia; ausente só se todas estão paradas."""
+        wants = self.auto_wants.setdefault(user_id, {})
+        if gone:
+            wants.pop(ws, None)
+        else:
+            wants[ws] = want
+            self.touch("auto_status", user_id)
+        values = list(wants.values())
+        final = "dnd" if "dnd" in values else ("idle" if values and all(v == "idle" for v in values) else None)
+        if not wants:
+            self.auto_wants.pop(user_id, None)
+            self.seen.pop(("auto_status", user_id), None)
+        if self.auto_status.get(user_id) != final:
+            if final:
+                self.auto_status[user_id] = final
+            else:
+                self.auto_status.pop(user_id, None)
+            if self.online(user_id):
+                await self.broadcast_presence(user_id)
+
+    async def drop_desktop_activity(self, user_id: int) -> None:
+        """Música e jogo vêm só do app de PC: sem nenhuma conexão dele, somem."""
+        self.seen.pop(("app_games", user_id), None)
+        self.seen.pop(("app_music", user_id), None)
+        if self.app_games.pop(user_id, None):
+            await self.update_game(user_id)
+        if self.app_music.pop(user_id, None):
+            await self.update_listening(user_id)
 
     async def update_game(self, user_id: int) -> None:
         """Recalcula o "jogando agora" da pessoa e avisa quem conhece ela, se mudou."""
@@ -400,17 +455,21 @@ async def gateway(ws: WebSocket) -> None:
         hub.clients.pop(ws, None)
         if hub.online(user_id) and hub.client_of(user_id) != before:
             await hub.broadcast_presence(user_id)
+        # o status automático que esta conexão pedia sai com ela
+        if ws in hub.auto_wants.get(user_id, {}):
+            await hub.set_auto_want(user_id, ws, None, gone=True)
+        # música e jogo pertencem ao app de PC: o último dele saiu, eles saem junto
+        if hub.online(user_id) and not any(hub.clients.get(s) == "desktop" for s in hub.sockets.get(user_id, ())):
+            await hub.drop_desktop_activity(user_id)
         if not hub.online(user_id):
             hub.sockets.pop(user_id, None)
             hub.auto_status.pop(user_id, None)
+            hub.auto_wants.pop(user_id, None)
+            hub.seen.pop(("auto_status", user_id), None)
             await hub.set_voice(user_id, None, {})
             await hub.broadcast_presence(user_id)
-            # o jogo do app de Windows só vale enquanto o app está conectado
-            if hub.app_games.pop(user_id, None):
-                await hub.update_game(user_id)
-            # a música do app também; a do Spotify some sozinha quando para de tocar
-            if hub.app_music.pop(user_id, None):
-                await hub.update_listening(user_id)
+            # jogo e música do app só valem enquanto o app está conectado; a do Spotify some sozinha
+            await hub.drop_desktop_activity(user_id)
 
 
 async def handle(user_id: int, ws: WebSocket, msg: dict) -> None:
@@ -420,12 +479,7 @@ async def handle(user_id: int, ws: WebSocket, msg: dict) -> None:
     elif op == "auto_status":
         want = msg.get("status")
         want = want if want in ("idle", "dnd") else None
-        if hub.auto_status.get(user_id) != want:
-            if want:
-                hub.auto_status[user_id] = want
-            else:
-                hub.auto_status.pop(user_id, None)
-            await hub.broadcast_presence(user_id)
+        await hub.set_auto_want(user_id, ws, want)
     elif op == "typing":
         cid = parse_id(msg.get("channel_id"))
         if await can_access_channel(user_id, cid):
@@ -439,3 +493,15 @@ async def handle(user_id: int, ws: WebSocket, msg: dict) -> None:
             ch = await can_access_channel(user_id, cid)
             if ch and ch["type"] in ("voice", "dm"):
                 await hub.set_voice(user_id, cid, msg)
+
+
+async def activity_loop() -> None:
+    """De minuto em minuto, apaga atividade que ninguém renovou."""
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await hub.expire_activity()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass

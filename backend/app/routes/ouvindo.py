@@ -13,9 +13,11 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import math
 import re
 import secrets
 import time
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -56,8 +58,10 @@ async def set_app_music(body: MusicIn, me: Auth = CurrentUser) -> dict:
     if title:
         app = body.app if body.app in APPS else ""
         hub.app_music[me.id] = {"title": title, "artist": _clean(body.artist, 100), "app": app, "source": "app"}
+        hub.touch("app_music", me.id)
     else:
         hub.app_music.pop(me.id, None)
+        hub.seen.pop(("app_music", me.id), None)
     await hub.update_listening(me.id)
     return {"listening": hub.listening.get(me.id)}
 
@@ -162,15 +166,29 @@ def _lock(uid: int) -> asyncio.Lock:
 
 
 def _wait_for(value: str | None) -> float:
-    """Retry-After do Spotify em segundos (padrão 60, nunca mais que 1 hora)."""
-    try:
-        return min(max(float(value or 60), 1.0), PAUSE_MAX)
-    except ValueError:
+    """Retry-After do Spotify em segundos (aceita número ou data HTTP; padrão 60, entre 1 s e 1 hora)."""
+    raw = (value or "").strip()
+    secs: float | None = None
+    if raw:
+        try:
+            secs = float(raw)
+        except ValueError:
+            try:
+                when = parsedate_to_datetime(raw)
+                secs = when.timestamp() - time.time() if when.tzinfo else None
+            except (TypeError, ValueError, IndexError, OverflowError):
+                secs = None
+    if secs is None or not math.isfinite(secs):
         return 60.0
+    return min(max(secs, 1.0), float(PAUSE_MAX))
 
 
 class Revoked(Exception):
-    """A pessoa tirou o acesso lá no Spotify (ou o token guardado não abre mais)."""
+    """A pessoa tirou o acesso lá no Spotify (ou o token guardado não abre mais). Leva o valor guardado agora."""
+
+    def __init__(self, stored: str) -> None:
+        super().__init__("revogado")
+        self.stored = stored
 
 
 async def _forget(uid: int, stored: str) -> None:
@@ -186,12 +204,13 @@ async def _access(c: httpx.AsyncClient, uid: int, stored: str) -> str | None:
         return tok[0]
     refresh, legacy = unseal(stored, TOKEN_LABEL)
     if refresh is None:
-        raise Revoked
+        raise Revoked(stored)
     if legacy:
-        # gravado antes da cifra: guarda cifrado agora
+        # gravado antes da cifra: guarda cifrado agora (se a linha mudou nesse meio tempo, não mexe)
         sealed = seal(refresh, TOKEN_LABEL)
-        await pool().execute("UPDATE spotify_links SET refresh_token = $1 WHERE user_id = $2 AND refresh_token = $3", sealed, uid, stored)
-        stored = sealed
+        done = await pool().execute("UPDATE spotify_links SET refresh_token = $1 WHERE user_id = $2 AND refresh_token = $3", sealed, uid, stored)
+        if str(done).endswith(" 1"):
+            stored = sealed
     r = await c.post("https://accounts.spotify.com/api/token", data={"grant_type": "refresh_token", "refresh_token": refresh}, headers={"Authorization": _basic()})
     if r.status_code == 429:
         _pause["until"] = time.time() + _wait_for(r.headers.get("Retry-After"))
@@ -203,7 +222,7 @@ async def _access(c: httpx.AsyncClient, uid: int, stored: str) -> str | None:
             code = None
         # só "invalid_grant" quer dizer acesso revogado; outro 400 (cliente mal configurado etc.) não apaga nada
         if code == "invalid_grant":
-            raise Revoked
+            raise Revoked(stored)
         return None
     if r.status_code != 200:
         return None
@@ -236,8 +255,9 @@ async def _poll_one(c: httpx.AsyncClient, uid: int) -> None:
         if stored and hub.online(uid):
             try:
                 tok = await _access(c, uid, stored)
-            except Revoked:
-                await _forget(uid, stored)
+            except Revoked as gone:
+                # apaga o valor que está no banco agora (um token antigo pode ter acabado de ser recifrado)
+                await _forget(uid, gone.stored)
                 tok = None
             if tok:
                 resp = await c.get(

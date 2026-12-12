@@ -408,8 +408,10 @@ async def set_app_game(body: GameIn, me: Auth = CurrentUser) -> dict:
     name = re.sub(r"\s+", " ", (body.name or "")).strip()[:80]
     if name:
         hub.app_games[me.id] = {"name": name, "appid": "", "source": "app"}
+        hub.touch("app_games", me.id)
     else:
         hub.app_games.pop(me.id, None)
+        hub.seen.pop(("app_games", me.id), None)
     await hub.update_game(me.id)
     return {"game": hub.games.get(me.id)}
 

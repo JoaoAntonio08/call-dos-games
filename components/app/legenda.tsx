@@ -7,7 +7,7 @@
    e nada é transcrito durante um sussurro (ele é só para uma pessoa). */
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { whispering } from "@/lib/whisper-core";
+import { onWhisperChange, whispering } from "@/lib/whisper-core";
 import { RoomEvent, type Room, type RemoteParticipant } from "livekit-client";
 import { useStore } from "@/lib/store";
 import { Section, Toggle } from "./bits";
@@ -134,22 +134,37 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
   }, []);
 
   // produzir: transcreve a própria voz só quando alguém pediu, o microfone está ligado e a pessoa deixa
+  // sussurro é só para uma pessoa: enquanto houver um (desde o clique), nada é transcrito
+  const whisper = useSyncExternalStore(onWhisperChange, whispering, () => false);
   const wanted = now - wantedAt < WANT_TTL;
-  const produce = !!room && share && micOn && wanted && !failed;
+  const produce = !!room && share && micOn && !whisper && wanted && !failed;
   useEffect(() => {
     const Ctor = RecCtor();
-    if (!produce || !Ctor || !room) return;
+    if (!produce || !Ctor || !room || whispering()) return;
     const enc = new TextEncoder();
     const rec = new Ctor();
     rec.lang = "pt-BR";
     rec.continuous = true;
     rec.interimResults = true;
+    // cada ligação do reconhecimento é uma sessão: acabou (microfone, sussurro, canal), nada dela sai mais
     let alive = true;
-    let paused = false;
+    const stop = () => {
+      if (!alive) return;
+      alive = false;
+      rec.onresult = null;
+      rec.onend = null;
+      rec.onerror = null;
+      try {
+        rec.abort();
+      } catch {
+        /* já parou */
+      }
+    };
+    // confere de novo na hora de mandar: microfone desligado ou sussurro começando cortam na hora
+    const live = () => alive && !whispering() && room.localParticipant.isMicrophoneEnabled;
     let lastSend = 0;
     const send = (text: string, final: boolean) => {
-      // sussurro é só para uma pessoa: não vira legenda para a sala
-      if (whispering()) return;
+      if (!live()) return;
       const t = Date.now();
       if (!final && t - lastSend < 350) return;
       lastSend = t;
@@ -164,54 +179,40 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
       }
     };
     rec.onerror = (e) => {
+      if (!alive) return;
       // sem permissão ou sem o serviço de fala: para de tentar nesta call
       if (e.error === "not-allowed" || e.error === "service-not-allowed" || e.error === "network" || e.error === "language-not-supported") {
+        stop();
         setFailed(true);
-        alive = false;
       }
     };
     rec.onend = () => {
-      if (alive && !paused) {
-        try {
-          rec.start();
-        } catch {
-          /* já começou */
-        }
+      if (!live()) return;
+      try {
+        rec.start();
+      } catch {
+        /* já começou */
       }
     };
+    // sussurro começou ou microfone desligou: corta já, sem esperar o React redesenhar
+    const offWhisper = onWhisperChange(() => {
+      if (whispering()) stop();
+    });
+    const onMute = (pub: { source?: string }) => {
+      if (pub.source === "microphone") stop();
+    };
+    room.localParticipant.on("trackMuted", onMute);
+    room.localParticipant.on("localTrackUnpublished", onMute);
     try {
       rec.start();
     } catch {
       /* navegador recusou */
     }
-    // durante um sussurro o reconhecimento para de ouvir de vez; volta quando o sussurro acaba
-    const guard = window.setInterval(() => {
-      const w = whispering();
-      if (w && !paused) {
-        paused = true;
-        try {
-          rec.abort();
-        } catch {
-          /* já parou */
-        }
-      } else if (!w && paused && alive) {
-        paused = false;
-        try {
-          rec.start();
-        } catch {
-          /* já começou */
-        }
-      }
-    }, 250);
     return () => {
-      window.clearInterval(guard);
-      alive = false;
-      rec.onend = null;
-      try {
-        rec.abort();
-      } catch {
-        /* já parou */
-      }
+      offWhisper();
+      room.localParticipant.off("trackMuted", onMute);
+      room.localParticipant.off("localTrackUnpublished", onMute);
+      stop();
     };
   }, [produce, room, myId]);
 

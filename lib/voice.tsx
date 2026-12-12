@@ -688,7 +688,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         const chan = room.name.replace(/^cdg-/, "");
         const present = new Map<string, string>([[room.localParticipant.identity, nameInChannel(chan, room.localParticipant.identity, room.localParticipant.name || "Você")]]);
         for (const r of room.remoteParticipants.values()) present.set(r.identity, nameInChannel(chan, r.identity, r.name || "Alguém"));
-        const t = readTeams(msg, { sender: p.identity, senderName: name, present });
+        // quem entrou há menos de 5 s (inclusive esta tela) pode ter chegado depois do sorteio sair
+        const recent = new Set<string>();
+        const fresh = Date.now() - 5000;
+        for (const who of [room.localParticipant, ...room.remoteParticipants.values()]) if (!who.joinedAt || who.joinedAt.getTime() > fresh) recent.add(who.identity);
+        const t = readTeams(msg, { sender: p.identity, senderName: name, present, recent });
         if (t) setTeams(t);
       }
     };
