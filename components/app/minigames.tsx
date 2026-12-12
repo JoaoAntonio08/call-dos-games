@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Brain, Check, Crown, Eye, Globe2, Grid3x3, Layers, LetterText, Music2, Spline, Timer, VenetianMask } from "lucide-react";
+import { Brain, Check, Club, Crown, Eye, Globe2, Grid3x3, Layers, LetterText, Music2, Spade, Spline, Timer, VenetianMask } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { nameInChannel, useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
@@ -9,13 +9,15 @@ import { loadApi } from "@/components/room/youtube-stage";
 import { YT_STATE, type YTPlayer } from "@/lib/use-youtube-sync";
 import { SemPiedadeView } from "./jogos/sem-piedade";
 import { StopView } from "./jogos/stop";
+import { TrucoView } from "./jogos/truco";
+import { PokerView } from "./jogos/poker";
 
 /* ------------------------------------------------------------------ */
 /* Minigames da call. Quem decide tudo é o servidor: aqui só chega a    */
 /* visão de cada um (a sua carta do Impostor, a forca com tracinhos…). */
 /* ------------------------------------------------------------------ */
 
-export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia" | "sempiedade" | "stop";
+export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia" | "sempiedade" | "stop" | "truco" | "poker";
 
 export interface GameView {
   kind: GameKind;
@@ -130,6 +132,8 @@ export const GAME_TITLES: Record<GameKind, string> = {
   telepatia: "Telepatia",
   sempiedade: "Sem Piedade",
   stop: "Stop",
+  truco: "Truco",
+  poker: "Poker",
 };
 
 /* ------------------------------------------------------------------ */
@@ -188,6 +192,20 @@ export const CATALOG: GameInfo[] = [
     max: 10,
     text: "Cartas de descarte sem dó: +2, +4 e +99 se empilham, +2 e +4 de volta devolvem a conta, 0 gira as mãos, 7 troca, 6 descarta a cor. Ganha quem zerar a mão.",
   },
+  {
+    id: "truco",
+    icon: <Club />,
+    shelf: "cartas",
+    min: 2,
+    text: "Truco paulista (com vira) ou mineiro (manilhas fixas). Com 4 ou mais na call é em duplas; com 2 ou 3, mano a mano. Truco, seis, nove, doze e mão de onze.",
+  },
+  {
+    id: "poker",
+    icon: <Spade />,
+    shelf: "cartas",
+    min: 2,
+    text: "Texas Hold'em com fichas de brincadeira: todo mundo começa com 1000, as blinds sobem a cada 10 mãos. Até 8 na mesa; quem sobra assiste.",
+  },
   { id: "impostor", icon: <VenetianMask />, shelf: "cartas", min: 3, text: "Todo mundo recebe a palavra, menos o impostor. Cada um fala uma dica e vocês votam para expulsar." },
   { id: "forca", icon: <Spline />, shelf: "palavras", min: 1, text: "Forca em grupo: qualquer um chuta letra, as vidas são de todos." },
   { id: "quina", icon: <Grid3x3 />, shelf: "palavras", min: 1, text: "Palavra de 5 letras em 6 tentativas, todo mundo no mesmo tabuleiro. Acertou, vem outra. Sem fim." },
@@ -209,6 +227,7 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
   const [kind, setKind] = useState<GameKind | null>(null);
   const [onlyFit, setOnlyFit] = useState(true);
   const [limit, setLimit] = useState(false);
+  const [trucoVar, setTrucoVar] = useState("paulista");
   const [stopCats, setStopCats] = useState("classico");
   const [stopRounds, setStopRounds] = useState(5);
   const [myCats, setMyCats] = useState<string[]>(STOP_CLASSIC);
@@ -235,7 +254,7 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
         kind,
         theme: kind === "stop" ? stopCats : theme,
         cats: kind === "stop" && stopCats === "meu" ? myCats : undefined,
-        mode: kind === "mundo" ? world : kind === "sempiedade" ? (limit ? "limite" : "") : mode,
+        mode: kind === "mundo" ? world : kind === "sempiedade" ? (limit ? "limite" : "") : kind === "truco" ? trucoVar : mode,
         style,
         rounds: kind === "mundo" ? 5 : kind === "musica" ? 8 : kind === "stop" ? stopRounds : undefined,
       };
@@ -333,6 +352,22 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
               </div>
               <p className="mt-1.5 text-[12.5px] text-oat/45">
                 {mode === "sem_palavra" ? "O impostor sabe que é o impostor e tenta disfarçar." : "O impostor recebe uma palavra parecida e nem sabe que é o impostor."}
+              </p>
+            </div>
+          )}
+          {kind === "truco" && (
+            <div>
+              <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Jeito de jogar</p>
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" className={chip(trucoVar === "paulista")} onClick={() => setTrucoVar("paulista")}>
+                  Paulista
+                </button>
+                <button type="button" className={chip(trucoVar === "mineiro")} onClick={() => setTrucoVar("mineiro")}>
+                  Mineiro
+                </button>
+              </div>
+              <p className="mt-1.5 text-[12.5px] text-oat/45">
+                {trucoVar === "paulista" ? "Vira uma carta e a manilha é a seguinte. A mão vale 1; truco vale 3." : "Manilhas fixas: zap, copas, espadilha e pica-fumo. A mão vale 2; truco vale 4."}
               </p>
             </div>
           )}
@@ -520,6 +555,10 @@ export function GameStage({ channelId, game, onClose }: { channelId: string; gam
           <TelepatiaView channelId={channelId} g={game} me={me} name={name} />
         ) : game.kind === "sempiedade" ? (
           <SemPiedadeView channelId={channelId} g={game} me={me} name={name} />
+        ) : game.kind === "truco" ? (
+          <TrucoView channelId={channelId} g={game} me={me} name={name} />
+        ) : game.kind === "poker" ? (
+          <PokerView channelId={channelId} g={game} me={me} name={name} />
         ) : game.kind === "stop" ? (
           <StopView channelId={channelId} g={game} me={me} name={name} />
         ) : (
