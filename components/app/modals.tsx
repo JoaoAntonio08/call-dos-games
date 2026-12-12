@@ -7,8 +7,9 @@ import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
 import { logout, useStore } from "@/lib/store";
 import { ask, closeModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
-import type { AchievementTrack, Achievements, Flair, Me, Rarity, SecretAchievement, Server } from "@/lib/types";
+import { withServerLook, type AchievementTrack, type Achievements, type Flair, type Me, type Rarity, type SecretAchievement, type Server } from "@/lib/types";
 import { BADGES, bannerClass, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass, themeBgOf } from "@/lib/badges";
+import { MemberRow } from "./members";
 import { BadgeIcon, BadgeRow, Plate } from "./badges";
 import { ProfileEffect, RarityTag, RewardPreview } from "./flair";
 import { ShortcutsTab } from "./shortcuts";
@@ -1712,39 +1713,117 @@ function WelcomeLines({ server, onSave }: { server: Server; onSave: (lines: stri
   );
 }
 
-/** Apelido só neste servidor (cada pessoa troca o seu). */
+/** Perfil só neste servidor: apelido, foto, capa, bio e plaquinha (cada pessoa monta o seu). */
 function MyServerProfile({ server }: { server: Server }) {
   const me = useStore((s) => s.me)!;
   const mine = server.members.find((m) => m.user.id === me.id);
+  const look = mine?.profile ?? null;
   const [nick, setNick] = useState(mine?.nickname ?? "");
+  const [bio, setBio] = useState(look?.bio ?? "");
+  const [busy, setBusy] = useState<string | null>(null);
+  const { data } = useAchievements();
+  const unlocked = new Set(data?.unlocked ?? []);
+  const plates = FLAIR_SLOTS.find((x) => x.slot === "nameplate")?.options.filter((o) => unlocked.has(`nameplate:${o.value}`)) ?? [];
   const dirty = nick.trim() !== (mine?.nickname ?? "");
-  async function save(value: string) {
+  const bioDirty = bio.trim() !== (look?.bio ?? "");
+  const shown = withServerLook(me, mine);
+
+  async function patch(json: Record<string, unknown>, done: string) {
     try {
-      await api(`/servers/${server.id}/members/${me.id}`, { method: "PATCH", json: { nickname: value } });
-      setNick(value);
-      toast(value ? `Aqui você é ${value}.` : "Apelido tirado.");
+      await api(`/servers/${server.id}/members/${me.id}`, { method: "PATCH", json });
+      toast(done);
+      return true;
+    } catch (e) {
+      toast(errorText(e));
+      return false;
+    }
+  }
+  async function media(kind: "avatar" | "banner", file: File | null) {
+    setBusy(kind);
+    try {
+      if (file) await upload(`/servers/${server.id}/me/${kind}`, file);
+      else await api(`/servers/${server.id}/me/${kind}`, { method: "DELETE" });
     } catch (e) {
       toast(errorText(e));
     }
+    setBusy(null);
   }
+  const chip = (on: boolean) => `press inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] ${on ? "bg-ember text-white" : "bg-cocoa-0 text-oat/70 hover:text-oat"}`;
+
   return (
     <div className="max-w-xl">
       <H>Seu perfil aqui</H>
-      <Section title="Apelido neste servidor" hint={`Só a turma de ${server.name} vê. Nos outros lugares continua "${me.display_name}".`}>
+      <p className="-mt-3 mb-5 text-[14px] text-oat/60">Só a turma de {server.name} vê. O que ficar em branco usa o seu perfil de sempre.</p>
+      <div className="mb-6 rounded-[14px] bg-cocoa-2 p-2" style={{ ["--dot-ring" as string]: "var(--color-cocoa-2)" }}>
+        <MemberRow user={shown} name={nick.trim() || me.display_name} status="online" sub={me.custom_status} />
+      </div>
+      <Section title="Apelido">
         <div className="flex gap-2">
           <input className="field flex-1" value={nick} maxLength={32} placeholder={me.display_name} onChange={(e) => setNick(e.target.value)} />
           {dirty && (
-            <button type="button" onClick={() => void save(nick.trim())} className="btn-ember px-4 text-[14px]">
+            <button type="button" onClick={() => void patch({ nickname: nick.trim() }, nick.trim() ? `Aqui você é ${nick.trim()}.` : "Apelido tirado.")} className="btn-ember px-4 text-[14px]">
               Salvar
             </button>
           )}
         </div>
         {mine?.nickname && !dirty && (
-          <button type="button" onClick={() => void save("")} className="mt-2 text-[13px] font-semibold text-oat/55 hover:text-oat">
+          <button type="button" onClick={() => void patch({ nickname: "" }, "Apelido tirado.").then((ok) => ok && setNick(""))} className="mt-2 text-[13px] font-semibold text-oat/55 hover:text-oat">
             Tirar apelido
           </button>
         )}
       </Section>
+      <Section title="Foto e capa daqui" hint="Mesmas regras do perfil: GIF e WebP animados valem.">
+        <div className="flex flex-wrap gap-2">
+          <FileButton accept="image/png,image/jpeg,image/gif,image/webp" onFile={(f) => void media("avatar", f)} className="btn-ember h-9 px-3.5 text-[13.5px]">
+            <ImagePlus className="size-4" /> {busy === "avatar" ? "Enviando…" : "Foto daqui"}
+          </FileButton>
+          {look?.avatar && (
+            <button type="button" onClick={() => void media("avatar", null)} className="btn-quiet h-9 px-3.5 text-[13.5px]">
+              Voltar à foto de sempre
+            </button>
+          )}
+          <FileButton accept="image/png,image/jpeg,image/gif,image/webp" onFile={(f) => void media("banner", f)}>
+            <ImagePlus className="size-4" /> {busy === "banner" ? "Enviando…" : "Capa daqui"}
+          </FileButton>
+          {look?.banner && (
+            <button type="button" onClick={() => void media("banner", null)} className="btn-quiet h-9 px-3.5 text-[13.5px]">
+              Voltar à capa de sempre
+            </button>
+          )}
+        </div>
+      </Section>
+      <Section title="Sobre mim daqui">
+        <textarea className="field min-h-[84px] resize-y" value={bio} maxLength={300} placeholder={me.bio || "Ex.: aqui eu sou o goleiro do Fantasy."} onChange={(e) => setBio(e.target.value)} />
+        <div className="mt-1 flex items-center justify-between">
+          <span className="text-[11.5px] text-oat/35">{bio.length}/300</span>
+          {bioDirty && (
+            <button type="button" onClick={() => void patch({ bio: bio.trim() }, bio.trim() ? "Bio daqui salva." : "Voltou à bio de sempre.")} className="btn-ember h-8 px-3 text-[13px]">
+              Salvar
+            </button>
+          )}
+        </div>
+      </Section>
+      {plates.length > 0 && (
+        <Section title="Plaquinha daqui" hint="O fundo do seu nome na lista de membros deste servidor.">
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" aria-pressed={!look?.flair?.nameplate} onClick={() => void patch({ flair: {} }, "Plaquinha de sempre.")} className={chip(!look?.flair?.nameplate)}>
+              A de sempre
+            </button>
+            {plates.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                aria-pressed={look?.flair?.nameplate === o.value}
+                onClick={() => void patch({ flair: { nameplate: o.value } }, `Plaquinha ${o.label} aqui.`)}
+                className={chip(look?.flair?.nameplate === o.value)}
+              >
+                <span className="size-2 shrink-0 rounded-full" style={{ background: RARITY[o.rarity].color }} aria-hidden />
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </Section>
+      )}
     </div>
   );
 }

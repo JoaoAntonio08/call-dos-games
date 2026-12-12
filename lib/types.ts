@@ -80,6 +80,28 @@ export interface Member {
   /** ids dos cargos da pessoa */
   roles?: string[];
   joined_at: string;
+  /** o que a pessoa trocou só neste servidor (null = perfil de sempre) */
+  profile?: ServerLook | null;
+}
+
+export interface ServerLook {
+  avatar: Media | null;
+  banner: Media | null;
+  bio: string;
+  flair: Flair;
+}
+
+/** O perfil como a turma deste servidor vê: foto, capa, bio e enfeites do servidor por cima dos de sempre. */
+export function withServerLook<T extends User>(u: T, member?: Pick<Member, "profile"> | null): T {
+  const look = member?.profile;
+  if (!look) return u;
+  return {
+    ...u,
+    avatar: look.avatar ?? u.avatar,
+    banner: look.banner ?? u.banner,
+    bio: look.bio || u.bio,
+    flair: { ...(u.flair ?? {}), ...look.flair },
+  };
 }
 
 export interface Sound {

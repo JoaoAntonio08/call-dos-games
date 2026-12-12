@@ -10,7 +10,8 @@ import { api, errorText } from "@/lib/api";
 import { useStore, usePresence, useClient } from "@/lib/store";
 import { closeProfile, openModal, toast, useUI } from "@/lib/ui";
 import { sinceOf } from "@/lib/format";
-import type { Relation, User } from "@/lib/types";
+import { withServerLook, type Relation, type User } from "@/lib/types";
+import { ServerStory } from "./perfil-servidor";
 import { AnimImg, Avatar, Popover, statusLabel } from "./bits";
 import { useOpenDm } from "./friends";
 import { InviteToPlay, InviteToStream } from "./hype";
@@ -48,9 +49,11 @@ export function ProfilePopover() {
 
   if (!profile) return null;
   const isMe = profile.id === me?.id;
-  const u: User | undefined = isMe ? me! : (cached ?? full ?? undefined);
-  if (!u) return null;
-  const member = profile.serverId ? servers[profile.serverId]?.members.find((m) => m.user.id === u.id) : undefined;
+  const base: User | undefined = isMe ? me! : (cached ?? full ?? undefined);
+  if (!base) return null;
+  const member = profile.serverId ? servers[profile.serverId]?.members.find((m) => m.user.id === base.id) : undefined;
+  // dentro de um servidor, vale o visual que a pessoa montou para aquela turma
+  const u = withServerLook(base, member);
   const relation = isMe ? "self" : full?.relation;
   const accent = u.accent || "#5865f2";
   const themeBg = themeBgOf(u);
@@ -102,6 +105,7 @@ export function ProfilePopover() {
               @{u.username}
               {u.pronouns && <span> · {u.pronouns}</span>}
             </p>
+            {member && profile.serverId && <ServerStory serverId={profile.serverId} userId={u.id} part="selos" />}
             {(u.custom_status || status !== "offline") && (
               <p className="mt-2 text-[13.5px] text-oat/80">
                 {u.custom_status || statusLabel(status)}
@@ -114,6 +118,7 @@ export function ProfilePopover() {
                 <p className="whitespace-pre-wrap text-[13.5px] leading-relaxed text-oat/85">{u.bio}</p>
               </>
             )}
+            {member && profile.serverId && <ServerStory serverId={profile.serverId} userId={u.id} part="linha" />}
             <div className="my-3 h-px bg-oat/[0.08]" />
             <p className="label mb-1 text-oat/40">Na turma desde</p>
             <p className="text-[13.5px] text-oat/80">{sinceOf(u.created_at)}</p>

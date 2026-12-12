@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Form, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..core import (
     USER_COLUMNS, USER_JOINS, Auth, CurrentUser, err, file_url, media, new_id, parse_id, pool, sid, user_out,
@@ -62,9 +63,13 @@ def channel_out(r: Any) -> dict:
 async def member_rows(server_id: int) -> list[dict]:
     rows = await pool().fetch(
         f"""SELECT {USER_COLUMNS}, m.role, m.nickname, m.joined_at,
+                   m.avatar_id AS m_avatar, mav.animated AS m_avatar_animated, m.banner_id AS m_banner, mbn.animated AS m_banner_animated,
+                   m.bio AS m_bio, m.flair AS m_flair,
                    ARRAY(SELECT mr.role_id FROM member_roles mr WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
             FROM members m
             JOIN users u ON u.id = m.user_id {USER_JOINS}
+            LEFT JOIN files mav ON mav.id = m.avatar_id
+            LEFT JOIN files mbn ON mbn.id = m.banner_id
             WHERE m.server_id = $1 ORDER BY m.joined_at""",
         server_id,
     )
@@ -75,9 +80,23 @@ async def member_rows(server_id: int) -> list[dict]:
             "nickname": r["nickname"],
             "roles": [sid(x) for x in (r["role_ids"] or [])],
             "joined_at": r["joined_at"].isoformat(),
+            "profile": server_look(r),
         }
         for r in rows
     ]
+
+
+def server_look(r: Any) -> dict[str, Any] | None:
+    """O que a pessoa trocou só neste servidor (None = usa o perfil de sempre)."""
+    from ..conquistas import parse_flair  # noqa: PLC0415
+
+    look = {
+        "avatar": media(r["m_avatar"], r["m_avatar_animated"]),
+        "banner": media(r["m_banner"], r["m_banner_animated"]),
+        "bio": r["m_bio"] or "",
+        "flair": parse_flair(r["m_flair"]),
+    }
+    return look if any(look.values()) else None
 
 
 async def sounds_of(server_id: int) -> list[dict]:
@@ -308,6 +327,9 @@ async def remove_member(server_id: str, user_id: str, me: Auth = CurrentUser) ->
 class MemberPatch(BaseModel):
     role: str | None = None
     nickname: str | None = None
+    # perfil só neste servidor (só a própria pessoa troca)
+    bio: str | None = Field(default=None, max_length=400)
+    flair: dict[str, str] | None = None
 
 
 @router.patch("/servers/{server_id}/members/{user_id}")
@@ -327,6 +349,19 @@ async def update_member(server_id: str, user_id: str, body: MemberPatch, me: Aut
             if target_role == "owner" and my_role != "owner":
                 raise err(403, "Só o dono muda o próprio apelido.")
         await pool().execute("UPDATE members SET nickname = $1 WHERE server_id = $2 AND user_id = $3", body.nickname.strip()[:32], s, target)
+    if body.bio is not None or body.flair is not None:
+        if target != me.id:
+            raise err(403, "Cada um monta o próprio perfil.")
+        if body.bio is not None:
+            await pool().execute("UPDATE members SET bio = $1 WHERE server_id = $2 AND user_id = $3", body.bio.strip()[:300], s, me.id)
+        if body.flair is not None:
+            from ..conquistas import SLOTS, clean_flair, unlocked_for  # noqa: PLC0415
+
+            wanted = {k: v for k, v in body.flair.items() if k in SLOTS and v}
+            kept = clean_flair(wanted, await unlocked_for(me.id))
+            if kept != wanted:
+                raise err(400, "Esse enfeite ainda não foi liberado.")
+            await pool().execute("UPDATE members SET flair = $1 WHERE server_id = $2 AND user_id = $3", json.dumps(kept), s, me.id)
     if body.role is not None:
         if my_role != "owner":
             raise err(403, "Só quem criou o servidor muda cargos.")
@@ -747,3 +782,47 @@ async def delete_emoji(emoji_id: str, me: Auth = CurrentUser) -> dict:
     await pool().execute("DELETE FROM emojis WHERE id = $1", parse_id(emoji_id))
     await announce_server(row["server_id"])
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ perfil por servidor
+
+async def _member_media(server_id: str, me: Auth, column: str, file: UploadFile | None, kind: str) -> dict:
+    s = parse_id(server_id)
+    await require_member(s, me.id)
+    file_id = None
+    if file is not None:
+        saved = await save_upload(file, kind, me.id)
+        file_id = int(saved["id"])
+    await pool().execute(f"UPDATE members SET {column} = $1 WHERE server_id = $2 AND user_id = $3", file_id, s, me.id)
+    await announce_server(s)
+    return {"ok": True}
+
+
+@router.post("/servers/{server_id}/me/avatar")
+async def set_member_avatar(server_id: str, file: UploadFile, me: Auth = CurrentUser) -> dict:
+    return await _member_media(server_id, me, "avatar_id", file, "avatar")
+
+
+@router.delete("/servers/{server_id}/me/avatar")
+async def clear_member_avatar(server_id: str, me: Auth = CurrentUser) -> dict:
+    return await _member_media(server_id, me, "avatar_id", None, "avatar")
+
+
+@router.post("/servers/{server_id}/me/banner")
+async def set_member_banner(server_id: str, file: UploadFile, me: Auth = CurrentUser) -> dict:
+    return await _member_media(server_id, me, "banner_id", file, "banner")
+
+
+@router.delete("/servers/{server_id}/me/banner")
+async def clear_member_banner(server_id: str, me: Auth = CurrentUser) -> dict:
+    return await _member_media(server_id, me, "banner_id", None, "banner")
+
+
+@router.get("/servers/{server_id}/members/{user_id}/perfil")
+async def member_story(server_id: str, user_id: str, me: Auth = CurrentUser) -> dict:
+    """Selos ganhos neste servidor e a linha do tempo da pessoa com a turma (só quem é do servidor vê)."""
+    from ..perfil_servidor import selos_e_linha  # noqa: PLC0415
+
+    s = parse_id(server_id)
+    await require_member(s, me.id)
+    return await selos_e_linha(s, parse_id(user_id))
