@@ -53,6 +53,9 @@ class Settings:
     # opcionais: busca de GIFs (developers.giphy.com) e "jogando agora" da Steam (steamcommunity.com/dev/apikey)
     giphy_key = env("GIPHY_API_KEY")
     steam_key = env("STEAM_API_KEY")
+    # opcional: "ouvindo agora" pela conta do Spotify (developer.spotify.com, redirect = PUBLIC_URL/spotify/callback)
+    spotify_client_id = env("SPOTIFY_CLIENT_ID")
+    spotify_client_secret = env("SPOTIFY_CLIENT_SECRET")
     # opcional: /tocar pelo nome da música (console.cloud.google.com, YouTube Data API v3)
     youtube_key = env("YOUTUBE_API_KEY")
     # opcional: Fantasy de futebol (football-data.org, chave grátis); sem ela a coleta fica parada

@@ -244,6 +244,15 @@ export interface VoiceMember {
   away?: boolean;
 }
 
+/** "Ouvindo agora": vem do app de Windows ou da conta do Spotify ligada. */
+export interface Listening {
+  title: string;
+  artist: string;
+  /** "Spotify", "Deezer", "Apple Music"... ou "" quando não dá para saber (navegador) */
+  app: string;
+  source: "app" | "spotify";
+}
+
 export interface Game {
   name: string;
   appid: string;

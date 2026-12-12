@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cdg-music-now"
+description = "Enables the cdg_music_now command without any pre-configured scope."
+commands.allow = ["cdg_music_now"]
+
+[[permission]]
+identifier = "deny-cdg-music-now"
+description = "Denies the cdg_music_now command without any pre-configured scope."
+commands.deny = ["cdg_music_now"]

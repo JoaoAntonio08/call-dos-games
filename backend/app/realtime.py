@@ -43,6 +43,10 @@ class Hub:
         self.games: dict[int, dict[str, Any]] = {}
         self.steam_games: dict[int, dict[str, Any]] = {}
         self.app_games: dict[int, dict[str, Any]] = {}
+        # o que cada um está ouvindo agora: a conta do Spotify ligada tem preferência, depois o app de Windows
+        self.listening: dict[int, dict[str, Any]] = {}
+        self.spotify_now: dict[int, dict[str, Any]] = {}
+        self.app_music: dict[int, dict[str, Any]] = {}
 
     async def update_game(self, user_id: int) -> None:
         """Recalcula o "jogando agora" da pessoa e avisa quem conhece ela, se mudou."""
@@ -54,6 +58,17 @@ class Hub:
         else:
             self.games.pop(user_id, None)
         await self.to_audience(user_id, "game", {"user_id": sid(user_id), "game": g})
+
+    async def update_listening(self, user_id: int) -> None:
+        """Recalcula o "ouvindo agora" da pessoa e avisa quem conhece ela, se mudou."""
+        m = self.spotify_now.get(user_id) or self.app_music.get(user_id)
+        if m == self.listening.get(user_id):
+            return
+        if m:
+            self.listening[user_id] = m
+        else:
+            self.listening.pop(user_id, None)
+        await self.to_audience(user_id, "listening", {"user_id": sid(user_id), "listening": m})
 
     # ---------------- presença
     def online(self, user_id: int) -> bool:
@@ -143,6 +158,10 @@ class Hub:
     async def visible_games(self, user_id: int) -> dict[str, dict[str, Any]]:
         audience = await self.audience_of(user_id)
         return {sid(uid): game for uid, game in self.games.items() if uid in audience}
+
+    async def visible_listening(self, user_id: int) -> dict[str, dict[str, Any]]:
+        audience = await self.audience_of(user_id)
+        return {sid(uid): m for uid, m in self.listening.items() if uid in audience}
 
     async def broadcast_presence(self, user_id: int) -> None:
         row = await pool().fetchrow("SELECT status, custom_status FROM users WHERE id = $1", user_id)
@@ -334,6 +353,7 @@ async def gateway(ws: WebSocket) -> None:
             visible_channels.append(cid)
     voice = hub.voice_snapshot(visible_channels)
     games = await hub.visible_games(user_id)
+    listening = await hub.visible_listening(user_id)
     music = hub.music_snapshot(visible_channels)
     from .routes.discord import discord_voice_snapshot  # noqa: PLC0415 (evita import circular)
 
@@ -341,7 +361,7 @@ async def gateway(ws: WebSocket) -> None:
     clients = await hub.visible_clients(user_id)
     await ws.send_text(
         json.dumps(
-            {"t": "hello", "d": {"user_id": sid(user_id), "voice": voice, "music": music, "games": games, "discord_voice": dvoice, "clients": clients}}
+            {"t": "hello", "d": {"user_id": sid(user_id), "voice": voice, "music": music, "games": games, "listening": listening, "discord_voice": dvoice, "clients": clients}}
         )
     )
     if not was_online or hub.client_of(user_id) != was_client:
@@ -374,6 +394,9 @@ async def gateway(ws: WebSocket) -> None:
             # o jogo do app de Windows só vale enquanto o app está conectado
             if hub.app_games.pop(user_id, None):
                 await hub.update_game(user_id)
+            # a música do app também; a do Spotify some sozinha quando para de tocar
+            if hub.app_music.pop(user_id, None):
+                await hub.update_listening(user_id)
 
 
 async def handle(user_id: int, ws: WebSocket, msg: dict) -> None:

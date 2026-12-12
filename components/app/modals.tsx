@@ -18,6 +18,7 @@ import { AnimImg, Avatar, CloseButton, FormError, Modal, Section, ServerIcon, To
 import { keyName } from "./user-bar";
 import { BotsTab, DiscordTab, SteamSettings } from "./integracoes";
 import { DesktopAppSettings, DesktopGameSettings, hasDesktopApp } from "./jogo-app";
+import { ListeningSettings } from "./ouvindo";
 import { ChannelAccess, MemberRoles, RolesTab } from "./cargos";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
@@ -487,7 +488,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
       tabs={[
         ["perfil", "Perfil"],
         ["voz", "Voz e vídeo"],
-        ["jogos", "Jogos"],
+        ["jogos", "Jogos e música"],
         ["avisos", "Notificações"],
         ["aparencia", "Aparência"],
         ["conquistas", "Conquistas"],
@@ -527,9 +528,10 @@ function UserSettings({ tab: initial }: { tab?: string }) {
       {tab === "voz" && <VoiceTab />}
       {tab === "jogos" && (
         <div className="max-w-xl">
-          <H>Jogos</H>
+          <H>Jogos e música</H>
           <SteamSettings />
           <DesktopGameSettings />
+          <ListeningSettings />
         </div>
       )}
       {tab === "conta" && <AccountTab />}

@@ -5,6 +5,7 @@
 
 mod controle;
 mod jogos;
+mod musica;
 mod lojas;
 
 use serde::{Deserialize, Serialize};
@@ -171,6 +172,7 @@ struct Estado {
     prefs: Mutex<Prefs>,
     meus: Mutex<BTreeMap<String, String>>,
     jogo: Mutex<Option<String>>,
+    musica: Mutex<Option<musica::Tocando>>,
     /// true quando a pessoa mandou fechar de vez (bandeja, atualização)
     fechando: AtomicBool,
     avisou_bandeja: AtomicBool,
@@ -591,6 +593,26 @@ fn escanear(app: &AppHandle, sys: &mut System) {
     }
 }
 
+/* ------------------------------------------------------------------ música tocando no PC */
+// A cada 10 s pergunta ao Windows o que está tocando e avisa o site quando muda.
+
+fn vigiar_musica(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        loop {
+            let agora = musica::agora();
+            let e = app.state::<Estado>();
+            let mut atual = e.musica.lock().unwrap();
+            if *atual != agora {
+                atual.clone_from(&agora);
+                drop(atual);
+                let _ = app.emit("cdg:music", agora);
+            }
+            std::thread::sleep(Duration::from_secs(10));
+        }
+    });
+}
+
 fn vigiar_jogos(app: AppHandle) {
     std::thread::spawn(move || {
         let Ok(mut sys) = System::new() else { return };
@@ -665,6 +687,12 @@ fn cdg_app_prefs(app: AppHandle, webview: Webview, estado: tauri::State<Estado>,
         aplicar_inicio(&app, p.startup);
     }
     Ok(p.clone())
+}
+
+#[tauri::command]
+fn cdg_music_now(webview: Webview, estado: tauri::State<Estado>) -> Option<musica::Tocando> {
+    so_do_site(&webview, &estado).ok()?;
+    estado.musica.lock().unwrap().clone()
 }
 
 #[tauri::command]
@@ -1151,6 +1179,7 @@ fn main() {
             cdg_site,
             cdg_app_prefs,
             cdg_game_now,
+            cdg_music_now,
             cdg_game_candidates,
             cdg_game_custom,
             cdg_notify,
@@ -1203,6 +1232,7 @@ fn main() {
                 prefs: Mutex::new(prefs.clone()),
                 meus: Mutex::new(meus),
                 jogo: Mutex::new(None),
+                musica: Mutex::new(None),
                 fechando: AtomicBool::new(false),
                 avisou_bandeja: AtomicBool::new(false),
                 atualizando: AtomicBool::new(false),
@@ -1216,6 +1246,7 @@ fn main() {
                     .permission("core:event:default")
                     .permission("allow-cdg-app-prefs")
                     .permission("allow-cdg-game-now")
+                    .permission("allow-cdg-music-now")
                     .permission("allow-cdg-game-candidates")
                     .permission("allow-cdg-game-custom")
                     .permission("allow-cdg-notify")
@@ -1232,6 +1263,7 @@ fn main() {
             criar_bandeja(&h)?;
             criar_janela(&h, !escondido)?;
             let _ = h.global_shortcut().register("alt+shift+c");
+            vigiar_musica(h.clone());
             vigiar_jogos(h);
             if updater_ready() {
                 let h = app.handle().clone();

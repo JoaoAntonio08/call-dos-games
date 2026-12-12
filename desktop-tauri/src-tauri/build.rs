@@ -6,6 +6,7 @@ const COMANDOS: &[&str] = &[
     "cdg_game_now",
     "cdg_game_candidates",
     "cdg_game_custom",
+    "cdg_music_now",
     "cdg_notify",
     "cdg_fullscreen",
     "cdg_devtools",
