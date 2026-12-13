@@ -80,6 +80,8 @@ export interface Member {
   /** ids dos cargos da pessoa */
   roles?: string[];
   joined_at: string;
+  /** de castigo até essa hora (null = livre) */
+  timeout_until?: string | null;
   /** o que a pessoa trocou só neste servidor (null = perfil de sempre) */
   profile?: ServerLook | null;
 }

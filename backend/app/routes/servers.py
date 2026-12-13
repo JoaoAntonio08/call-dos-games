@@ -15,6 +15,7 @@ from ..core import (
     USER_COLUMNS, USER_JOINS, Auth, CurrentUser, err, file_url, media, new_id, parse_id, pool, sid, user_out,
 )
 from ..conquistas import forget_channels
+from ..moderacao import audit
 from ..files import save_upload
 from ..perms import PERMS, RANK
 from ..realtime import hub
@@ -62,7 +63,7 @@ def channel_out(r: Any) -> dict:
 
 async def member_rows(server_id: int) -> list[dict]:
     rows = await pool().fetch(
-        f"""SELECT {USER_COLUMNS}, m.role, m.nickname, m.joined_at,
+        f"""SELECT {USER_COLUMNS}, m.role, m.nickname, m.joined_at, m.timeout_until,
                    m.avatar_id AS m_avatar, mav.animated AS m_avatar_animated, m.banner_id AS m_banner, mbn.animated AS m_banner_animated,
                    m.bio AS m_bio, m.flair AS m_flair,
                    ARRAY(SELECT mr.role_id FROM member_roles mr WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
@@ -80,6 +81,7 @@ async def member_rows(server_id: int) -> list[dict]:
             "nickname": r["nickname"],
             "roles": [sid(x) for x in (r["role_ids"] or [])],
             "joined_at": r["joined_at"].isoformat(),
+            "timeout_until": r["timeout_until"].isoformat() if r["timeout_until"] else None,
             "profile": server_look(r),
         }
         for r in rows
@@ -263,6 +265,9 @@ async def update_server(server_id: str, body: ServerPatch, me: Auth = CurrentUse
     if body.welcome_lines is not None:
         lines = [x.strip()[:120] for x in body.welcome_lines if x.strip()][:12]
         await pool().execute("UPDATE servers SET welcome_lines = $1 WHERE id = $2", lines, s)
+    changed = [k for k, v in body.model_dump().items() if v is not None]
+    if changed:
+        await audit(s, me.id, "server_update", await pool().fetchval("SELECT name FROM servers WHERE id = $1", s) or "", ", ".join(changed))
     await announce_server(s)
     return await server_out(s, me.id)
 
@@ -316,6 +321,8 @@ async def remove_member(server_id: str, user_id: str, me: Auth = CurrentUser) ->
     elif ROLE_RANK[my_role] <= ROLE_RANK[target_role] or ROLE_RANK[my_role] < 1:
         raise err(403, "Você não pode remover essa pessoa.")
     await pool().execute("DELETE FROM members WHERE server_id = $1 AND user_id = $2", s, target)
+    if target != me.id:
+        await audit(s, me.id, "member_kick", await pool().fetchval("SELECT display_name FROM users WHERE id = $1", target) or "")
     from .voz import revoke_server_voice
 
     await revoke_server_voice(s, target)
@@ -425,6 +432,7 @@ async def create_role(server_id: str, body: RoleIn, me: Auth = CurrentUser) -> d
         "INSERT INTO roles (id, server_id, name, color, position, perms) VALUES ($1,$2,$3,$4,$5,$6)",
         rid, s, name, color, pos, _clean_perms(body.perms or []),
     )
+    await audit(s, me.id, "role_create", name)
     await announce_server(s)
     return {"id": sid(rid)}
 
@@ -453,6 +461,9 @@ async def update_role(role_id: str, body: RoleIn, me: Auth = CurrentUser) -> dic
         await pool().execute("UPDATE roles SET perms = $1 WHERE id = $2", _clean_perms(body.perms), row["id"])
     if body.position is not None:
         await pool().execute("UPDATE roles SET position = $1 WHERE id = $2", body.position, row["id"])
+    if body.position is None or any(v is not None for v in (body.name, body.color, body.perms)):
+        changed = [k for k in ("name", "color", "perms") if getattr(body, k) is not None]
+        await audit(row["server_id"], me.id, "role_update", body.name.strip()[:32] if body.name else row["name"], ", ".join(changed))
     await announce_server(row["server_id"])
     return {"ok": True}
 
@@ -468,6 +479,7 @@ async def delete_role(role_id: str, me: Auth = CurrentUser) -> dict:
             row["id"], row["server_id"],
         )
     forget_channels(server_id=row["server_id"])
+    await audit(row["server_id"], me.id, "role_delete", row["name"])
     await announce_server(row["server_id"])
     return {"ok": True}
 
@@ -487,6 +499,9 @@ async def set_member_roles(server_id: str, user_id: str, body: MemberRolesIn, me
         await con.execute("DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2", s, target)
         for rid in ids:
             await con.execute("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1,$2,$3)", s, target, rid)
+    names = [r["name"] for r in await pool().fetch("SELECT name FROM roles WHERE id = ANY($1::bigint[]) ORDER BY position", list(ids))]
+    who = await pool().fetchval("SELECT display_name FROM users WHERE id = $1", target) or ""
+    await audit(s, me.id, "member_roles", who, ", ".join(names) or "sem cargos")
     await announce_server(s)
     from .voz import refresh_user_voice
 
@@ -527,6 +542,7 @@ async def create_channel(server_id: str, body: ChannelIn, me: Auth = CurrentUser
         "INSERT INTO channels (id, server_id, type, name, topic, position) VALUES ($1,$2,$3,$4,$5,$6)",
         cid, s, body.type, clean_channel_name(body.name, body.type), body.topic.strip()[:200], pos,
     )
+    await audit(s, me.id, "channel_create", clean_channel_name(body.name, body.type))
     await announce_server(s)
     return channel_out(await pool().fetchrow("SELECT * FROM channels WHERE id = $1", cid))
 
@@ -565,6 +581,9 @@ async def update_channel(channel_id: str, body: ChannelPatch, me: Auth = Current
         from .voz import refresh_channel_voice
 
         await refresh_channel_voice(cid)
+    changed = [k for k in ("name", "topic", "view_roles", "send_roles", "user_limit") if getattr(body, k) is not None]
+    if changed:
+        await audit(ch["server_id"], me.id, "channel_update", ch["name"], ", ".join(changed))
     await announce_server(ch["server_id"])
     return channel_out(await pool().fetchrow("SELECT * FROM channels WHERE id = $1", cid))
 
@@ -585,6 +604,7 @@ async def delete_channel(channel_id: str, me: Auth = CurrentUser) -> dict:
         await livekit("DeleteRoom", room_name(cid), {})
     await pool().execute("DELETE FROM channels WHERE id = $1", cid)
     forget_channels(cid=cid)
+    await audit(ch["server_id"], me.id, "channel_delete", ch["name"])
     await announce_server(ch["server_id"])
     return {"ok": True}
 
@@ -610,6 +630,7 @@ async def create_invite(server_id: str, body: InviteIn, me: Auth = CurrentUser) 
         "INSERT INTO invites (code, server_id, creator_id, max_uses, expires_at) VALUES ($1,$2,$3,$4,$5)",
         code, s, me.id, body.max_uses, expires,
     )
+    await audit(s, me.id, "invite_create", code)
     return {"code": code}
 
 
@@ -652,6 +673,7 @@ async def revoke_invite(server_id: str, code: str, me: Auth = CurrentUser) -> di
     )
     if not done:
         raise err(404, "Convite não encontrado.")
+    await audit(s, me.id, "invite_delete", done)
     return {"ok": True}
 
 
@@ -697,6 +719,8 @@ async def preview_invite(code: str) -> dict:
 async def join_invite(code: str, me: Auth = CurrentUser) -> dict:
     inv = await valid_invite(code)
     s = inv["server_id"]
+    if await pool().fetchval("SELECT 1 FROM server_bans WHERE server_id = $1 AND user_id = $2", s, me.id):
+        raise err(403, "Você foi banido deste servidor.")
     if not await role_in(s, me.id):
         await pool().execute("INSERT INTO members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, me.id)
         await pool().execute("UPDATE invites SET uses = uses + 1 WHERE code = $1", inv["code"])
@@ -740,19 +764,21 @@ async def add_sound(
         "INSERT INTO sounds (id, server_id, uploader_id, name, emoji, file_id, volume) VALUES ($1,$2,$3,$4,$5,$6,$7)",
         new_id(), s, me.id, clean, emoji.strip()[:8], int(saved["id"]), max(0.05, min(1.0, volume)),
     )
+    await audit(s, me.id, "sound_create", clean)
     await announce_server(s)
     return {"sounds": await sounds_of(s)}
 
 
 @router.delete("/sounds/{sound_id}")
 async def delete_sound(sound_id: str, me: Auth = CurrentUser) -> dict:
-    row = await pool().fetchrow("SELECT server_id, uploader_id FROM sounds WHERE id = $1", parse_id(sound_id))
+    row = await pool().fetchrow("SELECT server_id, uploader_id, name FROM sounds WHERE id = $1", parse_id(sound_id))
     if not row:
         raise err(404, "Som não encontrado.")
     role = await require_member(row["server_id"], me.id)
     if row["uploader_id"] != me.id and ROLE_RANK[role] < 1:
         raise err(403, "Só quem subiu o som (ou um admin) pode apagar.")
     await pool().execute("DELETE FROM sounds WHERE id = $1", parse_id(sound_id))
+    await audit(row["server_id"], me.id, "sound_delete", row["name"])
     await announce_server(row["server_id"])
     return {"ok": True}
 
@@ -769,17 +795,19 @@ async def add_emoji(server_id: str, file: UploadFile, name: str = Form(...), me:
         raise err(409, "Já existe um emoji com esse nome.")
     saved = await save_upload(file, "emoji", me.id)
     await pool().execute("INSERT INTO emojis (id, server_id, name, file_id) VALUES ($1,$2,$3,$4)", new_id(), s, clean, int(saved["id"]))
+    await audit(s, me.id, "emoji_create", f":{clean}:")
     await announce_server(s)
     return {"emojis": await emojis_of(s)}
 
 
 @router.delete("/emojis/{emoji_id}")
 async def delete_emoji(emoji_id: str, me: Auth = CurrentUser) -> dict:
-    row = await pool().fetchrow("SELECT server_id FROM emojis WHERE id = $1", parse_id(emoji_id))
+    row = await pool().fetchrow("SELECT server_id, name FROM emojis WHERE id = $1", parse_id(emoji_id))
     if not row:
         raise err(404, "Emoji não encontrado.")
     await require_admin(row["server_id"], me.id)
     await pool().execute("DELETE FROM emojis WHERE id = $1", parse_id(emoji_id))
+    await audit(row["server_id"], me.id, "emoji_delete", f":{row['name']}:")
     await announce_server(row["server_id"])
     return {"ok": True}
 
