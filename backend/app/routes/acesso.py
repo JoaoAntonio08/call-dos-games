@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from ..core import Auth, CurrentUser, err, parse_id, pool, sid
 from ..moderacao import audit
 from ..realtime import hub
-from .servers import add_member, announce_server, require_admin
+from .servers import announce_server, insert_member, require_admin, welcome_member
 
 router = APIRouter()
 MODES = {"convite": "Só por convite", "pedido": "Mediante pedido"}
@@ -77,18 +77,32 @@ async def set_access(server_id: str, body: AccessIn, me: Auth = CurrentUser) -> 
 async def answer_request(server_id: str, user_id: str, approve: bool = True, me: Auth = CurrentUser) -> dict:
     s, target = parse_id(server_id), parse_id(user_id)
     await require_admin(s, me.id)
-    req = await pool().fetchrow(
-        "DELETE FROM join_requests WHERE server_id = $1 AND user_id = $2 RETURNING invite_code", s, target
-    )
-    if not req:
-        raise err(404, "Esse pedido não existe mais.")
     name = await pool().fetchval("SELECT display_name FROM users WHERE id = $1", target) or ""
+    added = False
+    # o pedido só some junto com a entrada: se algo falhar no meio, ele continua na fila
+    async with pool().acquire() as con, con.transaction():
+        req = await con.fetchrow(
+            "SELECT invite_code FROM join_requests WHERE server_id = $1 AND user_id = $2 FOR UPDATE", s, target
+        )
+        if not req:
+            raise err(404, "Esse pedido não existe mais.")
+        if approve:
+            if await con.fetchval("SELECT 1 FROM server_bans WHERE server_id = $1 AND user_id = $2", s, target):
+                raise err(403, "Essa pessoa está banida. Revogue o banimento antes.")
+            # o convite é revalidado agora: se expirou, lotou ou foi apagado, a pessoa entra sem os cargos dele
+            inv = None
+            if req["invite_code"]:
+                inv = await con.fetchrow(
+                    """SELECT code, roles FROM invites WHERE code = $1 AND server_id = $2
+                         AND (max_uses IS NULL OR max_uses = 0 OR uses < max_uses)
+                         AND (expires_at IS NULL OR expires_at > now())""",
+                    req["invite_code"], s,
+                )
+            added = await insert_member(con, s, target, list(inv["roles"] or []) if inv else [], inv["code"] if inv else None)
+        await con.execute("DELETE FROM join_requests WHERE server_id = $1 AND user_id = $2", s, target)
     if approve:
-        if await pool().fetchval("SELECT 1 FROM server_bans WHERE server_id = $1 AND user_id = $2", s, target):
-            raise err(403, "Essa pessoa está banida. Revogue o banimento antes.")
-        roles = await pool().fetchval("SELECT roles FROM invites WHERE code = $1", req["invite_code"]) if req["invite_code"] else None
-        code = req["invite_code"] if roles is not None else None
-        await add_member(s, target, list(roles or []), code)
+        if added:
+            await welcome_member(s, target)
         await audit(s, me.id, "request_approve", name)
     else:
         server_name = await pool().fetchval("SELECT name FROM servers WHERE id = $1", s)

@@ -103,10 +103,7 @@ async def _reward(kind: str, server_id: int | None, uid: int, n: int = 1, game: 
         from . import conquistas  # noqa: PLC0415
 
         if kind == "win":
-            await conquistas.won_game(server_id, uid)
-            await conquistas.bump(uid, "wins")
-            if game:
-                await conquistas.bump(uid, f"win:{game}")
+            await conquistas.record_win(server_id, uid, game)
         else:
             await conquistas.bump(uid, kind, n)
     except Exception as e:  # noqa: BLE001

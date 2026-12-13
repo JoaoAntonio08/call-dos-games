@@ -281,14 +281,12 @@ async def unlock_secret(user_id: int, code: str) -> bool:
     return bool(new)
 
 
-async def bump(user_id: int, key: str, n: int = 1) -> int:
-    """Soma num contador (jogos) e libera a secreta ligada a ele quando chega lá."""
-    total = await pool().fetchval(
-        """INSERT INTO user_counters (user_id, key, n) VALUES ($1, $2, $3)
-           ON CONFLICT (user_id, key) DO UPDATE SET n = user_counters.n + EXCLUDED.n RETURNING n""",
-        user_id, key, n,
-    )
-    total = int(total or 0)
+_ADD_COUNTER = """INSERT INTO user_counters (user_id, key, n) VALUES ($1, $2, $3)
+           ON CONFLICT (user_id, key) DO UPDATE SET n = user_counters.n + EXCLUDED.n RETURNING n"""
+
+
+async def _after_bump(user_id: int, key: str, n: int, total: int) -> None:
+    """Depois que o contador foi gravado: libera a secreta ligada a ele e avisa a etapa nova da trilha."""
     rule = COUNTERS.get(key)
     if rule and total >= rule[0]:
         await unlock_secret(user_id, rule[1])
@@ -297,7 +295,32 @@ async def bump(user_id: int, key: str, n: int = 1) -> int:
     if track:
         fresh = [r for at, r in track["steps"] if total - n < at <= total]
         await announce(user_id, fresh)
+
+
+async def bump(user_id: int, key: str, n: int = 1) -> int:
+    """Soma num contador (jogos) e libera a secreta ligada a ele quando chega lá."""
+    total = int(await pool().fetchval(_ADD_COUNTER, user_id, key, n) or 0)
+    await _after_bump(user_id, key, n, total)
     return total
+
+
+async def record_win(server_id: int | None, user_id: int, game: str = "") -> None:
+    """Uma vitória de minijogo: ranking do mês, total de vitórias e vitórias daquele jogo.
+
+    Os três contadores andam juntos numa transação, então nunca ficam um à frente do outro;
+    os avisos (secreta, etapa da trilha) só saem depois que tudo foi gravado.
+    """
+    keys = ["wins"] + ([f"win:{game}"] if game else [])
+    async with pool().acquire() as con, con.transaction():
+        if server_id:
+            await con.execute(
+                """INSERT INTO stats_monthly (server_id, user_id, month, games_won) VALUES ($1, $2, $3, 1)
+                   ON CONFLICT (server_id, user_id, month) DO UPDATE SET games_won = stats_monthly.games_won + 1""",
+                server_id, user_id, month_of(),
+            )
+        totals = [(k, int(await con.fetchval(_ADD_COUNTER, user_id, k, 1) or 0)) for k in keys]
+    for k, total in totals:
+        await _after_bump(user_id, k, 1, total)
 
 
 async def sync_fantasy(user_ids: list[int]) -> None:
@@ -329,16 +352,6 @@ async def sync_fantasy(user_ids: list[int]) -> None:
 def month_of(ts: float | None = None) -> str:
     t = time.gmtime((ts or time.time()) + BRT_OFFSET)
     return f"{t.tm_year:04d}-{t.tm_mon:02d}"
-
-
-async def won_game(server_id: int | None, user_id: int) -> None:
-    if not server_id:
-        return
-    await pool().execute(
-        """INSERT INTO stats_monthly (server_id, user_id, month, games_won) VALUES ($1, $2, $3, 1)
-           ON CONFLICT (server_id, user_id, month) DO UPDATE SET games_won = stats_monthly.games_won + 1""",
-        server_id, user_id, month_of(),
-    )
 
 
 # ------------------------------------------------------------------ contagem

@@ -16,6 +16,7 @@ import { ListeningCard } from "./ouvindo";
 import { AnimImg, Avatar, Popover, statusLabel } from "./bits";
 import { useOpenDm } from "./friends";
 import { InviteToPlay, InviteToStream } from "./hype";
+import { ServerTag } from "./estilo-cargo";
 
 type Full = User & {
   relation: Relation;
@@ -102,9 +103,12 @@ export function ProfilePopover() {
             <p className={`font-display text-[24px] font-semibold leading-tight ${nameStyle(u).className}`} style={{ ...nameStyle(u).style, color: u.name_color || undefined }}>
               {member?.nickname || u.display_name}
             </p>
-            <p className="text-[13.5px] text-oat/55">
-              @{u.username}
-              {u.pronouns && <span> · {u.pronouns}</span>}
+            <p className="flex flex-wrap items-center gap-x-1.5 text-[13.5px] text-oat/55">
+              <span>
+                @{u.username}
+                {u.pronouns && <span> · {u.pronouns}</span>}
+              </span>
+              <ServerTag tag={u.tag} />
             </p>
             {member && profile.serverId && <ServerStory serverId={profile.serverId} userId={u.id} part="selos" />}
             {(u.custom_status || status !== "offline") && (

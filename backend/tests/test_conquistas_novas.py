@@ -76,19 +76,14 @@ def test_wins_unlock_by_count():
 
 @pytest.mark.asyncio
 async def test_every_win_counts_for_the_track_and_the_game(monkeypatch):
-    seen: list[tuple[int, str]] = []
+    seen: list[tuple] = []
 
-    async def won_game(*_a):
-        return None
+    async def record_win(server_id, uid, game=""):
+        seen.append((server_id, uid, game))
 
-    async def bump(uid, key, n=1):
-        seen.append((uid, key))
-        return 1
-
-    monkeypatch.setattr(cq, "won_game", won_game)
-    monkeypatch.setattr(cq, "bump", bump)
-    await mg._reward("win", None, 7, game="truco")
-    assert seen == [(7, "wins"), (7, "win:truco")]
+    monkeypatch.setattr(cq, "record_win", record_win)
+    await mg._reward("win", 3, 7, game="truco")
+    assert seen == [(3, 7, "truco")], "uma vitória vira uma gravação só (mês, total e jogo juntos)"
 
 
 # ------------------------------------------------------------------ ganchos dos jogos
