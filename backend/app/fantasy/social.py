@@ -330,7 +330,16 @@ async def round_closed(db, comp: str, season: int, rnd: int, now: datetime | Non
     await enqueue_round(db, comp, season, rnd)
     before = await _sent_summaries(db, comp, season, rnd)
     await deliver(db, now, comp)
-    return await _sent_summaries(db, comp, season, rnd) - before
+    sent = await _sent_summaries(db, comp, season, rnd) - before
+    try:
+        # conquistas secretas do Fantasy (mito 3 vezes, campeão): quem jogou a rodada pode ter liberado agora
+        from .. import conquistas  # noqa: PLC0415
+
+        users = await db.fetch("SELECT DISTINCT user_id FROM fantasy_lineups WHERE comp = $1 AND season = $2 AND round = $3", comp, season, rnd)
+        await conquistas.sync_fantasy([r["user_id"] for r in users])
+    except Exception as e:  # noqa: BLE001
+        log.warning("fantasy: não deu para olhar as conquistas (%s)", type(e).__name__)
+    return sent
 
 
 async def _sent_summaries(db, comp: str, season: int, rnd: int) -> int:

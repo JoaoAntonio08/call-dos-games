@@ -47,7 +47,15 @@ TRACKS: list[dict[str, Any]] = [
     {"id": "share", "name": "Transmitindo tela", "unit": "h", "steps": [(1, "plate:live"), (10, "ring:live"), (25, "plate:streamer"), (50, "deco:live")]},
     {"id": "watch", "name": "Assistindo a tela dos outros", "unit": "h", "steps": [(3, "plate:crowd"), (10, "nameplate:cinema"), (25, "plate:crowd_holo")]},
     {"id": "servers", "name": "Servidores criados", "unit": "", "steps": [(1, "plate:founder"), (3, "plate:founder_gold"), (3, "deco:coroa")]},
+    {
+        "id": "wins",
+        "name": "Partidas vencidas",
+        "unit": "",
+        "steps": [(5, "plate:vitoria"), (25, "nameplate:arena"), (50, "plate:veterano"), (100, "deco:louros")],
+    },
 ]
+# de que lado da aba cada trilha e secreta aparece (filtro do app)
+GROUP_OF_TRACK = {"call": "call", "share": "call", "watch": "call", "servers": "call", "wins": "jogos"}
 # enfeite -> (nome, raridade)
 REWARD_INFO: dict[str, tuple[str, str]] = {
     "ring:pulse": ("Aro que pulsa", "comum"),
@@ -65,6 +73,10 @@ REWARD_INFO: dict[str, tuple[str, str]] = {
     "plate:founder": ("Placa Fundador", "raro"),
     "plate:founder_gold": ("Placa Fundador dourada", "epico"),
     "deco:coroa": ("Moldura Coroa", "epico"),
+    "plate:vitoria": ("Placa Vitoriosa", "comum"),
+    "nameplate:arena": ("Fundo Arena", "raro"),
+    "plate:veterano": ("Placa holográfica Veterano das mesas", "epico"),
+    "deco:louros": ("Moldura Louros", "lendario"),
     # secretas
     "plate:coruja": ("Placa Coruja", "lendario"),
     "deco:lua": ("Moldura Lua cheia", "lendario"),
@@ -78,6 +90,14 @@ REWARD_INFO: dict[str, tuple[str, str]] = {
     "name:neon": ("Nome neon", "lendario"),
     "plate:globo": ("Placa Globo na mão", "lendario"),
     "deco:orbita": ("Moldura Órbita", "lendario"),
+    "plate:truco": ("Placa Zap na manga", "lendario"),
+    "plate:allin": ("Placa Tudo ou nada", "lendario"),
+    "plate:sempiedade": ("Placa Sem dó", "lendario"),
+    "plate:stop": ("Placa Mão rápida", "lendario"),
+    "plate:telepata": ("Placa Mente aberta", "lendario"),
+    "plate:mito": ("Placa Mito", "lendario"),
+    "plate:campeao": ("Placa Campeão do Fantasy", "lendario"),
+    "nameplate:gramado": ("Fundo Gramado", "lendario"),
     # especiais
     "plate:pioneiro": ("Placa Pioneiro da turma", "epico"),
     "nameplate:pioneiro": ("Fundo Pioneiro", "epico"),
@@ -98,9 +118,27 @@ SECRETS: dict[str, tuple[tuple[str, ...], str, str]] = {
     "impostor": (("plate:impostor", "name:glitch"), "Mestre do disfarce", "Venceu 3 vezes como impostor."),
     "ouvido": (("plate:ouvido", "deco:notas", "name:neon"), "Ouvido absoluto", "Acertou 15 músicas no Adivinhe a música."),
     "globo": (("plate:globo", "deco:orbita"), "Globo na mão", "Cravou o lugar da foto no Onde foi isso?"),
+    "truco": (("plate:truco",), "Zap na manga", "Venceu 10 partidas de Truco."),
+    "allin": (("plate:allin",), "Tudo ou nada", "Foi de all-in no Poker e levou o pote."),
+    "mais99": (("plate:sempiedade",), "Sem dó", "Jogou um +99 no Sem Piedade."),
+    "stop": (("plate:stop",), "Mão rápida", "Venceu 5 partidas de Stop."),
+    "telepata": (("plate:telepata",), "Mente aberta", "Venceu 3 partidas de Telepatia como telepata."),
+    "mito": (("plate:mito",), "Mito", "Foi o mito da rodada do Fantasy 3 vezes."),
+    "campeao": (("plate:campeao", "nameplate:gramado"), "Campeão do Fantasy", "Ganhou uma temporada da liga do Fantasy."),
 }
-# contador -> (quanto precisa, conquista secreta)
-COUNTERS: dict[str, tuple[int, str]] = {"impostor": (3, "impostor"), "ouvido": (15, "ouvido"), "globo": (1, "globo")}
+GROUP_OF_SECRET = {"coruja": "call", "maratona": "call", "mito": "fantasy", "campeao": "fantasy"}  # o resto é de jogos
+# contador -> (quanto precisa, conquista secreta). "win:<jogo>" soma a cada vitória naquele jogo.
+COUNTERS: dict[str, tuple[int, str]] = {
+    "impostor": (3, "impostor"),
+    "ouvido": (15, "ouvido"),
+    "globo": (1, "globo"),
+    "win:truco": (10, "truco"),
+    "allin": (1, "allin"),
+    "mais99": (1, "mais99"),
+    "win:stop": (5, "stop"),
+    "telepata": (3, "telepata"),
+}
+MITO_TIMES = 3
 
 # especiais: vêm da conta, não de contagem. A pessoa escolhe se mostra (antes o Pioneiro aparecia à força).
 PIONEER_UNTIL = datetime(2027, 1, 1, tzinfo=timezone.utc)
@@ -119,6 +157,7 @@ def unlocked_from(values: dict[str, float]) -> list[str]:
 async def values_of(user_id: int) -> dict[str, float]:
     row = await pool().fetchrow("SELECT call_seconds, share_seconds, watch_seconds FROM user_stats WHERE user_id = $1", user_id)
     servers = await pool().fetchval("SELECT count(*) FROM servers WHERE owner_id = $1", user_id)
+    wins = await pool().fetchval("SELECT n FROM user_counters WHERE user_id = $1 AND key = 'wins'", user_id)
     # horas exatas: arredondar aqui liberava a etapa de 5 h com 4h57
     h = lambda s: (s or 0) / 3600  # noqa: E731
     return {
@@ -126,6 +165,7 @@ async def values_of(user_id: int) -> dict[str, float]:
         "share": h(row and row["share_seconds"]),
         "watch": h(row and row["watch_seconds"]),
         "servers": float(servers or 0),
+        "wins": float(wins or 0),
     }
 
 
@@ -152,6 +192,10 @@ def parse_flair(raw: Any) -> dict[str, str]:
 @router.get("/me/conquistas")
 async def my_achievements(me: Auth = CurrentUser) -> dict:
     values = await values_of(me.id)
+    try:
+        await sync_fantasy([me.id])  # mito e campeão de antes desta versão também valem
+    except Exception as e:  # noqa: BLE001
+        log.warning("conquistas: não deu para olhar o Fantasy (%s)", type(e).__name__)
     got = await secrets_of(me.id)
     special = await specials_of(me.id)
     unlocked = unlocked_from(values) + secret_rewards(got) + special_rewards(special)
@@ -160,6 +204,7 @@ async def my_achievements(me: Auth = CurrentUser) -> dict:
         {
             "id": t["id"],
             "name": t["name"],
+            "group": GROUP_OF_TRACK.get(t["id"], "call"),
             "unit": t["unit"],
             "value": round(values[t["id"]], 1) if t["unit"] else values[t["id"]],
             "max": t["steps"][-1][0],
@@ -179,6 +224,7 @@ def _card(code: str, entry: tuple[tuple[str, ...], str, str]) -> dict:
     return {
         "code": code,
         "name": name,
+        "group": GROUP_OF_SECRET.get(code, "jogos") if code in SECRETS else "especial",
         "how": how,
         "reward": rewards[0],
         "label": REWARDS[rewards[0]],
@@ -242,10 +288,42 @@ async def bump(user_id: int, key: str, n: int = 1) -> int:
            ON CONFLICT (user_id, key) DO UPDATE SET n = user_counters.n + EXCLUDED.n RETURNING n""",
         user_id, key, n,
     )
+    total = int(total or 0)
     rule = COUNTERS.get(key)
-    if rule and int(total or 0) >= rule[0]:
+    if rule and total >= rule[0]:
         await unlock_secret(user_id, rule[1])
-    return int(total or 0)
+    # trilha que anda por contador (partidas vencidas): avisa na hora que passa de etapa
+    track = next((t for t in TRACKS if t["id"] == key), None)
+    if track:
+        fresh = [r for at, r in track["steps"] if total - n < at <= total]
+        await announce(user_id, fresh)
+    return total
+
+
+async def sync_fantasy(user_ids: list[int]) -> None:
+    """Secretas do Fantasy, tiradas das rodadas já pontuadas: mito 3 vezes e campeão de uma temporada."""
+    if not user_ids:
+        return
+    rows = await pool().fetch(
+        """
+        SELECT u.id,
+               EXISTS (SELECT 1 FROM fantasy_champions c WHERE c.user_id = u.id) AS champ,
+               (SELECT count(*) FROM fantasy_lineups l
+                 WHERE l.user_id = u.id AND l.points IS NOT NULL
+                   AND l.points >= (SELECT max(o.points) FROM fantasy_lineups o
+                                     WHERE (o.server_id, o.comp, o.season, o.round) = (l.server_id, l.comp, l.season, l.round))
+                   AND (SELECT count(*) FROM fantasy_lineups o
+                         WHERE (o.server_id, o.comp, o.season, o.round) = (l.server_id, l.comp, l.season, l.round)
+                           AND o.points IS NOT NULL) >= 2) AS mitos
+        FROM unnest($1::bigint[]) AS u(id)
+        """,
+        list(set(user_ids)),
+    )
+    for r in rows:
+        if r["champ"]:
+            await unlock_secret(r["id"], "campeao")
+        if int(r["mitos"] or 0) >= MITO_TIMES:
+            await unlock_secret(r["id"], "mito")
 
 
 def month_of(ts: float | None = None) -> str:

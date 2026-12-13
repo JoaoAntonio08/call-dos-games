@@ -323,7 +323,7 @@ async def test_laugh_clip_is_off_with_someone_from_the_discord_bridge(call, monk
 async def test_reward_counts_once_per_phase(call, monkeypatch):
     got: list[tuple[str, int | None, int]] = []
 
-    async def fake_reward(kind, server_id, uid, n=1):
+    async def fake_reward(kind, server_id, uid, n=1, game=""):
         got.append((kind, server_id, uid))
 
     monkeypatch.setattr(mg, "_reward", fake_reward)
@@ -390,7 +390,7 @@ def test_strip_jpeg_meta_drops_exif_and_keeps_image():
 async def test_call_turned_private_mid_game_stops_counting_for_the_server(call, monkeypatch):
     got: list[tuple[str, int | None, int]] = []
 
-    async def fake_reward(kind, server_id, uid, n=1):
+    async def fake_reward(kind, server_id, uid, n=1, game=""):
         got.append((kind, server_id, uid))
 
     still_open = {"v": True}

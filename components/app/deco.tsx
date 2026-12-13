@@ -29,6 +29,7 @@ export function AvatarDeco({ id, size }: { id?: string; size: number }) {
       {id === "lua" && <Lua uid={uid} small={small} />}
       {id === "notas" && <Notas uid={uid} small={small} />}
       {id === "orbita" && <Orbita uid={uid} />}
+      {id === "louros" && <Louros uid={uid} small={small} />}
     </svg>
   );
 }
@@ -141,6 +142,39 @@ function Notas({ uid, small }: { uid: string; small: boolean }) {
           </>
         )}
       </g>
+    </>
+  );
+}
+
+/** Coroa de louros dourada: dois ramos subindo pelos lados e uma fita embaixo (100 partidas vencidas). */
+function Louros({ uid, small }: { uid: string; small: boolean }) {
+  const step = small ? 22 : 14;
+  const leaves: { x: number; y: number; rot: number }[] = [];
+  for (let a = 112; a <= 238; a += step) {
+    for (const side of [1, -1]) {
+      const deg = side === 1 ? a : 180 - a; // ramo esquerdo e o espelho dele
+      const rad = (deg * Math.PI) / 180;
+      leaves.push({ x: 70 + 60 * Math.cos(rad), y: 70 + 60 * Math.sin(rad), rot: deg + (side === 1 ? 90 + 28 : 90 - 28) });
+    }
+  }
+  return (
+    <>
+      <Frame uid={uid} stops={["#fff2b3", "#e8b33a", "#9c6a12", "#e8b33a"]} width={6} />
+      {leaves.map((l, i) => (
+        <ellipse
+          key={i}
+          cx={l.x.toFixed(2)}
+          cy={l.y.toFixed(2)}
+          rx="4.2"
+          ry="9"
+          transform={`rotate(${l.rot.toFixed(1)} ${l.x.toFixed(2)} ${l.y.toFixed(2)})`}
+          fill={`url(#fr${uid})`}
+          stroke="#6b470c"
+          strokeWidth="1.2"
+        />
+      ))}
+      <path d="M58 127 L70 121 L82 127 L78 133 L70 129 L62 133 Z" fill="#d79b25" stroke="#6b470c" strokeWidth="1.6" strokeLinejoin="round" />
+      {!small && <path className="deco-twinkle" d="M114 26 l1.8 4.6 4.6 1.8 -4.6 1.8 -1.8 4.6 -1.8 -4.6 -4.6 -1.8 4.6 -1.8z" fill="#fff2b3" />}
     </>
   );
 }

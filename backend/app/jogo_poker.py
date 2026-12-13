@@ -283,6 +283,9 @@ class Poker(Game):
             for i, u in enumerate(winners):
                 won[u] += share + (1 if i < odd else 0)
         for u, amount in won.items():
+            if self.chips[u] == 0:
+                # foi de all-in e levou: conquista secreta (entregue em _reward_end, que pode esperar o banco)
+                self.allin_won = [*getattr(self, "allin_won", []), u]
             self.chips[u] += amount
             self.payouts.append({"to": u, "amount": amount, "hand": NAMES[ranks[u][0]]})
             self._log(f"{p(u)} levou {amount} fichas com {NAMES[ranks[u][0]].lower()}.")
@@ -326,6 +329,9 @@ class Poker(Game):
         await self._reward_end()
 
     async def _reward_end(self) -> None:
+        for u in getattr(self, "allin_won", []):
+            await self.give("allin", u)
+        self.allin_won = []
         if self.phase == "end" and self.winner is not None:
             await self.give("win", self.winner)
 
