@@ -2,7 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Download as DownloadIcon, Hash, ImagePlus, Loader2, Lock, LogOut, Play, Share2, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
+import {
+  BadgeCheck, Bell, Bot, ChartColumn, Copy, Download as DownloadIcon, Gamepad2, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
+  Link2, Loader2, Lock, LogOut, Mic, Monitor, Palette, Play, Share2, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
+  type LucideIcon,
+} from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
 import { logout, useStore } from "@/lib/store";
 import { ask, closeModal, toast, useUI } from "@/lib/ui";
@@ -327,6 +331,11 @@ function CreateChannel({ server, type: initial }: { server: Server; type: "text"
 /* moldura das configurações (abas à esquerda)                         */
 /* ------------------------------------------------------------------ */
 
+/** Uma aba do menu de configurações. Id começando com "#" vira o título de um grupo (como no Discord). */
+export type SettingsTab = [string, string] | [string, string, LucideIcon];
+/** Começa um grupo no menu: os itens seguintes ficam embaixo desse título. */
+export const group = (title: string): SettingsTab => [`#${title}`, title];
+
 function SettingsFrame({
   title,
   tabs,
@@ -336,26 +345,33 @@ function SettingsFrame({
   footer,
 }: {
   title: string;
-  tabs: [string, string][];
+  tabs: SettingsTab[];
   tab: string;
   setTab: (t: string) => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
 }) {
   return (
-    <Modal open onClose={closeModal} label={title} className="flex h-[min(720px,calc(100svh-24px))] w-[min(940px,100%)] flex-col overflow-hidden sm:flex-row">
-      <nav className="flex shrink-0 gap-1 overflow-x-auto bg-cocoa-1 p-3 sm:w-[210px] sm:flex-col sm:p-4">
-        <p className="label hidden px-2 pb-2 text-oat/40 sm:block">{title}</p>
-        {tabs.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={`press shrink-0 rounded-[9px] px-2.5 py-1.5 text-left text-[14.5px] font-medium ${tab === id ? "bg-cocoa-4 text-oat" : "text-oat/60 hover:bg-cocoa-3 hover:text-oat"}`}
-          >
-            {label}
-          </button>
-        ))}
+    <Modal open onClose={closeModal} label={title} className="flex h-[min(760px,calc(100svh-24px))] w-[min(1000px,100%)] flex-col overflow-hidden sm:flex-row">
+      <nav className="flex shrink-0 gap-1 overflow-x-auto bg-cocoa-1 p-3 sm:w-[232px] sm:flex-col sm:gap-0.5 sm:overflow-y-auto sm:p-4">
+        {!tabs[0]?.[0].startsWith("#") && <p className="label hidden px-2 pb-1 text-oat/40 sm:block">{title}</p>}
+        {tabs.map(([id, label, Icon], i) =>
+          id.startsWith("#") ? (
+            <p key={id} className={`label hidden px-2 pb-1 text-oat/40 sm:block ${i ? "mt-3 border-t border-oat/[0.06] pt-3" : ""}`}>
+              {label}
+            </p>
+          ) : (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              className={`press flex shrink-0 items-center gap-2.5 rounded-[9px] px-2.5 py-1.5 text-left text-[14.5px] font-medium ${tab === id ? "bg-cocoa-4 text-oat" : "text-oat/60 hover:bg-cocoa-3 hover:text-oat"}`}
+            >
+              {Icon && <Icon className="hidden size-[17px] shrink-0 sm:block" aria-hidden />}
+              <span className="truncate">{label}</span>
+            </button>
+          ),
+        )}
         {footer && <div className="mt-auto hidden sm:block">{footer}</div>}
       </nav>
       <div className="relative min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8">
@@ -494,18 +510,21 @@ function UserSettings({ tab: initial }: { tab?: string }) {
       tab={tab}
       setTab={setTab}
       tabs={[
-        ["perfil", "Perfil"],
-        ["voz", "Voz e vídeo"],
-        ["jogos", "Jogos e música"],
-        ["avisos", "Notificações"],
-        ["aparencia", "Aparência"],
-        ["conquistas", "Conquistas"],
-        ["conta", "Conta"],
-        ["loja", "Loja"],
-        ["atalhos", "Atalhos"],
-        ["baixar", "Baixar o app"],
-        ...(hasDesktopApp() ? ([["app", "App de Windows"]] as [string, string][]) : []),
-        ...(platform ? ([["plataforma", "Plataforma"]] as [string, string][]) : []),
+        group("Você"),
+        ["perfil", "Perfil", UserRound],
+        ["conta", "Conta", KeyRound],
+        ["conquistas", "Conquistas", Trophy],
+        group("App"),
+        ["voz", "Voz e vídeo", Mic],
+        ["jogos", "Jogos e música", Gamepad2],
+        ["avisos", "Notificações", Bell],
+        ["aparencia", "Aparência", Palette],
+        ["atalhos", "Atalhos", Keyboard],
+        group("Extras"),
+        ["loja", "Loja", Store],
+        ["baixar", "Baixar o app", DownloadIcon],
+        ...(hasDesktopApp() ? ([["app", "App de Windows", Monitor]] as SettingsTab[]) : []),
+        ...(platform ? ([["plataforma", "Plataforma", ChartColumn]] as SettingsTab[]) : []),
       ]}
       footer={
         <>
@@ -1773,24 +1792,29 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
   const role = server.members.find((m) => m.user.id === me.id)?.role ?? "member";
   const admin = role !== "member";
   const [tab, setTab] = useState(initial ?? (admin ? "geral" : "sons"));
-  const tabs: [string, string][] = [
-    ...(admin ? ([["geral", "Visão geral"]] as [string, string][]) : []),
-    ["eu", "Seu perfil aqui"],
-    ["sons", "Soundboard"],
-    ["emojis", "Emojis"],
+  // mesma organização do Discord: Servidor, Expressões, Pessoas, Apps e Moderação
+  const usage = admin || !!server.my_perms?.includes("uso");
+  const tabs: SettingsTab[] = [
+    group(server.name),
+    ...(admin ? ([["geral", "Perfil do servidor", UserRound]] as SettingsTab[]) : []),
+    ["eu", "Seu perfil aqui", IdCard],
+    ...(admin ? ([["canais", "Canais", Hash], ["painel", "Painel", ChartColumn]] as SettingsTab[]) : []),
+    group("Expressões"),
+    ["emojis", "Emoji", Smile],
+    ["sons", "Painel de efeitos sonoros", Volume2],
     ...(admin
       ? ([
-          ["canais", "Canais"],
-          ["modelo", "Importar modelo"],
-          ["cargos", "Cargos"],
-          ["membros", "Membros"],
-          ["bots", "Bots"],
-          ["webhooks", "Webhooks"],
-          ["discord", "Ponte com o Discord"],
-          ["painel", "Painel"],
-        ] as [string, string][])
+          group("Pessoas"),
+          ["membros", "Membros", Users],
+          ["cargos", "Cargos", BadgeCheck],
+          group("Apps"),
+          ["bots", "Bots", Bot],
+          ["webhooks", "Integrações", Webhook],
+          ["discord", "Ponte com o Discord", Link2],
+        ] as SettingsTab[])
       : []),
-    ...(admin || server.my_perms?.includes("uso") ? ([["uso", "Uso"]] as [string, string][]) : []),
+    ...(usage ? ([group("Moderação"), ["uso", "Uso da transmissão", Gauge]] as SettingsTab[]) : []),
+    ...(admin ? ([group("Modelo"), ["modelo", "Modelo do servidor", LayoutTemplate]] as SettingsTab[]) : []),
   ];
   return (
     <SettingsFrame title={server.name} tab={tab} setTab={setTab} tabs={tabs}>
