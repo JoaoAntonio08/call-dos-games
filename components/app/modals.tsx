@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Ban, BadgeCheck, Bell, Bot, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
+  Ban, BadgeCheck, Bell, Bot, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
   Link2, Loader2, Lock, LogOut, MailPlus, Mic, Monitor, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
@@ -26,6 +26,7 @@ import { ListeningSettings } from "./ouvindo";
 import { ChannelAccess, RolesTab } from "./cargos";
 import { AccessTab, InvitesTab } from "./acesso";
 import { BANNER_COLORS, GamesEditor, ServerPreviewCard, TraitsEditor } from "./vitrine";
+import { ROLE_ICONS, ServerTag } from "./estilo-cargo";
 import { AuditTab, AutoModTab, BansTab, MembersTable, SecurityTab } from "./moderacao";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
@@ -81,7 +82,7 @@ function CreateServer() {
       let s: Server;
       if (mode === "create") s = await api<Server>("/servers", { json: { name } });
       else {
-        const c = code.trim().replace(/.*\/convite\//, "").replace(/[^a-z0-9]/gi, "");
+        const c = code.trim().replace(/.*\/convite\//, "").replace(/[^a-z0-9-]/gi, "").toLowerCase();
         // servidor com regras ou que aprova a entrada: a página do convite mostra essas etapas
         const p = await api<{ rules: string[]; join_mode: string }>(`/invites/${c}`);
         if (p.rules.length || p.join_mode === "pedido") {
@@ -1808,7 +1809,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
   const usage = admin || !!server.my_perms?.includes("uso");
   const tabs: SettingsTab[] = [
     group(server.name),
-    ...(admin ? ([["geral", "Perfil do servidor", UserRound], ["engajamento", "Engajamento", Sparkles]] as SettingsTab[]) : []),
+    ...(admin ? ([["geral", "Perfil do servidor", UserRound], ["engajamento", "Engajamento", Sparkles], ["vantagens", "Vantagens", Gem]] as SettingsTab[]) : []),
     ["eu", "Seu perfil aqui", IdCard],
     ...(admin ? ([["canais", "Canais", Hash], ["painel", "Painel", ChartColumn]] as SettingsTab[]) : []),
     group("Expressões"),
@@ -1843,6 +1844,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
     <SettingsFrame title={server.name} tab={tab} setTab={setTab} tabs={tabs}>
       {tab === "geral" && <ServerGeneral server={server} owner={role === "owner"} />}
       {tab === "engajamento" && <ServerEngagement server={server} />}
+      {tab === "vantagens" && <ServerPerks server={server} />}
       {tab === "eu" && <MyServerProfile server={server} />}
       {tab === "sons" && <SoundsTab server={server} admin={admin} />}
       {tab === "emojis" && <EmojisTab server={server} admin={admin} />}
@@ -1895,6 +1897,147 @@ function WelcomeLines({ server, onSave }: { server: Server; onSave: (lines: stri
   );
 }
 
+/** Usar a tag deste servidor ao lado do nome (vale em todo o app, uma tag por vez). */
+function WearTag({ server }: { server: Server }) {
+  const me = useStore((s) => s.me)!;
+  const wearing = me.tag?.server_id === server.id;
+  const other = me.tag && !wearing ? me.tag : null;
+  async function wear(on: boolean) {
+    try {
+      const r = await api<Me>("/users/me/tag", { method: "PUT", json: { server_id: on ? server.id : null } });
+      useStore.setState({ me: r });
+      toast(on ? "Tag no seu nome." : "Tag tirada.");
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+  return (
+    <Section title="Tag do servidor" hint={other ? `Hoje você usa a tag ${other.text}. Dá para usar uma por vez.` : "Aparece ao lado do seu nome em todo o app, até para quem não é daqui."}>
+      <div className="flex items-center gap-3 rounded-[12px] bg-cocoa-3 px-3 py-2.5">
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-[14.5px] font-semibold">
+          <span className="truncate">{me.display_name}</span>
+          <ServerTag tag={server.tag} />
+        </span>
+        <Toggle checked={wearing} onChange={(v) => void wear(v)} label={`Usar a tag ${server.tag?.text}`} />
+      </div>
+    </Section>
+  );
+}
+
+/** Vantagens que no Discord são pagas: tag do servidor, link personalizado e fundo do convite. */
+function ServerPerks({ server }: { server: Server }) {
+  const [tag, setTag] = useState(server.tag ?? { text: "", icon: "", color: "#e0457b" });
+  const [vanity, setVanity] = useState(server.vanity ?? "");
+  const [busy, setBusy] = useState(false);
+  const tagDirty = JSON.stringify(tag) !== JSON.stringify(server.tag ?? { text: "", icon: "", color: "#e0457b" });
+  async function run(fn: () => Promise<unknown>, ok: string) {
+    try {
+      await fn();
+      toast(ok);
+      return true;
+    } catch (e) {
+      toast(errorText(e));
+      return false;
+    }
+  }
+  const link = typeof location === "undefined" ? "" : `${location.origin}/convite/${server.vanity ?? ""}`;
+  return (
+    <div className="max-w-xl">
+      <H>Vantagens</H>
+      <p className="-mt-4 mb-6 text-[14px] text-oat/55">O que no Discord pede impulso ou Nitro, aqui vem de graça. Os cargos também ganharam degradê, holográfico e ícone (aba Cargos).</p>
+      <Section title="Tag do servidor" hint="Até 4 letras ou números. Quem é daqui escolhe usar ao lado do nome em Seu perfil aqui.">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={tag.text}
+            onChange={(e) => setTag({ ...tag, text: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) })}
+            placeholder="CDG"
+            aria-label="Letras da tag"
+            className="field h-10 w-28 text-center font-bold tracking-widest"
+          />
+          <div className="flex flex-wrap gap-1">
+            {["", ...ROLE_ICONS].map((i) => (
+              <button key={i || "none"} type="button" aria-label={i ? `Ícone ${i}` : "Sem ícone"} aria-pressed={tag.icon === i} onClick={() => setTag({ ...tag, icon: i })} className={`press grid size-9 place-items-center rounded-[9px] text-[16px] ${tag.icon === i ? "bg-ember/25 ring-1 ring-ember" : "bg-cocoa-0 hover:bg-cocoa-4"}`}>
+                {i || <span className="text-[11px] text-oat/50">—</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="mt-3">
+          <Swatches value={tag.color} colors={BANNER_COLORS} onPick={(c) => setTag({ ...tag, color: c })} />
+        </div>
+        <div className="mt-3 flex items-center gap-3 rounded-[12px] bg-cocoa-3 px-3 py-2.5 text-[14.5px] font-semibold">
+          <span>Assim fica:</span>
+          <span className="flex items-center gap-1.5">
+            Bia <ServerTag tag={tag.text ? tag : null} />
+            {!tag.text && <span className="text-[12.5px] font-normal text-oat/40">(sem tag)</span>}
+          </span>
+          {tagDirty && (
+            <button
+              type="button"
+              disabled={busy || (tag.text.length > 0 && tag.text.length < 2)}
+              onClick={async () => {
+                setBusy(true);
+                await run(() => api(`/servers/${server.id}/tag`, { method: "PUT", json: tag }), tag.text ? "Tag salva." : "Tag removida.");
+                setBusy(false);
+              }}
+              className="btn-ember ml-auto h-9 px-4 text-[13.5px]"
+            >
+              {tag.text ? "Salvar tag" : "Remover tag"}
+            </button>
+          )}
+        </div>
+      </Section>
+      <Section title="Link de convite personalizado" hint="Um link fácil de lembrar que nunca expira. Pausar os convites também pausa ele.">
+        <div className="flex gap-2">
+          <span className="flex h-11 items-center rounded-l-[12px] bg-cocoa-0 pl-3 text-[13.5px] text-oat/45">/convite/</span>
+          <input
+            value={vanity}
+            onChange={(e) => setVanity(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 24))}
+            placeholder="nome-da-turma"
+            aria-label="Link personalizado"
+            className="field -ml-2 h-11 flex-1 rounded-l-none !pl-1 text-[14px]"
+          />
+          {vanity !== (server.vanity ?? "") && (
+            <button type="button" onClick={() => void run(() => api(`/servers/${server.id}/vanity`, { method: "PUT", json: { code: vanity } }), vanity ? "Link salvo." : "Link removido.")} className="btn-ember h-11 px-4 text-[14px]">
+              Salvar
+            </button>
+          )}
+        </div>
+        {server.vanity && vanity === server.vanity && (
+          <button
+            type="button"
+            onClick={async () => {
+              const r = await shareLink(link, `Entra no ${server.name}`);
+              if (r === "copied") toast("Link copiado.");
+              else if (r === "failed") toast(link);
+            }}
+            className="mt-2 flex items-center gap-1.5 text-[13px] font-semibold text-ember-2 hover:underline"
+          >
+            <Copy className="size-3.5" /> {link}
+          </button>
+        )}
+      </Section>
+      <Section title="Fundo do convite" hint="A imagem que cobre a página quando alguém abre o convite. Animada também vale.">
+        <div className="flex items-center gap-3">
+          <div className="relative h-[72px] w-[128px] overflow-hidden rounded-[12px] bg-cocoa-0">
+            {server.invite_bg ? <AnimImg media={server.invite_bg} alt="" className="size-full object-cover" play /> : <span className="grid size-full place-items-center text-[12px] text-oat/35">Sem fundo</span>}
+          </div>
+          <div className="flex flex-col gap-2">
+            <FileButton accept="image/png,image/jpeg,image/gif,image/webp" onFile={(f) => void run(() => upload(`/servers/${server.id}/invite-bg`, f), "Fundo do convite trocado.")} className="btn-ember h-9 px-3.5 text-[13.5px]">
+              <ImagePlus className="size-4" /> {server.invite_bg ? "Trocar fundo" : "Escolher imagem"}
+            </FileButton>
+            {server.invite_bg && (
+              <button type="button" onClick={() => void run(() => api(`/servers/${server.id}/invite-bg`, { method: "DELETE" }), "Fundo tirado.")} className="text-left text-[13px] font-semibold text-oat/55 hover:text-oat">
+                Tirar fundo
+              </button>
+            )}
+          </div>
+        </div>
+      </Section>
+    </div>
+  );
+}
+
 /** Perfil só neste servidor: apelido, foto, capa, bio e plaquinha (cada pessoa monta o seu). */
 function MyServerProfile({ server }: { server: Server }) {
   const me = useStore((s) => s.me)!;
@@ -1939,6 +2082,7 @@ function MyServerProfile({ server }: { server: Server }) {
       <div className="mb-6 rounded-[14px] bg-cocoa-2 p-2" style={{ ["--dot-ring" as string]: "var(--color-cocoa-2)" }}>
         <MemberRow user={shown} name={nick.trim() || me.display_name} status="online" sub={me.custom_status} />
       </div>
+      {server.tag && <WearTag server={server} />}
       <Section title="Apelido">
         <div className="flex gap-2">
           <input className="field flex-1" value={nick} maxLength={32} placeholder={me.display_name} onChange={(e) => setNick(e.target.value)} />

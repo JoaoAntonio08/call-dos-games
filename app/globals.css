@@ -1602,3 +1602,24 @@ html[data-density="espacoso"] a[data-nav-channel] {
 html[data-density="espacoso"] aside[aria-label="Membros"] button {
   padding-block: 9px;
 }
+
+/* nome de cargo em degradê ou holográfico (vantagem de graça) */
+.role-paint {
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.role-holo {
+  background-size: 220% 100%;
+  animation: role-holo 4s linear infinite;
+}
+@keyframes role-holo {
+  to {
+    background-position: -220% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .role-holo {
+    animation: none;
+  }
+}

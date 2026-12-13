@@ -223,7 +223,7 @@ def media(file_id: int | None, animated: bool | None) -> dict[str, Any] | None:
 
 USER_COLUMNS = """
     u.id, u.username, u.display_name, u.bio, u.accent, u.status, u.custom_status, u.pronouns, u.created_at,
-    u.name_color, u.theme, u.badges, u.flair,
+    u.name_color, u.theme, u.badges, u.flair, u.server_tag,
     u.avatar_id, av.animated AS avatar_animated,
     u.banner_id, bn.animated AS banner_animated,
     u.join_sound_id
@@ -253,8 +253,25 @@ def user_out(r: asyncpg.Record | dict, presence: str | None = None) -> dict[str,
         "theme": list(r["theme"] or []),
         "badges": list(r["badges"] or []),
         "flair": _flair(r),
+        "tag": _tag(r),
         "created_at": r["created_at"].isoformat(),
     }
+
+
+def _tag(r: Any) -> dict[str, str] | None:
+    """Tag de servidor que a pessoa usa ao lado do nome (ou None)."""
+    try:
+        raw = r["server_tag"]
+    except (KeyError, IndexError):
+        return None
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return None
+    if not isinstance(raw, dict) or not raw.get("text"):
+        return None
+    return {k: str(raw.get(k, "")) for k in ("server_id", "text", "icon", "color")}
 
 
 def _flair(r: Any) -> dict[str, str]:

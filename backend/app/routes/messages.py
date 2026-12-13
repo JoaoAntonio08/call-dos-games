@@ -28,7 +28,7 @@ SELECT_MESSAGES = """
            u.accent AS u_accent, u.status AS u_status, u.custom_status AS u_custom_status, u.pronouns AS u_pronouns,
            u.created_at AS u_created_at, u.avatar_id AS u_avatar_id, av.animated AS u_avatar_animated,
            u.banner_id AS u_banner_id, bn.animated AS u_banner_animated, u.join_sound_id AS u_join_sound_id,
-           u.name_color AS u_name_color, u.theme AS u_theme, u.badges AS u_badges, u.flair AS u_flair
+           u.name_color AS u_name_color, u.theme AS u_theme, u.badges AS u_badges, u.flair AS u_flair, u.server_tag AS u_server_tag
     FROM messages m
     LEFT JOIN users u ON u.id = m.author_id
     LEFT JOIN files av ON av.id = u.avatar_id

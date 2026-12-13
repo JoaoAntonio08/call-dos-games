@@ -36,7 +36,7 @@ async def features() -> dict:
 
 
 # ------------------------------------------------------------------ figurinhas
-MAX_STICKERS = 150
+MAX_STICKERS = 300  # o dobro de antes: no Discord mais vagas é vantagem paga
 
 
 async def stickers_of(user_id: int) -> list[dict]:
