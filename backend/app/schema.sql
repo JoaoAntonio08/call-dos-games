@@ -853,3 +853,15 @@ CREATE TABLE IF NOT EXISTS join_requests (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (server_id, user_id)
 );
+
+-- perfil do servidor e engajamento (como no Discord): faixa, características, jogos, canal do sistema, canal de ausentes e notificação padrão
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS banner_color TEXT NOT NULL DEFAULT '';
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS traits JSONB NOT NULL DEFAULT '[]';     -- [{emoji, label}], até 5
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS games TEXT[] NOT NULL DEFAULT '{}';      -- jogos que a turma joga, até 10
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS system_channel BIGINT;                    -- NULL = primeiro canal de texto
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS sys_welcome BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS sys_wave BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS sys_leave BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS afk_channel BIGINT;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS afk_timeout SMALLINT NOT NULL DEFAULT 5;  -- minutos
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS default_notify TEXT NOT NULL DEFAULT 'all'; -- all | mentions

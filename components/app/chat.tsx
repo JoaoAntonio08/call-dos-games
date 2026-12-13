@@ -324,6 +324,30 @@ function Welcome({ channel, dm, server }: { channel?: Channel; dm?: Dm; server?:
 /* uma mensagem                                                        */
 /* ------------------------------------------------------------------ */
 
+/** "Dar oi" na boas-vindas (o servidor pode desligar em Engajamento). Quem chegou não acena para si mesmo. */
+function WaveButton({ serverId, msg }: { serverId: string; msg: Message }) {
+  const on = useStore((s) => s.servers[serverId]?.sys_wave ?? true);
+  const meId = useStore((s) => s.me?.id);
+  const [sent, setSent] = useState(false);
+  if (!on || !msg.author || msg.author.id === meId) return null;
+  return (
+    <button
+      type="button"
+      disabled={sent}
+      onClick={() => {
+        setSent(true);
+        void sendMessage(msg.channel_id, "👋", { replyTo: msg }).catch((e) => {
+          setSent(false);
+          toast(errorText(e));
+        });
+      }}
+      className="press ml-auto shrink-0 rounded-[10px] bg-cocoa-3 px-2.5 py-1 text-[13px] font-semibold text-oat/75 opacity-0 transition-opacity hover:text-oat focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-60"
+    >
+      {sent ? "Oi enviado" : "👋 Dar oi"}
+    </button>
+  );
+}
+
 const JOIN_LINES = [
   (n: string) => `${n} chegou. Alguém passa a pipoca.`,
   (n: string) => `${n} entrou pela porta da cozinha.`,
@@ -383,6 +407,20 @@ const MessageItem = memo(function MessageItem({
         </span>
         <span>
           {line(name)} <span className="ml-1 text-[11.5px] text-oat/30">{stampOf(msg.created_at)}</span>
+        </span>
+        {serverId && <WaveButton serverId={serverId} msg={msg} />}
+      </div>
+    );
+  }
+
+  if (msg.kind === "leave") {
+    return (
+      <div className="group flex items-center gap-3 px-4 py-1.5 text-[14px] text-oat/45 hover:bg-cocoa-2/40">
+        <span className="w-10 text-center text-[16px]" aria-hidden>
+          🚪
+        </span>
+        <span>
+          <b className="font-semibold text-oat/70">{name}</b> saiu do servidor. <span className="ml-1 text-[11.5px] text-oat/30">{stampOf(msg.created_at)}</span>
         </span>
       </div>
     );

@@ -146,6 +146,17 @@ async def server_full(server_id: int) -> dict:
         "welcome_lines": list(s["welcome_lines"] or []),
         "invites_paused": s["invites_paused"],
         "rules": list(s["rules"] or []),
+        "created_at": s["created_at"].isoformat(),
+        "banner_color": s["banner_color"],
+        "traits": _json_list(s["traits"]),
+        "games": list(s["games"] or []),
+        "system_channel": sid(s["system_channel"]) if s["system_channel"] else None,
+        "sys_welcome": s["sys_welcome"],
+        "sys_wave": s["sys_wave"],
+        "sys_leave": s["sys_leave"],
+        "afk_channel": sid(s["afk_channel"]) if s["afk_channel"] else None,
+        "afk_timeout": s["afk_timeout"],
+        "default_notify": s["default_notify"],
         "icon": media(s["icon_id"], s["icon_animated"]),
         "banner": media(s["banner_id"], s["banner_animated"]),
         "channels": [channel_out(c) for c in channels],
@@ -232,6 +243,47 @@ class ServerPatch(BaseModel):
     welcome_lines: list[str] | None = None
     hype_cooldown: int | None = None
     everyone_perms: list[str] | None = None
+    banner_color: str | None = None
+    traits: list[dict] | None = None
+    games: list[str] | None = None
+    system_channel: str | None = None  # "" = volta para o primeiro canal de texto
+    sys_welcome: bool | None = None
+    sys_wave: bool | None = None
+    sys_leave: bool | None = None
+    afk_channel: str | None = None  # "" = sem canal de ausentes
+    afk_timeout: int | None = None
+    default_notify: str | None = None
+
+
+AFK_CHOICES = {1, 5, 15, 30, 60}
+
+
+def _json_list(raw: Any) -> list:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return []
+    return raw if isinstance(raw, list) else []
+
+
+def clean_traits(items: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for t in items:
+        label = str(t.get("label", "")).strip()[:24]
+        emoji = str(t.get("emoji", "")).strip()[:8]
+        if label:
+            out.append({"emoji": emoji, "label": label})
+    return out[:5]
+
+
+async def _channel_of(s: int, raw: str, kind: str) -> int | None:
+    if not raw:
+        return None
+    cid = parse_id(raw)
+    if not await pool().fetchval("SELECT 1 FROM channels WHERE id = $1 AND server_id = $2 AND type = $3", cid, s, kind):
+        raise err(400, "Canal inválido.")
+    return cid
 
 
 HYPE_CHOICES = {0, 30, 60, 120, 300, 600, 1800}
@@ -267,6 +319,35 @@ async def update_server(server_id: str, body: ServerPatch, me: Auth = CurrentUse
     if body.welcome_lines is not None:
         lines = [x.strip()[:120] for x in body.welcome_lines if x.strip()][:12]
         await pool().execute("UPDATE servers SET welcome_lines = $1 WHERE id = $2", lines, s)
+    if body.banner_color is not None:
+        if body.banner_color and not HEX_RE.match(body.banner_color):
+            raise err(400, "Cor inválida.")
+        await pool().execute("UPDATE servers SET banner_color = $1 WHERE id = $2", body.banner_color.lower(), s)
+    if body.traits is not None:
+        await pool().execute("UPDATE servers SET traits = $1::jsonb WHERE id = $2", json.dumps(clean_traits(body.traits)), s)
+    if body.games is not None:
+        games: list[str] = []
+        for g in body.games:
+            g = g.strip()[:40]
+            if g and g.lower() not in (x.lower() for x in games):
+                games.append(g)
+        await pool().execute("UPDATE servers SET games = $1 WHERE id = $2", games[:10], s)
+    if body.system_channel is not None:
+        await pool().execute("UPDATE servers SET system_channel = $1 WHERE id = $2", await _channel_of(s, body.system_channel, "text"), s)
+    if body.afk_channel is not None:
+        await pool().execute("UPDATE servers SET afk_channel = $1 WHERE id = $2", await _channel_of(s, body.afk_channel, "voice"), s)
+    for flag in ("sys_welcome", "sys_wave", "sys_leave"):
+        val = getattr(body, flag)
+        if val is not None:
+            await pool().execute(f"UPDATE servers SET {flag} = $1 WHERE id = $2", val, s)  # nome vem da lista fixa acima
+    if body.afk_timeout is not None:
+        if body.afk_timeout not in AFK_CHOICES:
+            raise err(400, "Tempo de ausência inválido.")
+        await pool().execute("UPDATE servers SET afk_timeout = $1 WHERE id = $2", body.afk_timeout, s)
+    if body.default_notify is not None:
+        if body.default_notify not in ("all", "mentions"):
+            raise err(400, "Notificação inválida.")
+        await pool().execute("UPDATE servers SET default_notify = $1 WHERE id = $2", body.default_notify, s)
     changed = [k for k, v in body.model_dump().items() if v is not None]
     if changed:
         await audit(s, me.id, "server_update", await pool().fetchval("SELECT name FROM servers WHERE id = $1", s) or "", ", ".join(changed))
@@ -325,6 +406,12 @@ async def remove_member(server_id: str, user_id: str, me: Auth = CurrentUser) ->
     await pool().execute("DELETE FROM members WHERE server_id = $1 AND user_id = $2", s, target)
     if target != me.id:
         await audit(s, me.id, "member_kick", await pool().fetchval("SELECT display_name FROM users WHERE id = $1", target) or "")
+    else:
+        leave_ch = await system_channel(s, "sys_leave")
+        if leave_ch:
+            from .messages import post_message  # import tardio: evita ciclo
+
+            await post_message(leave_ch, target, "", kind="leave")
     from .voz import revoke_server_voice
 
     await revoke_server_voice(s, target)
@@ -735,6 +822,16 @@ class JoinIn(BaseModel):
     message: str = Field(default="", max_length=300)  # o recado do pedido de entrada
 
 
+async def system_channel(s: int, flag: str) -> int | None:
+    """Canal onde o app escreve os avisos do servidor, se o aviso estiver ligado."""
+    row = await pool().fetchrow(f"SELECT {flag} AS on_, system_channel FROM servers WHERE id = $1", s)  # flag: nome fixo do código
+    if not row or not row["on_"]:
+        return None
+    if row["system_channel"] and await pool().fetchval("SELECT 1 FROM channels WHERE id = $1 AND server_id = $2", row["system_channel"], s):
+        return row["system_channel"]
+    return await pool().fetchval("SELECT id FROM channels WHERE server_id = $1 AND type = 'text' ORDER BY position, id LIMIT 1", s)
+
+
 async def add_member(s: int, user_id: int, roles: list[int], code: str | None) -> None:
     """Põe a pessoa no servidor (com os cargos do convite), conta o uso e dá as boas-vindas."""
     await pool().execute("INSERT INTO members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, user_id)
@@ -744,8 +841,8 @@ async def add_member(s: int, user_id: int, roles: list[int], code: str | None) -
             await pool().execute("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", s, user_id, r["id"])
     if code:
         await pool().execute("UPDATE invites SET uses = uses + 1 WHERE code = $1", code)
-    # recado de boas-vindas no primeiro canal de texto
-    first_text = await pool().fetchval("SELECT id FROM channels WHERE server_id = $1 AND type = 'text' ORDER BY position, id LIMIT 1", s)
+    # recado de boas-vindas no canal de mensagens do sistema (ou no primeiro canal de texto)
+    first_text = await system_channel(s, "sys_welcome")
     if first_text:
         from .messages import post_message  # import tardio: evita ciclo
 

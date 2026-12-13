@@ -287,6 +287,8 @@ export function MessageAlerts() {
       if (!dm && !server) return;
       if (isMuted(sil, server?.id, m.channel_id)) return;
       const kind: Kind = dm ? "dm" : mentionRe(me.username).test(m.content) ? "mention" : "server";
+      // o servidor escolheu "só @menções" como aviso padrão: o resto só acende a bolinha de não lida
+      if (kind === "server" && server?.default_notify === "mentions") return;
       const mode = sil[kind];
       if (mode === "nada") return;
       const r = routeRef.current;
