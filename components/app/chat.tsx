@@ -16,6 +16,7 @@ import { useTicker } from "@/components/room/media";
 import { Avatar, Popover, useAnchor } from "./bits";
 import { EmojiPicker, QUICK_REACTIONS, withPersonalEmojis } from "./emoji-picker";
 import { HypeLine } from "./hype";
+import { RoleIcon, ServerTag, roleLook } from "./estilo-cargo";
 import { GifView, StickerPicker, StickerView } from "./stickers";
 import { RichText, isJumbo } from "./rich-text";
 import { CallStage } from "./voice-view";
@@ -386,6 +387,10 @@ const MessageItem = memo(function MessageItem({
   const name = nick || author?.display_name || "Alguém que saiu";
   const welcome = useStore((s) => (serverId ? s.servers[serverId]?.welcome_lines : undefined));
 
+  const serverRoles = useStore((s) => (serverId ? s.servers[serverId]?.roles : undefined));
+  // cor do nome: o efeito ou a cor que a pessoa escolheu; senão o estilo do cargo mais alto (sólido, degradê, holográfico)
+  const topRoleOf = authorMember?.roles?.length ? serverRoles?.find((r) => authorMember.roles!.includes(r.id)) : undefined;
+  const authorLook = author && !(author.flair?.name || author.name_color) && topRoleOf?.color ? roleLook(topRoleOf) : nameStyle(author);
   const onMention = useCallback(
     (username: string, el: HTMLElement) => {
       const u = members?.find((m) => m.user.username.toLowerCase() === username.toLowerCase())?.user ?? Object.values(useStore.getState().users).find((x) => x.username === username.toLowerCase());
@@ -513,11 +518,13 @@ const MessageItem = memo(function MessageItem({
               <button
                 type="button"
                 onClick={(e) => author && !author.bot && openProfile(author.id, e.currentTarget, serverId)}
-                className={`truncate text-[15px] font-semibold hover:underline ${nameStyle(author).className}`}
-                style={nameStyle(author).style}
+                className={`truncate text-[15px] font-semibold hover:underline ${authorLook.className}`}
+                style={authorLook.style}
               >
                 {name}
               </button>
+              <RoleIcon role={topRoleOf} />
+              {author && !author.bot && <ServerTag tag={author.tag} className="self-center" />}
               {author?.bot &&
                 (author.via === "discord" ? (
                   <span className="shrink-0 self-center rounded-[5px] bg-[#5865f2] px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-white" title="Mandou pelo Discord">

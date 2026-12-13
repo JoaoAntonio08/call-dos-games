@@ -121,14 +121,21 @@ async def emojis_of(server_id: int) -> list[dict]:
 
 async def roles_of(server_id: int) -> list[dict]:
     rows = await pool().fetch("SELECT * FROM roles WHERE server_id = $1 ORDER BY position, id", server_id)
-    return [{"id": sid(r["id"]), "name": r["name"], "color": r["color"], "position": r["position"], "perms": list(r["perms"] or [])} for r in rows]
+    return [
+        {
+            "id": sid(r["id"]), "name": r["name"], "color": r["color"], "position": r["position"], "perms": list(r["perms"] or []),
+            "style": r["style"], "color2": r["color2"], "icon": r["icon"],
+        }
+        for r in rows
+    ]
 
 
 async def server_full(server_id: int) -> dict:
     """O servidor inteiro, com todos os canais. Antes de mandar para alguém, passe por for_viewer."""
     s = await pool().fetchrow(
-        """SELECT s.*, i.animated AS icon_animated, b.animated AS banner_animated FROM servers s
-           LEFT JOIN files i ON i.id = s.icon_id LEFT JOIN files b ON b.id = s.banner_id WHERE s.id = $1""",
+        """SELECT s.*, i.animated AS icon_animated, b.animated AS banner_animated, g.animated AS invite_bg_animated FROM servers s
+           LEFT JOIN files i ON i.id = s.icon_id LEFT JOIN files b ON b.id = s.banner_id LEFT JOIN files g ON g.id = s.invite_bg_id
+           WHERE s.id = $1""",
         server_id,
     )
     if not s:
@@ -157,6 +164,9 @@ async def server_full(server_id: int) -> dict:
         "afk_channel": sid(s["afk_channel"]) if s["afk_channel"] else None,
         "afk_timeout": s["afk_timeout"],
         "default_notify": s["default_notify"],
+        "tag": {"text": s["tag_text"], "icon": s["tag_icon"], "color": s["tag_color"]} if s["tag_text"] else None,
+        "invite_bg": media(s["invite_bg_id"], s["invite_bg_animated"]),
+        "vanity": s["vanity"],
         "icon": media(s["icon_id"], s["icon_animated"]),
         "banner": media(s["banner_id"], s["banner_animated"]),
         "channels": [channel_out(c) for c in channels],
@@ -385,6 +395,9 @@ async def delete_server(server_id: str, me: Auth = CurrentUser) -> dict:
 
     for user_id in members:
         await revoke_server_voice(s, user_id)
+    from .vantagens import drop_tag
+
+    await drop_tag(s)
     await pool().execute("DELETE FROM servers WHERE id = $1", s)
     await hub.send(members, "server_delete", {"id": sid(s)})
     return {"ok": True}
@@ -413,8 +426,10 @@ async def remove_member(server_id: str, user_id: str, me: Auth = CurrentUser) ->
 
             await post_message(leave_ch, target, "", kind="leave")
     from .voz import revoke_server_voice
+    from .vantagens import drop_tag
 
     await revoke_server_voice(s, target)
+    await drop_tag(s, target)
     await hub.send([target], "server_delete", {"id": sid(s)})
     await announce_server(s)
     return {"ok": True}
@@ -495,6 +510,26 @@ class RoleIn(BaseModel):
     color: str | None = None
     perms: list[str] | None = None
     position: int | None = None
+    style: str | None = None  # solid | gradient | holo
+    color2: str | None = None
+    icon: str | None = Field(default=None, max_length=16)
+
+
+ROLE_STYLES = {"solid", "gradient", "holo"}
+
+
+async def _role_look(role_id: int, body: RoleIn) -> None:
+    """Estilo do nome (sólido, degradê, holográfico), segunda cor e ícone do cargo."""
+    if body.style is not None:
+        if body.style not in ROLE_STYLES:
+            raise err(400, "Estilo de cargo inválido.")
+        await pool().execute("UPDATE roles SET style = $1 WHERE id = $2", body.style, role_id)
+    if body.color2 is not None:
+        if body.color2 and not HEX_RE.match(body.color2):
+            raise err(400, "Cor inválida.")
+        await pool().execute("UPDATE roles SET color2 = $1 WHERE id = $2", body.color2.lower(), role_id)
+    if body.icon is not None:
+        await pool().execute("UPDATE roles SET icon = $1 WHERE id = $2", body.icon.strip()[:16], role_id)
 
 
 def _clean_perms(perms: list[str]) -> list[str]:
@@ -521,6 +556,7 @@ async def create_role(server_id: str, body: RoleIn, me: Auth = CurrentUser) -> d
         "INSERT INTO roles (id, server_id, name, color, position, perms) VALUES ($1,$2,$3,$4,$5,$6)",
         rid, s, name, color, pos, _clean_perms(body.perms or []),
     )
+    await _role_look(rid, body)
     await audit(s, me.id, "role_create", name)
     await announce_server(s)
     return {"id": sid(rid)}
@@ -550,8 +586,9 @@ async def update_role(role_id: str, body: RoleIn, me: Auth = CurrentUser) -> dic
         await pool().execute("UPDATE roles SET perms = $1 WHERE id = $2", _clean_perms(body.perms), row["id"])
     if body.position is not None:
         await pool().execute("UPDATE roles SET position = $1 WHERE id = $2", body.position, row["id"])
-    if body.position is None or any(v is not None for v in (body.name, body.color, body.perms)):
-        changed = [k for k in ("name", "color", "perms") if getattr(body, k) is not None]
+    await _role_look(row["id"], body)
+    if body.position is None or any(v is not None for v in (body.name, body.color, body.perms, body.style, body.color2, body.icon)):
+        changed = [k for k in ("name", "color", "perms", "style", "color2", "icon") if getattr(body, k) is not None]
         await audit(row["server_id"], me.id, "role_update", body.name.strip()[:32] if body.name else row["name"], ", ".join(changed))
     await announce_server(row["server_id"])
     return {"ok": True}
@@ -720,6 +757,8 @@ async def create_invite(server_id: str, body: InviteIn, me: Auth = CurrentUser) 
     max_uses = body.max_uses if body.max_uses and 0 < body.max_uses <= 1000 else None
     hours = body.expires_hours if body.expires_hours and 0 < body.expires_hours <= 24 * 30 else None
     code = new_code()
+    while await pool().fetchval("SELECT 1 FROM servers WHERE vanity = $1", code):  # não esconder um link personalizado
+        code = new_code()
     expires = datetime.now(timezone.utc) + timedelta(hours=hours) if hours else None
     await pool().execute(
         "INSERT INTO invites (code, server_id, creator_id, max_uses, expires_at, roles) VALUES ($1,$2,$3,$4,$5,$6)",
@@ -774,15 +813,31 @@ async def revoke_invite(server_id: str, code: str, me: Auth = CurrentUser) -> di
     return {"ok": True}
 
 
+async def _vanity_invite(code: str) -> dict | None:
+    """Link personalizado do servidor: vale como um convite sem prazo, sem limite e sem cargos."""
+    row = await pool().fetchrow(
+        """SELECT s.id AS server_id, s.name, s.description, s.icon_id, s.banner_id, s.invites_paused, s.join_mode, s.rules, s.invite_bg_id,
+                  f.animated AS icon_animated, b.animated AS banner_animated, g.animated AS invite_bg_animated
+           FROM servers s LEFT JOIN files f ON f.id = s.icon_id LEFT JOIN files b ON b.id = s.banner_id LEFT JOIN files g ON g.id = s.invite_bg_id
+           WHERE s.vanity = $1""",
+        code,
+    )
+    if not row:
+        return None
+    return {**dict(row), "code": code, "creator_id": None, "uses": 0, "max_uses": None, "expires_at": None, "roles": [], "vanity": True}
+
+
 async def valid_invite(code: str) -> Any:
     inv = await pool().fetchrow(
-        """SELECT i.*, s.name, s.description, s.icon_id, s.banner_id, s.invites_paused, s.join_mode, s.rules,
-                  f.animated AS icon_animated, b.animated AS banner_animated
+        """SELECT i.*, s.name, s.description, s.icon_id, s.banner_id, s.invites_paused, s.join_mode, s.rules, s.invite_bg_id,
+                  f.animated AS icon_animated, b.animated AS banner_animated, g.animated AS invite_bg_animated
            FROM invites i JOIN servers s ON s.id = i.server_id
-           LEFT JOIN files f ON f.id = s.icon_id LEFT JOIN files b ON b.id = s.banner_id
+           LEFT JOIN files f ON f.id = s.icon_id LEFT JOIN files b ON b.id = s.banner_id LEFT JOIN files g ON g.id = s.invite_bg_id
            WHERE i.code = $1""",
         code.strip().lower(),
     )
+    if not inv:
+        inv = await _vanity_invite(code.strip().lower())
     if not inv or (inv["expires_at"] and inv["expires_at"] < datetime.now(timezone.utc)) or (
         inv["max_uses"] and inv["uses"] >= inv["max_uses"]
     ):
@@ -808,6 +863,7 @@ async def preview_invite(code: str) -> dict:
             "description": inv["description"],
             "icon": media(inv["icon_id"], inv["icon_animated"]),
             "banner": media(inv["banner_id"], inv["banner_animated"]),
+            "background": media(inv["invite_bg_id"], inv["invite_bg_animated"]),
             "members": count,
             "online": online,
         },
@@ -839,7 +895,7 @@ async def add_member(s: int, user_id: int, roles: list[int], code: str | None) -
         valid = await pool().fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", s, roles)
         for r in valid:
             await pool().execute("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", s, user_id, r["id"])
-    if code:
+    if code:  # link personalizado não tem linha em invites: o UPDATE simplesmente não acha nada
         await pool().execute("UPDATE invites SET uses = uses + 1 WHERE code = $1", code)
     # recado de boas-vindas no canal de mensagens do sistema (ou no primeiro canal de texto)
     first_text = await system_channel(s, "sys_welcome")

@@ -6,6 +6,7 @@ import { useStore } from "@/lib/store";
 import { openProfile, openUserMenu, useUI } from "@/lib/ui";
 import { withServerLook, type Listening, type Member, type Presence, type Role, type Server, type User } from "@/lib/types";
 import { Avatar } from "./bits";
+import { RoleIcon, ServerTag, roleLook } from "./estilo-cargo";
 
 type Group = { key: string; title: string; color?: string; list: Member[] };
 
@@ -22,6 +23,7 @@ export function MemberRow({
   status,
   role,
   roleColor,
+  topRole: top,
   sub,
   game,
   listening,
@@ -34,6 +36,8 @@ export function MemberRow({
   status?: Presence;
   role?: Member["role"];
   roleColor?: string;
+  /** cargo mais alto: pinta o nome no estilo dele (degradê, holográfico) e mostra o ícone */
+  topRole?: Role;
   sub?: string | null;
   game?: string | null;
   /** "Ouvindo agora" (aparece quando a pessoa não está jogando) */
@@ -46,7 +50,7 @@ export function MemberRow({
   const off = status === "offline";
   // cor do nome: o efeito ou a cor que a pessoa escolheu; senão a cor do cargo; senão neutro (como no Discord)
   const custom = !!(user.flair?.name || user.name_color);
-  const ns = custom ? nameStyle(user, 60) : { className: "", style: roleColor ? { color: roleColor } : {} };
+  const ns = custom ? nameStyle(user, 60) : top?.color ? roleLook(top) : { className: "", style: roleColor ? { color: roleColor } : {} };
   const Tag = onClick ? "button" : "div";
   return (
     <Tag
@@ -62,6 +66,8 @@ export function MemberRow({
           <span className={`mrow-name block min-w-0 truncate text-[14.5px] font-medium ${ns.className}`} style={ns.style}>
             {name}
           </span>
+          <RoleIcon role={top} />
+          <ServerTag tag={user.tag} />
           {role === "owner" && <Crown className="size-3.5 shrink-0 text-honey" aria-label="Dono" />}
           {role === "admin" && <Shield className="size-3 shrink-0 text-oat/45" aria-label="Admin" />}
         </span>
@@ -154,6 +160,7 @@ export function MemberList({ server, sheet = false }: { server: Server; sheet?: 
                     status={st}
                     role={m.role}
                     roleColor={topRole(m, roles)?.color || undefined}
+                    topRole={topRole(m, roles)}
                     sub={presence[m.user.id]?.custom_status ?? u.custom_status}
                     game={games[u.id]?.name}
                     listening={listening[u.id]}

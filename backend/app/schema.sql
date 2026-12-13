@@ -865,3 +865,16 @@ ALTER TABLE servers ADD COLUMN IF NOT EXISTS sys_leave BOOLEAN NOT NULL DEFAULT 
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS afk_channel BIGINT;
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS afk_timeout SMALLINT NOT NULL DEFAULT 5;  -- minutos
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS default_notify TEXT NOT NULL DEFAULT 'all'; -- all | mentions
+
+-- vantagens que no Discord são pagas, aqui de graça: tag do servidor, estilo e ícone de cargo, fundo do convite e link personalizado
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS tag_text TEXT NOT NULL DEFAULT '';
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS tag_icon TEXT NOT NULL DEFAULT '';
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS tag_color TEXT NOT NULL DEFAULT '';
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS invite_bg_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS vanity TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS servers_vanity_idx ON servers (vanity) WHERE vanity IS NOT NULL;
+-- a tag que a pessoa usa ao lado do nome (cópia do servidor: aparece até para quem não é de lá)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS server_tag JSONB;
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS style TEXT NOT NULL DEFAULT 'solid';   -- solid | gradient | holo
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS color2 TEXT NOT NULL DEFAULT '';
+ALTER TABLE roles ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT '';         -- emoji

@@ -10,7 +10,7 @@ import { AnimImg, FormError, ServerIcon } from "@/components/app/bits";
 
 interface Preview {
   code: string;
-  server: { id: string; name: string; description: string; icon: Media | null; banner: Media | null; members: number; online: number };
+  server: { id: string; name: string; description: string; icon: Media | null; banner: Media | null; background?: Media | null; members: number; online: number };
   inviter: string | null;
   join_mode: "convite" | "pedido";
   rules: string[];
@@ -60,8 +60,15 @@ export function InvitePage() {
   if (!API_READY) return <ApiPending />;
 
   return (
-    <main className="grid min-h-svh flex-1 place-items-center bg-cocoa-1 p-4">
-      <div className="w-full max-w-[440px] overflow-hidden rounded-[22px] bg-cocoa-2">
+    <main className="relative grid min-h-svh flex-1 place-items-center overflow-hidden bg-cocoa-1 p-4">
+      {/* fundo do convite escolhido pelo servidor (vantagem de graça), escurecido para o cartão ler bem */}
+      {p?.server.background && (
+        <>
+          <AnimImg media={p.server.background} alt="" className="absolute inset-0 size-full object-cover" play />
+          <span aria-hidden className="absolute inset-0 bg-cocoa-1/55" />
+        </>
+      )}
+      <div className="relative w-full max-w-[440px] overflow-hidden rounded-[22px] bg-cocoa-2 shadow-2xl">
         <div className="relative h-[130px] bg-cocoa-4">{p?.server.banner && <AnimImg media={p.server.banner} alt="" className="size-full object-cover" play />}</div>
         <div className="px-6 pb-7">
           {p ? (

@@ -6,6 +6,7 @@ import { api, errorText } from "@/lib/api";
 import { ask, toast } from "@/lib/ui";
 import type { Member, Perm, Role, Server } from "@/lib/types";
 import { Section, Toggle } from "./bits";
+import { RoleIcon, RoleLookEditor, roleLook } from "./estilo-cargo";
 
 /* ------------------------------------------------------------------ */
 /* Cargos: o que cada um pode no servidor e quem vê/escreve em cada canal */
@@ -109,7 +110,10 @@ function RoleRow({ role, server, open, onToggle }: { role: Role; server: Server;
     <li className="rounded-[12px] bg-cocoa-3">
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-3 p-3 text-left">
         <span className="size-3.5 shrink-0 rounded-full" style={{ background: role.color || "#99aab5" }} />
-        <span className="min-w-0 flex-1 truncate font-semibold">{role.name}</span>
+        <RoleIcon role={role} />
+        <span className={`min-w-0 flex-1 truncate font-semibold ${roleLook(role).className}`} style={roleLook(role).style}>
+          {role.name}
+        </span>
         <span className="shrink-0 text-[12.5px] text-oat/45">
           {count} {count === 1 ? "pessoa" : "pessoas"} · {role.perms.length} {role.perms.length === 1 ? "permissão" : "permissões"}
         </span>
@@ -137,6 +141,7 @@ function RoleRow({ role, server, open, onToggle }: { role: Role; server: Server;
               />
             ))}
           </div>
+          <RoleLookEditor role={role} colors={ROLE_COLORS} onPatch={patch} />
           <PermGrid value={role.perms} onChange={(perms) => patch({ perms })} />
           <button
             type="button"

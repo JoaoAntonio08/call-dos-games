@@ -134,7 +134,10 @@ async def ban(server_id: str, user_id: str, body: BanIn, me: Auth = CurrentUser)
     if was_member:
         from .voz import revoke_server_voice  # noqa: PLC0415
 
+        from .vantagens import drop_tag  # noqa: PLC0415
+
         await revoke_server_voice(s, target)
+        await drop_tag(s, target)
         await hub.send([target], "server_delete", {"id": sid(s)})
         await announce_server(s)
     await audit(s, me.id, "member_ban", name, body.reason.strip())

@@ -49,6 +49,7 @@ from .routes.chat_extra import router as chat_extra_router, scheduled_loop
 from .routes.painel import router as painel_router
 from .routes.moderacao import router as moderacao_router
 from .routes.acesso import router as acesso_router
+from .routes.vantagens import router as vantagens_router
 
 
 @asynccontextmanager
@@ -141,5 +142,5 @@ async def health() -> dict:
     return {"ok": True}
 
 
-for r in (auth_router, users_router, servers_router, messages_router, extras_router, session_router, files_router, realtime_router, voz_router, extras2_router, comandos_router, bots_router, uso_router, musica_router, discord_router, noites_router, templates_router, conquistas_router, minigames_router, recados_router, retro_router, loja_router, fantasy_router, ouvindo_router, chat_extra_router, painel_router, moderacao_router, acesso_router):
+for r in (auth_router, users_router, servers_router, messages_router, extras_router, session_router, files_router, realtime_router, voz_router, extras2_router, comandos_router, bots_router, uso_router, musica_router, discord_router, noites_router, templates_router, conquistas_router, minigames_router, recados_router, retro_router, loja_router, fantasy_router, ouvindo_router, chat_extra_router, painel_router, moderacao_router, acesso_router, vantagens_router):
     app.include_router(r)

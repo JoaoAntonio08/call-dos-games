@@ -19,6 +19,8 @@ export interface User {
   banner: Media | null;
   join_sound: string | null;
   created_at: string;
+  /** tag do servidor que a pessoa usa ao lado do nome */
+  tag?: { server_id: string; text: string; icon: string; color: string } | null;
   /** cor do nome ("" = tom da cor do perfil) */
   name_color: string;
   /** tema do cartão: [cima, baixo] ou [] */
@@ -71,6 +73,11 @@ export interface Role {
   color: string;
   position: number;
   perms: Perm[];
+  /** nome em cor sólida, degradê (color → color2) ou holográfico */
+  style?: "solid" | "gradient" | "holo";
+  color2?: string;
+  /** emoji ao lado do nome */
+  icon?: string;
 }
 
 export interface Member {
@@ -164,6 +171,12 @@ export interface Server {
   afk_timeout?: number;
   /** aviso padrão de mensagens do servidor */
   default_notify?: "all" | "mentions";
+  /** tag do servidor (até 4 letras + ícone + cor) */
+  tag?: { text: string; icon: string; color: string } | null;
+  /** fundo da página de convite */
+  invite_bg?: Media | null;
+  /** link de convite personalizado (/convite/<vanity>) */
+  vanity?: string | null;
   icon: Media | null;
   banner: Media | null;
   channels: Channel[];
