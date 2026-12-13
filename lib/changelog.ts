@@ -33,6 +33,50 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "3.0.1",
+    date: "2026-12-12",
+    title: "Mesa cheia",
+    summary: "Truco, Poker, Sem Piedade e Stop chegaram, os minijogos ganharam prateleiras e cada servidor tem o seu perfil. Ainda tem \"ouvindo agora\", enquetes, legenda na call e a rodada do Fantasy ao vivo.",
+    scene: "jogos",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Truco e Poker", text: "Truco paulista e mineiro, e Poker numa mesa de verdade, com feltro, lugares e fichas. Funciona no celular também." },
+          { title: "Sem Piedade e Stop", text: "Sem Piedade é o jogo de cartas de acumular: +2, +4, +99 e mãos com 200 cartas. No Stop, quem começa escolhe os campos." },
+          { title: "Quem chega assiste", text: "Entrou no meio da partida? Você assiste a mesa ao vivo e entra na próxima." },
+          { title: "Perfil por servidor", text: "Apelido, foto, banner, bio e fundo de nome diferentes em cada servidor, com selos conquistados ali e uma linha do tempo." },
+          { title: "Ouvindo agora", text: "A música que você está ouvindo aparece na lista de membros e no perfil. Vem do app do PC ou da sua conta do Spotify (essa funciona até no celular)." },
+          { title: "Enquetes e mensagens agendadas", text: "Use /votar para uma enquete rápida, agende mensagens para mais tarde e grave recados de voz curtos no chat." },
+          { title: "Mural de fixadas e busca", text: "As mensagens fixadas ganharam um mural, e dá para buscar no canal por pessoa, data, link ou imagem." },
+          { title: "Rodada ao vivo no Fantasy", text: "A aba Rodada mostra todos os jogos com placar, gols e cartões enquanto a bola rola." },
+          { title: "Legenda na call", text: "Vem desligada. Liga pelo botão Mais da call, e cada um escolhe em Configurações se a própria fala vira legenda. Nada é transcrito durante um sussurro." },
+          { title: "Só escutando", text: "Um fone no seu card avisa que você está só ouvindo." },
+          { title: "Status automático", text: "Ausente depois de um tempo parado e não perturbe jogando em tela cheia (no app de Windows). Escolha em Configurações." },
+          { title: "Painel do servidor", text: "Os admins veem a atividade do servidor: horas de call, canais mais usados e quem mais aparece." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { title: "Minijogos em prateleiras", text: "Palavras, Blefe e cartas, Música e mundo. Um filtro pelo tamanho da call apaga os jogos que pedem mais gente." },
+          { title: "Lista de membros", text: "No estilo do Discord: agrupada por cargo, mais limpa e com gaveta no celular." },
+          { title: "Fantasy", text: "A reserva é de graça e o preço dos jogadores segue a temporada de verdade." },
+          { title: "App de PC 2.2.0", text: "Mostra a música que toca no PC e liga o não perturbe em tela cheia. Ele se atualiza sozinho." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Invisível de verdade", text: "Quem está invisível não mostra mais música nem jogo." },
+          { title: "Recado de voz", text: "O áudio nunca sai sozinho, e trocar de canal cancela a gravação." },
+          { title: "Login no celular", text: "O botão do Google não passa mais da borda da tela." },
+          { title: "Sorteio de times", text: "Só vale se ninguém da call ficar de fora." },
+        ],
+      },
+    ],
+  },
+  {
     version: "3.0.0",
     date: "2026-12-11",
     title: "Fantasy da turma",
@@ -692,8 +736,8 @@ export interface Download {
 }
 
 export const DOWNLOADS: Download[] = [
-  { id: "windows", label: "Windows", version: "2.1.2", file: "Call-dos-Games-Windows-2.1.2.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
+  { id: "windows", label: "Windows", version: "2.2.0", file: "Call-dos-Games-Windows-2.2.0.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
   { id: "android", label: "Android", version: "1.2.0", file: "Call-dos-Games-Android-1.2.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
-  { id: "linux", label: "Linux (AppImage)", version: "2.1.2", file: "Call-dos-Games-Linux-2.1.2.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
-  { id: "linux-deb", label: "Linux (.deb)", version: "2.1.2", file: "Call-dos-Games-Linux-2.1.2.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
+  { id: "linux", label: "Linux (AppImage)", version: "2.2.0", file: "Call-dos-Games-Linux-2.2.0.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
+  { id: "linux-deb", label: "Linux (.deb)", version: "2.2.0", file: "Call-dos-Games-Linux-2.2.0.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
 ].map((d) => ({ ...d, url: LATEST_DOWNLOAD + d.file })) as Download[];
