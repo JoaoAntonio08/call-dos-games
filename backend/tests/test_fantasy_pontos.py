@@ -35,10 +35,10 @@ def test_red_card_does_not_also_count_yellow():
 
 
 def test_coach():
-    assert score_coach(2, 1).points == 3
-    assert score_coach(1, 1).points == 1
-    assert score_coach(0, 1).points == 0
-    assert score_coach(None, None).points == 0
+    # técnico: 10% da soma dos pontos de quem jogou pelo clube dele (o clube fez 60, ele faz 6)
+    assert score_coach([30.0, 20.0, 10.0]).points == 6
+    assert score_coach([4.0, -9.0]).points == -0.5, "clube que foi mal tira ponto do técnico"
+    assert score_coach([]).points == 0
     assert coach_id(819) == -819
 
 

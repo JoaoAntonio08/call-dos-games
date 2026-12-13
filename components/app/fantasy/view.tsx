@@ -2,7 +2,7 @@
 
 import { RoundPanel } from "./rodada";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownUp, Crown, RotateCcw, Search, ShieldPlus, Trash2 } from "lucide-react";
+import { ArrowDownUp, Crown, Gem, RotateCcw, Search, ShieldPlus, Trash2 } from "lucide-react";
 import { ApiError, api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { toast, useUI } from "@/lib/ui";
@@ -455,6 +455,7 @@ function TeamEditor({
       team: p ? (teams.get(p.team) ?? null) : null,
       price: priceOf(id),
       captain: id === draft.captain,
+      luxury: id === draft.luxury,
       noGame,
       overLimit: pricyIds.has(id),
     };
@@ -566,7 +567,7 @@ function TeamEditor({
       </div>
       <FormError>{error}</FormError>
       <p className="text-center text-[12px] text-oat/35">
-        Toque numa vaga vazia para escolher no mercado, ou num jogador para capitão, banco ou venda. ⚡ {BONUSES.ataque.rule}; {BONUSES.garcom.rule}.
+        Toque numa vaga vazia para escolher no mercado, ou num jogador para capitão, banco ou venda. ⚡ {BONUSES.ataque.rule}; {BONUSES.garcom.rule}. 💎 Reserva de luxo: se fizer mais que o pior titular da posição dele, entra no lugar (com a braçadeira, se era o capitão). O técnico faz 10% dos pontos do clube dele na rodada.
       </p>
 
       {menu && menuPlayer && (
@@ -582,6 +583,17 @@ function TeamEditor({
               }}
             >
               {draft.captain === menu.id ? "Já é o capitão" : "Fazer capitão"}
+            </MenuBtn>
+          )}
+          {menu.where === "reserva" && (
+            <MenuBtn
+              icon={<Gem />}
+              onClick={() => {
+                setDraft({ ...draft, luxury: draft.luxury === menu.id ? null : menu.id });
+                setMenu(null);
+              }}
+            >
+              {draft.luxury === menu.id ? "Tirar o luxo" : "Reserva de luxo"}
             </MenuBtn>
           )}
           {menu.where === "reserva" && (
@@ -611,7 +623,7 @@ function TeamEditor({
             <MenuBtn
               icon={<ShieldPlus />}
               onClick={() => {
-                setDraft({ ...draft, starters: draft.starters.filter((x) => x !== menu.id), reserves: [...draft.reserves, menu.id], captain: draft.captain === menu.id ? null : draft.captain });
+                setDraft({ ...draft, starters: draft.starters.filter((x) => x !== menu.id), reserves: [...draft.reserves, menu.id], captain: draft.captain === menu.id ? null : draft.captain, luxury: draft.luxury });
                 setMenu(null);
               }}
             >

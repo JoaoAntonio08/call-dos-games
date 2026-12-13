@@ -31,6 +31,7 @@ class Pedido:
     reserves: list[int]
     captain: int | None
     coach: int | None
+    luxury: int | None = None  # reserva de luxo (um dos reservas)
 
 
 def _br(v: float) -> str:
@@ -85,6 +86,8 @@ def validate(p: Pedido, pos_of: dict[int, str], price: dict[int, float] | None =
         if pos in seen:
             raise Invalid("Só um reserva por posição.")
         seen.add(pos)
+    if p.luxury is not None and p.luxury not in p.reserves:
+        raise Invalid("O reserva de luxo tem que ser um dos reservas.")
     if p.captain is None or p.captain not in p.starters:
         raise Invalid("O capitão tem que ser um titular.")
     if price is not None:
@@ -119,7 +122,8 @@ class Linha:
     points: float | None  # None = não jogou
     captain: bool = False
     from_bench: bool = False  # reserva que entrou
-    benched: bool = False  # titular que não jogou e foi substituído
+    benched: bool = False  # titular que saiu: não jogou, ou perdeu a vaga para o reserva de luxo (aí guarda os pontos que fez)
+    luxury: bool = False  # reserva de luxo que entrou
     bonus: float = 0.0  # bônus de setor (fora o capitão)
 
 
@@ -155,12 +159,45 @@ def _finish(lines: list[Linha], slots, total: float, goals, assists) -> Resultad
     return Resultado(round(total + extra, 2), lines, names)
 
 
+def apply_luxury(lines: list[Linha], slots: list[tuple[str, int | None]], bench: dict[str, int], luxury: int | None,
+                 pts: dict[int, float], mult: float) -> float:
+    """Reserva de luxo: se ele jogou, ainda está no banco (nenhum titular da posição precisou dele) e fez mais que o
+    pior titular da posição, entra no lugar desse titular, mesmo que o titular tenha jogado. Se o pior era o capitão,
+    o luxo herda a braçadeira (e o multiplicador). Devolve quanto o total muda."""
+    if luxury is None or luxury not in pts:
+        return 0.0
+    pos = next((p for p, pid in bench.items() if pid == luxury), None)
+    if pos is None:
+        return 0.0
+    out = [ln for ln in lines if ln.pos == pos and not ln.benched and not ln.from_bench and ln.points is not None]
+    if not out:
+        return 0.0
+
+    def raw(ln: Linha) -> float:
+        return ln.points / mult if ln.captain and mult else ln.points
+
+    worst = min(out, key=raw)
+    if pts[luxury] <= raw(worst):
+        return 0.0
+    cap = worst.captain
+    new = round(pts[luxury] * (mult if cap else 1.0), 2)
+    diff = new - worst.points
+    worst.benched, worst.captain = True, False
+    lines.insert(lines.index(worst) + 1, Linha(luxury, pos, new, captain=cap, from_bench=True, luxury=True))
+    slots[slots.index((pos, worst.player_id))] = (pos, luxury)
+    del bench[pos]
+    return diff
+
+
 def lineup_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str]], coach: int | None,
                   captain: int | None, played: dict[int, float], mult: float,
-                  goals: dict[int, int] | None = None, assists: dict[int, int] | None = None) -> Resultado:
+                  goals: dict[int, int] | None = None, assists: dict[int, int] | None = None,
+                  luxury: int | None = None) -> Resultado:
     """Pontos do time na rodada. played: pontos de quem jogou (quem não está aí não jogou).
 
-    O reserva entra no lugar do titular da mesma posição que não jogou (se o reserva jogou).
+    O reserva entra no lugar do titular da mesma posição que não jogou (se o reserva jogou); quem entrou,
+    nem que seja aos 90 do segundo tempo, jogou e fica. O reserva de luxo, além disso, toma a vaga do pior
+    titular da posição se fizer mais pontos (ver apply_luxury).
     O capitão multiplica; se ele não jogou, ninguém multiplica. goals/assists: para os bônus de setor.
     """
     bench = {pos: pid for pid, pos in reserves}
@@ -188,6 +225,7 @@ def lineup_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str
                 bench[pos] = sub  # não jogou também: continua no banco
             lines.append(Linha(pid, pos, None, captain=pid == captain))
             slots.append((pos, None))
+    total += apply_luxury(lines, slots, bench, luxury, played, mult)
     if coach is not None:
         pts = played.get(coach)
         lines.append(Linha(coach, TEC, pts))
@@ -200,7 +238,8 @@ def lineup_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str
 
 def partial_points(starters: list[tuple[int, str]], reserves: list[tuple[int, str]], coach: int | None, captain: int | None,
                    final: dict[int, float], done: set[int], live: dict[int, float], mult: float,
-                   goals: dict[int, int] | None = None, assists: dict[int, int] | None = None) -> Resultado:
+                   goals: dict[int, int] | None = None, assists: dict[int, int] | None = None,
+                   luxury: int | None = None) -> Resultado:
     """Parcial da rodada em andamento.
 
     done: jogadores cujo jogo já tem súmula final (vale a regra de fim: pontos completos e reserva no lugar de quem não jogou).
@@ -241,6 +280,11 @@ def partial_points(starters: list[tuple[int, str]], reserves: list[tuple[int, st
         else:
             add(pid, pos, None, captain=cap)
             slots.append((pos, None))
+    # o luxo só decide quando a posição inteira (ele e os titulares) já tem súmula final
+    if luxury is not None and luxury in done:
+        lpos = next((p for p, pid in bench.items() if pid == luxury), None)
+        if lpos is not None and all(pid in done for pid, p in starters if p == lpos):
+            total += apply_luxury(lines, slots, bench, luxury, {k: v for k, v in final.items() if k in done}, mult)
     if coach is not None:
         add(coach, "TEC", final.get(coach) if coach in done else live.get(coach))
     res = _finish(lines, slots, total, goals, assists)

@@ -333,7 +333,7 @@ async def ensure_squad(server_id: int, user_id: int, comp: str, season: int) -> 
 async def squad_out(server_id: int, user_id: int, comp: str, season: int) -> dict:
     db = pool()
     q = await db.fetchrow(
-        "SELECT name, cash, formation, captain, crest FROM fantasy_squads WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
+        "SELECT name, cash, formation, captain, luxury, crest FROM fantasy_squads WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4",
         server_id, user_id, comp, season,
     )
     picks = await db.fetch(
@@ -357,6 +357,7 @@ async def squad_out(server_id: int, user_id: int, comp: str, season: int) -> dic
         "value": value,
         "formation": q["formation"] if q else "4-3-3",
         "captain": q["captain"] if q else None,
+        "luxury": q["luxury"] if q else None,
         "crest": crest_of(q["crest"]) if q else None,
         "picks": [
             {"id": p["player_id"], "role": p["role"], "name": p["name"], "pos": p["pos"], "team": p["team_id"],
@@ -385,6 +386,7 @@ class TimeIn(BaseModel):
     reserves: list[int] = Field(default_factory=list, max_length=5)
     captain: int | None = None
     coach: int | None = None
+    luxury: int | None = None
     name: str | None = Field(default=None, max_length=40)
 
 
@@ -397,7 +399,7 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
     if rnd["status"] != "aberto":
         raise err(409, "O mercado está fechado. Espere a rodada acabar.")
     await ensure_squad(srv, me.id, comp, season)
-    p = Pedido(body.formation, list(body.starters), list(body.reserves), body.captain, body.coach)
+    p = Pedido(body.formation, list(body.starters), list(body.reserves), body.captain, body.coach, body.luxury)
     new_ids = set(p.starters) | set(p.reserves) | ({p.coach} if p.coach is not None else set())
     db = pool()
     async with db.acquire() as con, con.transaction():
@@ -461,10 +463,10 @@ async def salvar_time(server_id: str, comp: str, body: TimeIn, me: Auth = Curren
         )
         await con.execute(
             """
-            UPDATE fantasy_squads SET cash = $5, formation = $6, captain = $7, name = COALESCE($8, name), updated_at = now()
+            UPDATE fantasy_squads SET cash = $5, formation = $6, captain = $7, name = COALESCE($8, name), luxury = $9, updated_at = now()
             WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4
             """,
-            srv, me.id, comp, season, cash, p.formation, p.captain, (body.name or "").strip() or None,
+            srv, me.id, comp, season, cash, p.formation, p.captain, (body.name or "").strip() or None, p.luxury,
         )
     out = await squad_out(srv, me.id, comp, season)
     out.update({"comp": comp, "season": season, "rodada": rnd, "league": await league_cfg(srv), "formations": list(FORMACOES)})
@@ -621,7 +623,7 @@ async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = 
     if shown is None:
         raise err(403, "A escalação dos outros aparece quando o mercado fecha.")
     row = await pool().fetchrow(
-        "SELECT formation, captain, picks, points, detail FROM fantasy_lineups WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 AND round = $5",
+        "SELECT formation, captain, luxury, picks, points, detail FROM fantasy_lineups WHERE server_id = $1 AND user_id = $2 AND comp = $3 AND season = $4 AND round = $5",
         srv, uid, comp, season, shown,
     )
     if not row:
@@ -646,6 +648,7 @@ async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = 
         "round": shown,
         "formation": row["formation"],
         "captain": row["captain"],
+        "luxury": row["luxury"],
         "points": points,
         "live": live,
         # bônus de setor que o time ganhou na rodada
@@ -658,6 +661,9 @@ async def time_de(server_id: str, comp: str, user_id: str, rodada: int | None = 
                 "points": by_id.get(x["id"], {}).get("points"),
                 "from_bench": by_id.get(x["id"], {}).get("from_bench", False),
                 "benched": by_id.get(x["id"], {}).get("benched", False),
+                # o luxo entrou e tomou a vaga: a braçadeira pode ter ido com ele
+                "luxury": by_id.get(x["id"], {}).get("luxury", False),
+                "captain": by_id.get(x["id"], {}).get("captain", x["id"] == row["captain"]),
                 "bonus": by_id.get(x["id"], {}).get("bonus", 0.0),
             }
             for x in picks

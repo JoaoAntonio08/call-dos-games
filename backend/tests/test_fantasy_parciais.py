@@ -22,7 +22,8 @@ def test_live_points_from_scoreboard_events():
 
 
 def test_coach_live():
-    assert coach_live(2, 1) == 3 and coach_live(1, 1) == 1 and coach_live(0, 2) == 0 and coach_live(None, 0) is None
+    # 10% do que o clube está fazendo agora
+    assert coach_live([10.0, 5.0, -1.0]) == 1.4 and coach_live([]) == 0
 
 
 def test_partial_mixes_finished_live_and_not_started():
