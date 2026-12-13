@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  BadgeCheck, Bell, Bot, ChartColumn, Copy, Download as DownloadIcon, Gamepad2, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
-  Link2, Loader2, Lock, LogOut, Mic, Monitor, Palette, Play, Share2, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
+  Ban, BadgeCheck, Bell, Bot, ChartColumn, Copy, Download as DownloadIcon, Gamepad2, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
+  Link2, Loader2, Lock, LogOut, Mic, Monitor, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
@@ -23,7 +23,8 @@ import { keyName } from "./user-bar";
 import { BotsTab, DiscordTab, SteamSettings } from "./integracoes";
 import { DesktopAppSettings, DesktopGameSettings, hasDesktopApp } from "./jogo-app";
 import { ListeningSettings } from "./ouvindo";
-import { ChannelAccess, MemberRoles, RolesTab } from "./cargos";
+import { ChannelAccess, RolesTab } from "./cargos";
+import { AuditTab, AutoModTab, BansTab, MembersTable, SecurityTab } from "./moderacao";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
 import { PainelTab } from "./painel";
@@ -1813,7 +1814,16 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
           ["discord", "Ponte com o Discord", Link2],
         ] as SettingsTab[])
       : []),
-    ...(usage ? ([group("Moderação"), ["uso", "Uso da transmissão", Gauge]] as SettingsTab[]) : []),
+    ...(admin || usage ? [group("Moderação")] : []),
+    ...(admin
+      ? ([
+          ["seguranca", "Configurações de Segurança", ShieldCheck],
+          ["automod", "AutoMod", ShieldAlert],
+          ["auditoria", "Registro de auditoria", ScrollText],
+          ["banimentos", "Banimentos", Ban],
+        ] as SettingsTab[])
+      : []),
+    ...(usage ? ([["uso", "Uso da transmissão", Gauge]] as SettingsTab[]) : []),
     ...(admin ? ([group("Modelo"), ["modelo", "Modelo do servidor", LayoutTemplate]] as SettingsTab[]) : []),
   ];
   return (
@@ -1824,7 +1834,11 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
       {tab === "emojis" && <EmojisTab server={server} admin={admin} />}
       {tab === "canais" && <ChannelsTab server={server} />}
       {tab === "modelo" && <DiscordTemplateTab server={server} />}
-      {tab === "membros" && <MembersTab server={server} owner={role === "owner"} />}
+      {tab === "membros" && <MembersTable server={server} owner={role === "owner"} />}
+      {tab === "seguranca" && <SecurityTab server={server} />}
+      {tab === "automod" && <AutoModTab server={server} />}
+      {tab === "auditoria" && <AuditTab server={server} />}
+      {tab === "banimentos" && <BansTab server={server} />}
       {tab === "cargos" && <RolesTab server={server} />}
       {tab === "bots" && <BotBuilder server={server} />}
       {tab === "webhooks" && <BotsTab server={server} />}
@@ -2387,57 +2401,3 @@ function ChannelRow({ server, id, name, topic, type, limit }: { server: Server; 
   );
 }
 
-function MembersTab({ server, owner }: { server: Server; owner: boolean }) {
-  const me = useStore((s) => s.me)!;
-  return (
-    <div className="max-w-2xl">
-      <H>Membros</H>
-      <ul className="divide-y divide-oat/[0.06]">
-        {server.members.map((m) => (
-          <li key={m.user.id} className="flex items-center gap-3 py-2.5">
-            <Avatar name={m.user.display_name} avatar={m.user.avatar} accent={m.user.accent} size={36} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate font-semibold">{m.user.display_name}</span>
-              <span className="text-[12.5px] text-oat/45">@{m.user.username}</span>
-              <MemberRoles server={server} member={m} />
-              {m.role !== "member" && (m.roles?.length ?? 0) > 0 && (
-                <span className="mt-1 block text-[11.5px] text-oat/40">{m.role === "owner" ? "Dono" : "Admin"}: pode tudo, então os limites dos cargos não valem para ele.</span>
-              )}
-            </span>
-            {m.role === "owner" ? (
-              <span className="text-[13px] text-honey">Dono</span>
-            ) : owner ? (
-              <select
-                value={m.role}
-                onChange={async (e) => {
-                  const role = e.target.value;
-                  if (role === "owner" && !(await ask({ title: `Passar o servidor para ${m.user.display_name}?`, text: "Você vira admin e não consegue desfazer sozinho.", ok: "Passar a posse", danger: true }))) return;
-                  await api(`/servers/${server.id}/members/${m.user.id}`, { method: "PATCH", json: { role } }).catch((x) => toast(errorText(x)));
-                }}
-                className="rounded-[8px] bg-cocoa-0 px-2 py-1.5 text-[13px] outline-none"
-              >
-                <option value="member">Membro</option>
-                <option value="admin">Admin</option>
-                <option value="owner">Passar a posse</option>
-              </select>
-            ) : (
-              <span className="text-[13px] text-oat/55">{m.role === "admin" ? "Admin" : "Membro"}</span>
-            )}
-            {m.user.id !== me.id && m.role !== "owner" && (owner || m.role === "member") && (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!(await ask({ title: `Tirar ${m.user.display_name} do servidor?`, text: "A pessoa só volta com um convite novo.", ok: "Tirar", danger: true }))) return;
-                  await api(`/servers/${server.id}/members/${m.user.id}`, { method: "DELETE" }).catch((x) => toast(errorText(x)));
-                }}
-                className="press rounded-[8px] px-2 py-1.5 text-[13px] text-[#ff8f92] hover:bg-rust hover:text-oat"
-              >
-                Remover
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}

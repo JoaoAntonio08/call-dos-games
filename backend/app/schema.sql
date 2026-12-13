@@ -816,3 +816,26 @@ ALTER TABLE fantasy_matches ADD COLUMN IF NOT EXISTS live_clock TEXT NOT NULL DE
 -- reserva de luxo: um dos reservas que entra no lugar do pior titular da posição se fizer mais pontos
 ALTER TABLE fantasy_squads ADD COLUMN IF NOT EXISTS luxury BIGINT;
 ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS luxury BIGINT;
+
+-- moderação (como no Discord): registro de auditoria, banimentos, castigo, nível de verificação e AutoMod
+CREATE TABLE IF NOT EXISTS audit_log (
+    id          BIGINT PRIMARY KEY,
+    server_id   BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    actor_id    BIGINT REFERENCES users(id) ON DELETE SET NULL,   -- NULL = o próprio app (AutoMod)
+    action      TEXT NOT NULL,
+    target      TEXT NOT NULL DEFAULT '',                        -- nome do alvo na hora (pessoa, canal, cargo...)
+    detail      TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS audit_log_server_idx ON audit_log (server_id, id DESC);
+CREATE TABLE IF NOT EXISTS server_bans (
+    server_id   BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    by_id       BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (server_id, user_id)
+);
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS verification TEXT NOT NULL DEFAULT 'nenhum';
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS automod JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE members ADD COLUMN IF NOT EXISTS timeout_until TIMESTAMPTZ;

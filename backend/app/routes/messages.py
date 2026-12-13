@@ -291,6 +291,9 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
             reply = None
     from .comandos import is_private_command, run_command  # aqui para não dar ciclo
     from .bots import on_message
+    from ..moderacao import check_send
+
+    await check_send(ch, me.id, content)  # castigo, nível de verificação e AutoMod (só canal de servidor)
 
     private = ch["type"] in ("text", "dm") and is_private_command(content)
     msg = await post_message(cid, me.id, content, attachments=attachments, reply_to=None if private else reply, private=private)
