@@ -143,6 +143,10 @@ export interface Server {
   my_perms?: Perm[];
   /** frases de boas-vindas próprias, com {nome}; vazio = as padrão */
   welcome_lines: string[];
+  /** convites pausados: ninguém entra por link */
+  invites_paused?: boolean;
+  /** regras que quem entra precisa aceitar */
+  rules?: string[];
   icon: Media | null;
   banner: Media | null;
   channels: Channel[];

@@ -39,6 +39,9 @@ ACTIONS: dict[str, str] = {
     "sound_delete": "Apagou som",
     "automod_block": "AutoMod bloqueou",
     "moderation_update": "Mudou a moderação",
+    "access_update": "Mudou o acesso",
+    "request_approve": "Aprovou pedido de entrada",
+    "request_deny": "Recusou pedido de entrada",
 }
 
 
