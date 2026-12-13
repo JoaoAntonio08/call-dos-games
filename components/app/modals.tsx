@@ -25,6 +25,7 @@ import { DesktopAppSettings, DesktopGameSettings, hasDesktopApp } from "./jogo-a
 import { ListeningSettings } from "./ouvindo";
 import { ChannelAccess, RolesTab } from "./cargos";
 import { AccessTab, InvitesTab } from "./acesso";
+import { BANNER_COLORS, GamesEditor, ServerPreviewCard, TraitsEditor } from "./vitrine";
 import { AuditTab, AutoModTab, BansTab, MembersTable, SecurityTab } from "./moderacao";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
@@ -1807,7 +1808,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
   const usage = admin || !!server.my_perms?.includes("uso");
   const tabs: SettingsTab[] = [
     group(server.name),
-    ...(admin ? ([["geral", "Perfil do servidor", UserRound]] as SettingsTab[]) : []),
+    ...(admin ? ([["geral", "Perfil do servidor", UserRound], ["engajamento", "Engajamento", Sparkles]] as SettingsTab[]) : []),
     ["eu", "Seu perfil aqui", IdCard],
     ...(admin ? ([["canais", "Canais", Hash], ["painel", "Painel", ChartColumn]] as SettingsTab[]) : []),
     group("Expressões"),
@@ -1841,6 +1842,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
   return (
     <SettingsFrame title={server.name} tab={tab} setTab={setTab} tabs={tabs}>
       {tab === "geral" && <ServerGeneral server={server} owner={role === "owner"} />}
+      {tab === "engajamento" && <ServerEngagement server={server} />}
       {tab === "eu" && <MyServerProfile server={server} />}
       {tab === "sons" && <SoundsTab server={server} admin={admin} />}
       {tab === "emojis" && <EmojisTab server={server} admin={admin} />}
@@ -2010,15 +2012,20 @@ function MyServerProfile({ server }: { server: Server }) {
 
 function ServerGeneral({ server, owner }: { server: Server; owner: boolean }) {
   const router = useRouter();
-  const [f, setF] = useState({ name: server.name, description: server.description });
+  const saved = { name: server.name, description: server.description, banner_color: server.banner_color ?? "", traits: server.traits ?? [], games: server.games ?? [] };
+  const [edit, setEdit] = useState<typeof saved | null>(null);
+  const f = edit ?? saved;
+  const set = (p: Partial<typeof saved>) => setEdit({ ...f, ...p });
+  const dirty = edit !== null && JSON.stringify(edit) !== JSON.stringify(saved);
   const [busy, setBusy] = useState<string | null>(null);
-  const dirty = f.name !== server.name || f.description !== server.description;
 
   async function patch(p: Record<string, unknown>) {
     try {
       await api(`/servers/${server.id}`, { method: "PATCH", json: p });
+      return true;
     } catch (e) {
       toast(errorText(e));
+      return false;
     }
   }
   async function media(kind: "icon" | "banner", file: File) {
@@ -2032,42 +2039,179 @@ function ServerGeneral({ server, owner }: { server: Server; owner: boolean }) {
   }
 
   return (
-    <div className="max-w-xl">
-      <H>Visão geral</H>
-      <Section title="Ícone e capa" hint="Animados também valem. A capa aparece no topo da lista de canais.">
-        <div className="flex items-center gap-4">
-          <ServerIcon name={server.name} icon={server.icon} accent={server.accent} size={72} className="group" />
-          <div className="flex flex-wrap gap-2">
-            <FileButton accept="image/png,image/jpeg,image/gif,image/webp" onFile={(f) => void media("icon", f)} className="btn-ember h-9 px-3.5 text-[13.5px]">
-              <ImagePlus className="size-4" /> {busy === "icon" ? "Enviando…" : "Trocar ícone"}
-            </FileButton>
-            <FileButton accept="image/png,image/jpeg,image/gif,image/webp" onFile={(f) => void media("banner", f)}>
-              <ImagePlus className="size-4" /> {busy === "banner" ? "Enviando…" : "Trocar capa"}
-            </FileButton>
+    <div className="pb-16">
+      <H>Perfil do servidor</H>
+      <p className="-mt-4 mb-6 max-w-xl text-[14px] text-oat/55">Como o servidor aparece no convite e para quem chega. A prévia ao lado mostra na hora.</p>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div className="min-w-0">
+          <Section title="Nome">
+            <input className="field" value={f.name} maxLength={48} onChange={(e) => set({ name: e.target.value })} />
+          </Section>
+          <Section title="Ícone" hint="Animado também vale.">
+            <div className="flex items-center gap-4">
+              <ServerIcon name={server.name} icon={server.icon} accent={server.accent} size={64} className="group" />
+              <FileButton accept="image/png,image/jpeg,image/gif,image/webp" onFile={(file) => void media("icon", file)} className="btn-ember h-9 px-3.5 text-[13.5px]">
+                <ImagePlus className="size-4" /> {busy === "icon" ? "Enviando…" : "Trocar ícone"}
+              </FileButton>
+            </div>
+          </Section>
+          <Section title="Faixa" hint="A cor do topo do cartão. Se tiver capa, a capa aparece por cima.">
+            <Swatches value={f.banner_color} colors={BANNER_COLORS} onPick={(c) => set({ banner_color: c })} round={false} />
+            <div className="mt-3">
+              <FileButton accept="image/png,image/jpeg,image/gif,image/webp" onFile={(file) => void media("banner", file)}>
+                <ImagePlus className="size-4" /> {busy === "banner" ? "Enviando…" : server.banner ? "Trocar capa" : "Usar uma imagem de capa"}
+              </FileButton>
+            </div>
+          </Section>
+          <Section title="Características" hint="Até 5, com um emoji cada. Ajudam quem chega a entender a vibe da turma.">
+            <TraitsEditor value={f.traits} onChange={(traits) => set({ traits })} />
+          </Section>
+          <Section title="Descrição" hint="Aparece no convite e no cartão.">
+            <textarea className="field min-h-[80px]" value={f.description} maxLength={200} onChange={(e) => set({ description: e.target.value })} />
+          </Section>
+          <Section title="Jogos" hint="O que a turma joga. Até 10.">
+            <GamesEditor server={server} value={f.games} onChange={(games) => set({ games })} />
+          </Section>
+          <Section title="Cor do servidor" hint="Pinta os botões, links e destaques do app enquanto a turma está neste servidor.">
+            <Swatches value={server.accent} colors={ACCENTS} round={false} onPick={(c) => void patch({ accent: c })} />
+          </Section>
+          {owner && (
+            <Section title="Zona de perigo">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!(await ask({ title: `Apagar ${server.name}?`, text: "Todos os canais e mensagens vão junto, e não tem como desfazer.", ok: "Apagar servidor", danger: true, typeToConfirm: server.name }))) return;
+                  try {
+                    await api(`/servers/${server.id}`, { method: "DELETE" });
+                    closeModal();
+                    router.replace("/app");
+                  } catch (e) {
+                    toast(errorText(e));
+                  }
+                }}
+                className="press flex h-10 items-center gap-2 rounded-[12px] border border-rust/60 px-4 text-[14px] font-semibold text-[#ff8f92] hover:bg-rust hover:text-oat"
+              >
+                <Trash2 className="size-4" /> Apagar servidor
+              </button>
+            </Section>
+          )}
+        </div>
+        <div className="hidden lg:block">
+          <div className="sticky top-0">
+            <p className="label mb-3 text-oat/50">Prévia</p>
+            <ServerPreviewCard server={server} draft={f} />
           </div>
         </div>
-      </Section>
-      <Section title="Nome">
-        <input className="field" value={f.name} maxLength={48} onChange={(e) => setF({ ...f, name: e.target.value })} />
-      </Section>
-      <Section title="Descrição" hint="Aparece no convite.">
-        <textarea className="field min-h-[80px]" value={f.description} maxLength={200} onChange={(e) => setF({ ...f, description: e.target.value })} />
-      </Section>
-      <Section title="Cor do servidor" hint="Pinta os botões, links e destaques do app enquanto a turma está neste servidor.">
-        <Swatches value={server.accent} colors={ACCENTS} round={false} onPick={(c) => void patch({ accent: c })} />
+      </div>
+      {dirty && (
+        <div className="sticky bottom-0 mt-4 flex items-center gap-3 rounded-[14px] bg-cocoa-0 px-4 py-3 shadow-lg ring-1 ring-oat/10">
+          <span className="flex-1 text-[14px] text-oat/75">Tem mudança sem salvar.</span>
+          <button type="button" onClick={() => setEdit(null)} className="btn-quiet h-9 px-3 text-[13.5px]">
+            Desfazer
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              if (await patch(f)) {
+                setEdit(null);
+                toast("Perfil do servidor salvo.");
+              }
+            }}
+            className="btn-ember h-9 px-4 text-[13.5px]"
+          >
+            Salvar alterações
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Engajamento, como no Discord: mensagens do sistema, canal de ausentes, notificação padrão (e o que já era da turma: Hall e hype). */
+function ServerEngagement({ server }: { server: Server }) {
+  const texts = server.channels.filter((c) => c.type === "text");
+  const voices = server.channels.filter((c) => c.type === "voice");
+  async function patch(p: Record<string, unknown>) {
+    try {
+      await api(`/servers/${server.id}`, { method: "PATCH", json: p });
+    } catch (e) {
+      toast(errorText(e));
+    }
+  }
+  const pill = (on: boolean) => `press h-9 rounded-[10px] px-3 text-[14px] font-semibold ${on ? "bg-ember text-white" : "bg-cocoa-0 text-oat/70 hover:text-oat"}`;
+  return (
+    <div className="max-w-xl">
+      <H>Engajamento</H>
+      <Section title="Mensagens do sistema" hint="Onde o app avisa quem chegou e quem saiu.">
+        <select value={server.system_channel ?? ""} onChange={(e) => void patch({ system_channel: e.target.value })} aria-label="Canal de mensagens do sistema" className="field h-10 text-[14px]">
+          <option value="">Primeiro canal de texto{texts[0] ? ` (#${texts[0].name})` : ""}</option>
+          {texts.map((c) => (
+            <option key={c.id} value={c.id}>
+              #{c.name}
+            </option>
+          ))}
+        </select>
+        <div className="mt-3 divide-y divide-oat/[0.06] rounded-[14px] bg-cocoa-3 px-4">
+          {(
+            [
+              ["sys_welcome", "Mensagem de boas-vindas quando alguém entra", "Uma das frases de boas-vindas, escolhida ao acaso."],
+              ["sys_wave", "Botão para a turma dar oi", "Quem vê a boas-vindas pode responder com um 👋 num toque."],
+              ["sys_leave", "Avisar quando alguém sai do servidor", "Só quando a pessoa sai sozinha (expulsão e banimento ficam no registro)."],
+            ] as const
+          ).map(([key, label, hint]) => (
+            <div key={key} className="flex items-center gap-3 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-semibold">{label}</span>
+                <span className="block text-[12.5px] text-oat/50">{hint}</span>
+              </span>
+              <Toggle checked={server[key] ?? key !== "sys_leave"} onChange={(v) => void patch({ [key]: v })} label={label} />
+            </div>
+          ))}
+        </div>
       </Section>
       <WelcomeLines server={server} onSave={(welcome_lines) => patch({ welcome_lines }).then(() => toast("Boas-vindas salvas."))} />
+      <Section title="Canal de ausentes" hint="Quem fica em silêncio e sem mexer no app por esse tempo numa call vai para este canal sozinho.">
+        <select value={server.afk_channel ?? ""} onChange={(e) => void patch({ afk_channel: e.target.value })} aria-label="Canal de ausentes" className="field h-10 text-[14px]">
+          <option value="">Sem canal de ausentes</option>
+          {voices.map((c) => (
+            <option key={c.id} value={c.id}>
+              🔊 {c.name}
+            </option>
+          ))}
+        </select>
+        {server.afk_channel && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[13px] text-oat/55">Depois de</span>
+            {[1, 5, 15, 30, 60].map((n) => (
+              <button key={n} type="button" aria-pressed={(server.afk_timeout ?? 5) === n} onClick={() => void patch({ afk_timeout: n })} className={pill((server.afk_timeout ?? 5) === n)}>
+                {n === 60 ? "1 h" : `${n} min`}
+              </button>
+            ))}
+          </div>
+        )}
+      </Section>
+      <Section title="Notificação padrão" hint="Vale para todo mundo do servidor. Menções e conversa direta avisam sempre; cada um ainda pode silenciar o servidor.">
+        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Notificação padrão">
+          {(
+            [
+              ["all", "Todas as mensagens", "Som e aviso para tudo que chega."],
+              ["mentions", "Só @menções", "O resto só acende a bolinha de não lida."],
+            ] as const
+          ).map(([id, title, text]) => {
+            const on = (server.default_notify ?? "all") === id;
+            return (
+              <button key={id} type="button" role="radio" aria-checked={on} onClick={() => void patch({ default_notify: id })} className={`press rounded-[12px] px-4 py-3 text-left ring-1 ${on ? "bg-cocoa-4 ring-ember" : "bg-cocoa-3 ring-transparent hover:bg-cocoa-4"}`}>
+                <span className="block text-[14px] font-semibold">{title}</span>
+                <span className="block text-[12.5px] text-oat/55">{text}</span>
+              </button>
+            );
+          })}
+        </div>
+      </Section>
       <Section title="Hall da Fama" hint="Quantas pessoas diferentes precisam reagir (sem contar quem escreveu) para a mensagem entrar no Hall.">
         <div className="flex flex-wrap gap-1.5">
           {[1, 2, 3, 4, 5, 7, 10].map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => void patch({ hall_threshold: n })}
-              className={`press h-9 min-w-9 rounded-[10px] px-3 text-[14px] font-semibold tabular-nums ${
-                server.hall_threshold === n ? "bg-ember text-white" : "bg-cocoa-0 text-oat/70 hover:text-oat"
-              }`}
-            >
+            <button key={n} type="button" onClick={() => void patch({ hall_threshold: n })} className={`${pill(server.hall_threshold === n)} min-w-9 tabular-nums`}>
               {n}
             </button>
           ))}
@@ -2086,47 +2230,12 @@ function ServerGeneral({ server, owner }: { server: Server; owner: boolean }) {
               [0, "Desligado"],
             ] as const
           ).map(([n, label]) => (
-            <button
-              key={n}
-              type="button"
-              aria-pressed={(server.hype_cooldown ?? 120) === n}
-              onClick={() => void patch({ hype_cooldown: n })}
-              className={`press h-9 rounded-[10px] px-3 text-[14px] font-semibold ${
-                (server.hype_cooldown ?? 120) === n ? "bg-ember text-white" : "bg-cocoa-0 text-oat/70 hover:text-oat"
-              }`}
-            >
+            <button key={n} type="button" aria-pressed={(server.hype_cooldown ?? 120) === n} onClick={() => void patch({ hype_cooldown: n })} className={pill((server.hype_cooldown ?? 120) === n)}>
               {label}
             </button>
           ))}
         </div>
       </Section>
-      {dirty && (
-        <div className="flex justify-end gap-2 py-2">
-          <button type="button" onClick={() => void patch(f).then(() => toast("Servidor salvo."))} className="btn-ember h-10 px-5 text-[14px]">
-            Salvar alterações
-          </button>
-        </div>
-      )}
-      {owner && (
-        <Section title="Zona de perigo">
-          <button
-            type="button"
-            onClick={async () => {
-              if (!(await ask({ title: `Apagar ${server.name}?`, text: "Todos os canais e mensagens vão junto, e não tem como desfazer.", ok: "Apagar servidor", danger: true, typeToConfirm: server.name }))) return;
-              try {
-                await api(`/servers/${server.id}`, { method: "DELETE" });
-                closeModal();
-                router.replace("/app");
-              } catch (e) {
-                toast(errorText(e));
-              }
-            }}
-            className="press flex h-10 items-center gap-2 rounded-[12px] border border-rust/60 px-4 text-[14px] font-semibold text-[#ff8f92] hover:bg-rust hover:text-oat"
-          >
-            <Trash2 className="size-4" /> Apagar servidor
-          </button>
-        </Section>
-      )}
     </div>
   );
 }

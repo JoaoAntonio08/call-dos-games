@@ -147,6 +147,23 @@ export interface Server {
   invites_paused?: boolean;
   /** regras que quem entra precisa aceitar */
   rules?: string[];
+  created_at?: string;
+  /** faixa colorida do perfil do servidor (quando não tem capa) */
+  banner_color?: string;
+  /** até 5 características com emoji */
+  traits?: { emoji: string; label: string }[];
+  /** jogos que a turma joga */
+  games?: string[];
+  /** canal onde o app escreve os avisos (null = primeiro canal de texto) */
+  system_channel?: string | null;
+  sys_welcome?: boolean;
+  sys_wave?: boolean;
+  sys_leave?: boolean;
+  /** canal de voz para onde vai quem fica ausente na call */
+  afk_channel?: string | null;
+  afk_timeout?: number;
+  /** aviso padrão de mensagens do servidor */
+  default_notify?: "all" | "mentions";
   icon: Media | null;
   banner: Media | null;
   channels: Channel[];
@@ -203,7 +220,7 @@ export interface Message {
   channel_id: string;
   author: User | null;
   content: string;
-  kind: "default" | "join" | "system" | "hall" | "hype" | "poll";
+  kind: "default" | "join" | "leave" | "system" | "hall" | "hype" | "poll";
   attachments: Attachment[];
   /** está no mural de fixadas do canal */
   pinned?: boolean;

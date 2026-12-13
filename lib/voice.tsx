@@ -577,6 +577,37 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  /* ---------------- canal de ausentes: calado e sem mexer no app pelo tempo do servidor, vai sozinho para lá ---------------- */
+  const lastActive = useRef(0);
+  const sharing = !!local?.screen || !!local?.camera;
+  useEffect(() => {
+    // falar, entrar numa call ou mostrar tela/câmera conta como presença
+    lastActive.current = Date.now();
+  }, [talking, channelId, sharing]);
+  useEffect(() => {
+    const bump = () => {
+      lastActive.current = Date.now();
+    };
+    const events = ["pointerdown", "keydown", "wheel", "pointermove"] as const;
+    for (const e of events) window.addEventListener(e, bump, { passive: true });
+    const timer = window.setInterval(() => {
+      const cid = channelRef.current;
+      if (!cid) return;
+      const server = Object.values(useStore.getState().servers).find((x) => x.channels.some((c) => c.id === cid));
+      const afk = server?.afk_channel;
+      if (!server || !afk || afk === cid || !server.channels.some((c) => c.id === afk)) return;
+      if (Date.now() - lastActive.current < (server.afk_timeout ?? 5) * 60_000) return;
+      lastActive.current = Date.now();
+      const where = server.channels.find((c) => c.id === afk)?.name ?? "ausentes";
+      toast(`Você ficou um tempo sem falar nem mexer no app, então foi para ${where}.`);
+      void joinRef.current(afk);
+    }, 20_000);
+    return () => {
+      for (const e of events) window.removeEventListener(e, bump);
+      window.clearInterval(timer);
+    };
+  }, []);
+
   /* ---------------- ensurdecer: corta o mic junto, como no Discord ---------------- */
   const micBeforeDeaf = useRef(true);
   const setDeaf = useCallback(
