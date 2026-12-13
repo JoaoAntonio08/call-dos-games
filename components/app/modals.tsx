@@ -354,7 +354,7 @@ function SettingsFrame({
   return (
     <Modal open onClose={closeModal} label={title} className="flex h-[min(760px,calc(100svh-24px))] w-[min(1000px,100%)] flex-col overflow-hidden sm:flex-row">
       <nav className="flex shrink-0 gap-1 overflow-x-auto bg-cocoa-1 p-3 sm:w-[232px] sm:flex-col sm:gap-0.5 sm:overflow-y-auto sm:p-4">
-        <p className="label hidden px-2 pb-1 text-oat/40 sm:block">{title}</p>
+        {!tabs[0]?.[0].startsWith("#") && <p className="label hidden px-2 pb-1 text-oat/40 sm:block">{title}</p>}
         {tabs.map(([id, label, Icon], i) =>
           id.startsWith("#") ? (
             <p key={id} className={`label hidden px-2 pb-1 text-oat/40 sm:block ${i ? "mt-3 border-t border-oat/[0.06] pt-3" : ""}`}>
