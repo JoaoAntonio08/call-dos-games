@@ -128,6 +128,8 @@ export interface Squad {
   value: number;
   formation: string;
   captain: number | null;
+  /** reserva de luxo (um dos reservas) */
+  luxury?: number | null;
   crest: MyCrest | null;
   picks: Pick[];
   history: { round: number; points: number | null }[];
@@ -195,6 +197,10 @@ export interface LineupPick {
   points: number | null;
   from_bench: boolean;
   benched: boolean;
+  /** reserva de luxo que entrou (tomou a vaga do pior titular da posição) */
+  luxury?: boolean;
+  /** quem ficou com a braçadeira no fim (o luxo herda a do capitão que ele tirou) */
+  captain?: boolean;
   /** bônus de setor (ataque, garçom), fora o capitão */
   bonus?: number;
 }
@@ -228,7 +234,12 @@ export interface Draft {
   reserves: number[];
   coach: number | null;
   captain: number | null;
+  /** reserva de luxo: um dos reservas; no fim da rodada entra no lugar do pior titular da posição se fizer mais */
+  luxury: number | null;
 }
+
+/** O luxo só vale enquanto está no banco. */
+const keepLux = (d: Draft): Draft => (d.luxury !== null && !d.reserves.includes(d.luxury) ? { ...d, luxury: null } : d);
 
 export function draftFrom(s: Squad): Draft {
   return {
@@ -237,6 +248,7 @@ export function draftFrom(s: Squad): Draft {
     reserves: s.picks.filter((p) => p.role === "reserva").map((p) => p.id),
     coach: s.picks.find((p) => p.role === "tecnico")?.id ?? null,
     captain: s.captain,
+    luxury: s.luxury ?? null,
   };
 }
 
@@ -245,7 +257,7 @@ export function draftIds(d: Draft): number[] {
 }
 
 export function sameDraft(a: Draft, b: Draft): boolean {
-  const key = (d: Draft) => JSON.stringify([d.formation, [...d.starters].sort(), [...d.reserves].sort(), d.coach, d.captain]);
+  const key = (d: Draft) => JSON.stringify([d.formation, [...d.starters].sort(), [...d.reserves].sort(), d.coach, d.captain, keepLux(d).luxury]);
   return key(a) === key(b);
 }
 
@@ -275,26 +287,26 @@ export function addToDraft(d: Draft, p: { id: number; pos: Pos }, pos: PosOf): D
 }
 
 export function removeFromDraft(d: Draft, id: number): Draft {
-  return {
+  return keepLux({
     ...d,
     starters: d.starters.filter((x) => x !== id),
     reserves: d.reserves.filter((x) => x !== id),
     coach: d.coach === id ? null : d.coach,
     captain: d.captain === id ? null : d.captain,
-  };
+  });
 }
 
 /** Troca titular e reserva da mesma posição. */
 export function swapBench(d: Draft, reserve: number, pos: PosOf): Draft {
   const p = pos(reserve);
   const starter = d.starters.find((id) => pos(id) === p);
-  if (starter === undefined) return { ...d, reserves: d.reserves.filter((x) => x !== reserve), starters: [...d.starters, reserve] };
-  return {
+  if (starter === undefined) return keepLux({ ...d, reserves: d.reserves.filter((x) => x !== reserve), starters: [...d.starters, reserve] });
+  return keepLux({
     ...d,
     starters: d.starters.map((x) => (x === starter ? reserve : x)),
     reserves: d.reserves.map((x) => (x === reserve ? starter : x)),
     captain: d.captain === starter ? null : d.captain,
-  };
+  });
 }
 
 /** Quem o saldo paga: titulares e técnico. Reserva não custa (como no Cartola). */

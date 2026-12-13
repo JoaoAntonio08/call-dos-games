@@ -813,3 +813,6 @@ CREATE INDEX IF NOT EXISTS call_hours_server_idx ON call_hours (server_id, hour)
 
 -- Fantasy: relógio do jogo rolando, para acompanhar a rodada ao vivo
 ALTER TABLE fantasy_matches ADD COLUMN IF NOT EXISTS live_clock TEXT NOT NULL DEFAULT '';
+-- reserva de luxo: um dos reservas que entra no lugar do pior titular da posição se fizer mais pontos
+ALTER TABLE fantasy_squads ADD COLUMN IF NOT EXISTS luxury BIGINT;
+ALTER TABLE fantasy_lineups ADD COLUMN IF NOT EXISTS luxury BIGINT;

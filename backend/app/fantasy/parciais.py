@@ -15,7 +15,7 @@ import time
 
 from .escalacao import partial_points
 from .liga import DEFAULT_MULT, goals_assists, played_in
-from .pontos import TABELA, coach_id, score_player, split_tackles
+from .pontos import TABELA, coach_id, score_coach, score_player, split_tackles
 from .rodadas import round_matches, team_tackles
 LIVE_KIND = {"gol": "G", "amarelo": "CA", "vermelho": "CV", "gol_contra": "GC"}
 CACHE_SECONDS = 30.0
@@ -57,10 +57,9 @@ def reconcile(sheet: dict[int, dict], events: list[dict], live: dict[int, float]
                 goals[pid] = goals.get(pid, 0) + extra
 
 
-def coach_live(gf: int | None, ga: int | None) -> float | None:
-    if gf is None or ga is None:
-        return None
-    return TABELA["V"] if gf > ga else TABELA["E"] if gf == ga else 0.0
+def coach_live(team_points: list[float]) -> float:
+    """Técnico na parcial: 10% do que o clube dele está fazendo agora."""
+    return score_coach(team_points).points
 
 
 async def round_state(db, comp: str, season: int, rnd: int) -> dict:
@@ -105,10 +104,6 @@ async def round_state(db, comp: str, season: int, rnd: int) -> dict:
             for e in events:
                 if e.get("kind") == "gol" and e.get("player") is not None:
                     goals[int(e["player"])] = goals.get(int(e["player"]), 0) + 1
-        for team, gf, ga in ((r["home"], r["home_goals"], r["away_goals"]), (r["away"], r["away_goals"], r["home_goals"])):
-            c = coach_live(gf, ga)
-            if team is not None and c is not None:
-                live[coach_id(team)] = c
     players = await db.fetch(
         "SELECT id, team_id FROM fantasy_players WHERE team_id = ANY($1::bigint[])", list(done_teams | live_teams)
     )
@@ -117,6 +112,9 @@ async def round_state(db, comp: str, season: int, rnd: int) -> dict:
     for p in players:
         if p["team_id"] in live_teams and p["id"] not in done:
             live.setdefault(p["id"], 0.0)
+    # técnico de time em jogo: 10% do que os jogadores do clube fizeram até agora
+    for team in live_teams - done_teams:
+        live[coach_id(team)] = coach_live([live[p["id"]] for p in players if p["team_id"] == team and p["id"] in live])
     out = {"final": final, "done": done, "live": live, "goals": goals, "assists": assists}
     _cache[key] = (time.monotonic(), out)
     return out
@@ -153,7 +151,7 @@ def lineup_partial(lineup: dict, state: dict, mult: float):
     reserves = [(x["id"], x["pos"]) for x in picks if x["role"] == "reserva"]
     coach = next((x["id"] for x in picks if x["role"] == "tecnico"), None)
     return partial_points(starters, reserves, coach, lineup["captain"], state["final"], state["done"], state["live"], mult,
-                          state["goals"], state["assists"])
+                          state["goals"], state["assists"], luxury=lineup.get("luxury"))
 
 
 async def partials(db, server_id: int, comp: str, season: int, rnd: int) -> dict[int, object]:
@@ -161,7 +159,7 @@ async def partials(db, server_id: int, comp: str, season: int, rnd: int) -> dict
     state = await round_state(db, comp, season, rnd)
     rows = await db.fetch(
         """
-        SELECT l.user_id, l.captain, l.picks, COALESCE(g.captain_mult, $5) AS mult
+        SELECT l.user_id, l.captain, l.luxury, l.picks, COALESCE(g.captain_mult, $5) AS mult
         FROM fantasy_lineups l LEFT JOIN fantasy_leagues g ON g.server_id = l.server_id
         WHERE l.server_id = $1 AND l.comp = $2 AND l.season = $3 AND l.round = $4
         """,

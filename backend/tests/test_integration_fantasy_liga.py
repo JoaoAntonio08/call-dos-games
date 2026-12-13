@@ -118,8 +118,8 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
             rk = r.json()
             assert rk["live"] is True and rk["shown_round"] == 32
             owner_row = next(p for p in rk["people"] if p["user"]["id"] == str(owner))
-            # o técnico é de um dos times do jogo: empate parcial vale 1
-            assert owner_row["round_points"] == pytest.approx(16 + 1)
+            # o técnico é do clube do capitão: faz 10% do que o clube fez até agora (o gol do capitão, 8)
+            assert owner_row["round_points"] == pytest.approx(16 + 0.8)
             r = await client.get(f"/servers/{srv}/fantasy/BSA/time/{owner}", headers=h_friend)
             assert r.json()["live"] is True
             assert next(p for p in r.json()["picks"] if p["id"] == body["captain"])["points"] == 16
@@ -140,8 +140,8 @@ async def test_league_config_ranking_and_hidden_lineups(monkeypatch):
             )
             rk = (await client.get(f"/servers/{srv}/fantasy/BSA/ranking", headers=h_friend)).json()
             owner_row = next(p for p in rk["people"] if p["user"]["id"] == str(owner))
-            # sozinho no time, o capitão leva os 10 desarmes; (8 + 0,8 + 10) × 2 + empate do técnico
-            assert owner_row["round_points"] == pytest.approx((8 + 0.8 + 10) * 2 + 1)
+            # sozinho no time, o capitão leva os 10 desarmes; (8 + 0,8 + 10) × 2 + 10% disso para o técnico do clube
+            assert owner_row["round_points"] == pytest.approx((8 + 0.8 + 10) * 2 + (8 + 0.8 + 10) * 0.1)
             await db.execute("DELETE FROM fantasy_player_stats WHERE match_id = $1", match32)
             await db.execute("UPDATE fantasy_matches SET sheet_at = NULL WHERE id = $1", match32)
             parciais._cache.clear()

@@ -128,6 +128,11 @@ async def test_market_and_my_team(monkeypatch):
                 r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=pricier)
                 assert r.status_code == 400 and "titular mais barato" in r.json()["error"]
             assert t["name"] == "Os Brabos" and len(t["picks"]) == 13 and t["captain"] == body["captain"]
+            # reserva de luxo: só um dos reservas; fica salvo e volta na tela
+            r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=dict(body, luxury=body["starters"][0]))
+            assert r.status_code == 400 and "luxo" in r.json()["error"]
+            r = await client.put(f"/servers/{srv}/fantasy/BSA/time", headers=h_me, json=dict(body, luxury=body["reserves"][0]))
+            assert r.status_code == 200 and r.json()["luxury"] == body["reserves"][0]
 
             # a posição do jogador muda depois (elenco da ESPN corrigiu): no meu time ele segue na da compra
             moved = body["starters"][1]

@@ -56,6 +56,8 @@ export interface SlotData {
   price?: number;
   points?: number | null;
   captain?: boolean;
+  /** reserva de luxo (marcado no banco, ou que entrou) */
+  luxury?: boolean;
   fromBench?: boolean;
   benched?: boolean;
   /** o time dele não joga nesta rodada (jogo adiado) */
@@ -128,6 +130,11 @@ function Slot({ s, pos, show, onClick, dim, hint }: { s?: SlotData; pos: Pos; sh
         {!!s.bonus && (
           <span className="absolute -bottom-1 -left-2 grid size-[18px] place-items-center rounded-full bg-[#ffd24a] text-[10px] shadow ring-2 ring-black/30" title={`Bônus de setor +${s.bonus}`}>
             ⚡
+          </span>
+        )}
+        {s.luxury && !s.captain && (
+          <span className="absolute -right-2 -top-1 grid size-[18px] place-items-center rounded-full bg-[#b892ff] text-[10px] font-black text-[#1d0b3d] shadow ring-2 ring-black/30" title="Reserva de luxo">
+            L
           </span>
         )}
         {s.fromBench && (

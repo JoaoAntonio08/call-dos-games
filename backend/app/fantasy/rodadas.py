@@ -89,6 +89,7 @@ async def _score_match(db, m) -> None:
     )
     home_team = await _home_team(db, m["id"])
     ds = split_tackles([(ln["player_id"], ln["team_id"], ln["pos"], ln["minutes"]) for ln in lines], team_tackles(m["tackles"]))
+    club: dict[int, list[float]] = {}
     async with db.acquire() as con, con.transaction():
         for ln in lines:
             stats = ln["stats"] if isinstance(ln["stats"], dict) else json.loads(ln["stats"] or "{}")
@@ -96,12 +97,14 @@ async def _score_match(db, m) -> None:
             conceded = m["away_goals"] if is_home else m["home_goals"]
             sc = score_player(stats, ln["pos"], ln["minutes"], conceded, ds.get(ln["player_id"], 0.0))
             await _save_score(con, m, ln["player_id"], is_home, sc.points, sc.scouts, ln["minutes"])
+            if ln["minutes"] > 0:
+                club.setdefault(ln["team_id"], []).append(sc.points)
         for t in teams:
             tid = t["team_id"]
             is_home = tid == home_team
-            gf, ga = (m["home_goals"], m["away_goals"]) if is_home else (m["away_goals"], m["home_goals"])
             await _ensure_coach(con, tid)
-            sc = score_coach(gf, ga)
+            # técnico: 10% do que o clube dele fez no jogo
+            sc = score_coach(club.get(tid, []))
             await _save_score(con, m, coach_id(tid), is_home, sc.points, sc.scouts, 90)
         await con.execute("UPDATE fantasy_matches SET scored = true WHERE id = $1", m["id"])
 

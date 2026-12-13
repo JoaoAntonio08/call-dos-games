@@ -75,3 +75,63 @@ def test_reserve_that_did_not_play_stays_out():
     res = lineup_points(starters, [(20, "GOL")], None, None, played, 1.5)
     assert res.total == 10.0
     assert not any(x.from_bench for x in res.lines)
+
+
+# ---------------------------------------------------------------- reserva de luxo
+
+
+def _xi():
+    return [(i, POS[i]) for i in XI]
+
+
+def test_luxury_takes_the_worst_starter_even_if_he_played():
+    # todos jogaram; o pior zagueiro fez 1, o luxo (zagueiro) fez 6: entra no lugar dele
+    played = {i: 3.0 for i in XI}
+    played[2] = 1.0
+    played[21] = 6.0
+    zag = [i for i in XI if POS[i] == "ZAG"]
+    assert 2 in zag
+    res = lineup_points(_xi(), [(21, "ZAG")], None, None, played, 2.0, luxury=21)
+    assert res.total == 10 * 3 + 6
+    out = next(x for x in res.lines if x.player_id == 2)
+    assert out.benched and out.points == 1.0, "quem saiu guarda os pontos que fez, mas não conta"
+    lux = next(x for x in res.lines if x.player_id == 21)
+    assert lux.from_bench and lux.luxury
+
+
+def test_luxury_does_not_enter_when_worse_and_normal_reserve_still_works():
+    played = {i: 3.0 for i in XI}
+    played[21] = 2.0
+    res = lineup_points(_xi(), [(21, "ZAG")], None, None, played, 2.0, luxury=21)
+    assert res.total == 33 and not any(x.luxury for x in res.lines)
+    # titular que entrou aos 90 (fez 0) fica, se o reserva comum não é o luxo
+    played = {i: 3.0 for i in XI}
+    played[2] = 0.0
+    played[21] = 9.0
+    res = lineup_points(_xi(), [(21, "ZAG")], None, None, played, 2.0)
+    assert res.total == 30 and not any(x.from_bench for x in res.lines), "jogou, nem que seja 1 minuto: o reserva comum não entra"
+    # titular que não jogou: o luxo entra como reserva normal
+    played.pop(2)
+    res = lineup_points(_xi(), [(21, "ZAG")], None, None, played, 2.0, luxury=21)
+    assert res.total == 30 + 9 and [x.player_id for x in res.lines if x.benched] == [2]
+
+
+def test_luxury_inherits_the_captain():
+    played = {i: 3.0 for i in XI}
+    cap = 2  # zagueiro capitão, foi o pior da posição
+    played[cap] = 1.0
+    played[21] = 5.0
+    res = lineup_points(_xi(), [(21, "ZAG")], None, cap, played, 2.0, luxury=21)
+    # o capitão fez 1 (x2 = 2); o luxo entra com a braçadeira: 5 x 2 = 10
+    assert res.total == 10 * 3 + 10
+    lux = next(x for x in res.lines if x.player_id == 21)
+    assert lux.captain and lux.points == 10
+    assert not next(x for x in res.lines if x.player_id == cap).captain
+
+
+def test_luxury_must_be_a_reserve():
+    import pytest as _pt
+
+    p = Pedido("4-3-3", list(XI), [21], XI[0], 12, luxury=XI[1])
+    with _pt.raises(Invalid):
+        validate(p, {**POS, 21: "ZAG", 12: "TEC"})

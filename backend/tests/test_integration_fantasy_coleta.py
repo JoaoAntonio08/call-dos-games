@@ -173,10 +173,17 @@ async def test_round_closes_and_prices_move():
         # 4 jogos pontuados, com os dois técnicos de cada
         assert await db.fetchval("SELECT count(*) FROM fantasy_matches WHERE scored") == 4
         assert await db.fetchval("SELECT count(*) FROM fantasy_scores WHERE player_id < 0") == 8
-        # técnicos do jogo com súmula de verdade: quem venceu ganha 3, quem perdeu 0 (ou 1 e 1 no empate)
+        # técnicos do jogo com súmula de verdade: cada um faz 10% do que os jogadores do clube dele fizeram
         m = await db.fetchrow("SELECT id, home_goals, away_goals FROM fantasy_matches WHERE espn_id = 401841276")
-        coach = sorted(r["points"] for r in await db.fetch("SELECT points FROM fantasy_scores WHERE match_id = $1 AND player_id < 0", m["id"]))
-        assert coach == ([1, 1] if m["home_goals"] == m["away_goals"] else [0, 3])
+        rows = await db.fetch(
+            """SELECT s.player_id, s.points, st.team_id FROM fantasy_scores s
+               LEFT JOIN fantasy_player_stats st ON st.match_id = s.match_id AND st.player_id = s.player_id
+               WHERE s.match_id = $1 AND (s.player_id < 0 OR s.minutes > 0)""",
+            m["id"],
+        )
+        for r in [x for x in rows if x["player_id"] < 0]:
+            club = sum(x["points"] for x in rows if x["player_id"] > 0 and x["team_id"] == -r["player_id"])
+            assert r["points"] == pytest.approx(club * 0.1, abs=0.01)
         # todo mundo dos times do campeonato tem preço (jogadores e técnicos)
         assert await db.fetchval("SELECT count(*) FROM fantasy_prices WHERE player_id < 0") == 8
         assert await db.fetchval("SELECT count(*) FROM fantasy_prices") > 8 + 2 * 18  # a fonte falsa só traz jogadores de 2 times

@@ -26,7 +26,7 @@ async def snapshot(db, comp: str, season: int, rnd: int) -> int:
 async def _snapshot(db, comp: str, season: int, rnd: int) -> int:
     rows = await db.fetch(
         """
-        SELECT q.server_id, q.user_id, q.formation, q.captain, q.cash,
+        SELECT q.server_id, q.user_id, q.formation, q.captain, q.luxury, q.cash,
                COALESCE(json_agg(json_build_object('id', k.player_id, 'pos', COALESCE(k.pos, p.pos), 'role', k.role, 'price', fp.price))
                         FILTER (WHERE k.player_id IS NOT NULL), '[]') AS picks
         FROM fantasy_squads q
@@ -34,7 +34,7 @@ async def _snapshot(db, comp: str, season: int, rnd: int) -> int:
         LEFT JOIN fantasy_players p ON p.id = k.player_id
         LEFT JOIN fantasy_prices fp ON fp.comp = q.comp AND fp.season = q.season AND fp.player_id = k.player_id
         WHERE q.comp = $1 AND q.season = $2
-        GROUP BY q.server_id, q.user_id, q.formation, q.captain, q.cash
+        GROUP BY q.server_id, q.user_id, q.formation, q.captain, q.luxury, q.cash
         """,
         comp, season,
     )
@@ -45,10 +45,12 @@ async def _snapshot(db, comp: str, season: int, rnd: int) -> int:
             continue  # time incompleto não joga a rodada
         done = await db.fetchval(
             """
-            INSERT INTO fantasy_lineups (server_id, user_id, comp, season, round, formation, captain, picks, cash)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9) ON CONFLICT DO NOTHING RETURNING round
+            INSERT INTO fantasy_lineups (server_id, user_id, comp, season, round, formation, captain, luxury, picks, cash)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $8::jsonb, $9) ON CONFLICT DO NOTHING RETURNING round
             """,
             r["server_id"], r["user_id"], comp, season, rnd, r["formation"], r["captain"], json.dumps(picks), r["cash"],
+            # o luxo só vale se ainda está no banco
+            r["luxury"] if any(x["id"] == r["luxury"] and x["role"] == "reserva" for x in picks) else None,
         )
         n += done is not None
     return n
@@ -80,7 +82,7 @@ def compute(lineup: dict, played: dict[int, float], mult: float, goals: dict[int
     starters = [(x["id"], x["pos"]) for x in picks if x["role"] == "titular"]
     reserves = [(x["id"], x["pos"]) for x in picks if x["role"] == "reserva"]
     coach = next((x["id"] for x in picks if x["role"] == "tecnico"), None)
-    return lineup_points(starters, reserves, coach, lineup["captain"], played, mult, goals, assists)
+    return lineup_points(starters, reserves, coach, lineup["captain"], played, mult, goals, assists, lineup.get("luxury"))
 
 
 async def score_lineups(db, comp: str, season: int, rnd: int, match_ids: list[int]) -> int:
@@ -88,7 +90,7 @@ async def score_lineups(db, comp: str, season: int, rnd: int, match_ids: list[in
     goals, assists = await goals_assists(db, match_ids)
     rows = await db.fetch(
         """
-        SELECT l.server_id, l.user_id, l.captain, l.picks, COALESCE(g.captain_mult, $4) AS mult
+        SELECT l.server_id, l.user_id, l.captain, l.luxury, l.picks, COALESCE(g.captain_mult, $4) AS mult
         FROM fantasy_lineups l LEFT JOIN fantasy_leagues g ON g.server_id = l.server_id
         WHERE l.comp = $1 AND l.season = $2 AND l.round = $3
         """,

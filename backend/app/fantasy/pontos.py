@@ -29,9 +29,11 @@ TABELA: dict[str, float] = {
     "CV": -3.0,    # cartão vermelho
     "GC": -3.0,    # gol contra
     "DS": 1.0,     # desarme (estimado: os desarmes certos do time divididos por setor)
-    "V": 3.0,      # técnico: vitória
-    "E": 1.0,      # técnico: empate
+    "V": 3.0,      # vitória (só para estimar o preço do técnico)
+    "E": 1.0,      # empate (idem)
 }
+# o técnico faz essa fatia da soma dos pontos dos jogadores do clube dele que entraram em campo
+COACH_SHARE = 0.10
 
 NOMES: dict[str, str] = {
     "G": "Gol", "A": "Assistência", "FD": "Finalização no gol", "FF": "Finalização para fora", "FT": "Bola na trave",
@@ -117,16 +119,9 @@ def score_player(stats: dict[str, int], pos: str | None, minutes: int, conceded:
     return Score(_total(scouts), scouts)
 
 
-def score_coach(goals_for: int | None, goals_against: int | None) -> Score:
-    if goals_for is None or goals_against is None:
-        return Score(0.0)
-    if goals_for > goals_against:
-        scouts = {"V": 1}
-    elif goals_for == goals_against:
-        scouts = {"E": 1}
-    else:
-        scouts = {}
-    return Score(_total(scouts), scouts)
+def score_coach(club_points: list[float]) -> Score:
+    """10% da soma dos pontos de quem jogou pelo clube do técnico no jogo (pode ser negativo, como os jogadores)."""
+    return Score(round(sum(club_points) * COACH_SHARE, 2))
 
 
 def coach_id(team_id: int) -> int:
