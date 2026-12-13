@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Ban, BadgeCheck, Bell, Bot, ChartColumn, Copy, Download as DownloadIcon, Gamepad2, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
-  Link2, Loader2, Lock, LogOut, Mic, Monitor, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
+  Ban, BadgeCheck, Bell, Bot, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
+  Link2, Loader2, Lock, LogOut, MailPlus, Mic, Monitor, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
@@ -24,6 +24,7 @@ import { BotsTab, DiscordTab, SteamSettings } from "./integracoes";
 import { DesktopAppSettings, DesktopGameSettings, hasDesktopApp } from "./jogo-app";
 import { ListeningSettings } from "./ouvindo";
 import { ChannelAccess, RolesTab } from "./cargos";
+import { AccessTab, InvitesTab } from "./acesso";
 import { AuditTab, AutoModTab, BansTab, MembersTable, SecurityTab } from "./moderacao";
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
@@ -80,6 +81,13 @@ function CreateServer() {
       if (mode === "create") s = await api<Server>("/servers", { json: { name } });
       else {
         const c = code.trim().replace(/.*\/convite\//, "").replace(/[^a-z0-9]/gi, "");
+        // servidor com regras ou que aprova a entrada: a página do convite mostra essas etapas
+        const p = await api<{ rules: string[]; join_mode: string }>(`/invites/${c}`);
+        if (p.rules.length || p.join_mode === "pedido") {
+          closeModal();
+          router.push(`/convite/${c}`);
+          return;
+        }
         s = await api<Server>(`/invites/${c}/join`, { method: "POST" });
       }
       useStore.setState((st) => ({ servers: { ...st.servers, [s.id]: s }, serverOrder: st.serverOrder.includes(s.id) ? st.serverOrder : [...st.serverOrder, s.id] }));
@@ -160,7 +168,9 @@ function Invite({ server }: { server: Server }) {
           </h2>
           <CloseButton onClick={closeModal} />
         </div>
-        <p className="mt-1 text-[14px] text-oat/55">Manda esse link no grupo. Quem abrir cria a conta (ou entra) e já cai aqui dentro.</p>
+        <p className="mt-1 text-[14px] text-oat/55">
+          {server.invites_paused ? "Os convites estão pausados pela moderação. Quando voltarem, o link aparece aqui." : "Manda esse link no grupo. Quem abrir cria a conta (ou entra) e já cai aqui dentro."}
+        </p>
         <div className="mt-5 flex gap-2">
           <input readOnly value={link || "Gerando convite…"} className="field h-11 flex-1 text-[14px]" onFocus={(e) => e.target.select()} />
           <button
@@ -1808,6 +1818,8 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
           group("Pessoas"),
           ["membros", "Membros", Users],
           ["cargos", "Cargos", BadgeCheck],
+          ["convites", "Convites", MailPlus],
+          ["acesso", "Acesso", DoorOpen],
           group("Apps"),
           ["bots", "Bots", Bot],
           ["webhooks", "Integrações", Webhook],
@@ -1835,6 +1847,8 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
       {tab === "canais" && <ChannelsTab server={server} />}
       {tab === "modelo" && <DiscordTemplateTab server={server} />}
       {tab === "membros" && <MembersTable server={server} owner={role === "owner"} />}
+      {tab === "convites" && <InvitesTab server={server} />}
+      {tab === "acesso" && <AccessTab server={server} />}
       {tab === "seguranca" && <SecurityTab server={server} />}
       {tab === "automod" && <AutoModTab server={server} />}
       {tab === "auditoria" && <AuditTab server={server} />}

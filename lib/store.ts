@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { api, ApiError, GATEWAY_URL, getToken, setToken } from "./api";
+import { toast } from "./ui";
 import type { Bootstrap, DiscordVoiceMember, Dm, Friend, Game, HallEntry, Listening, Me, Message, NowPlaying, Presence, QueueItem, Server, Show, User, VoiceMember } from "./types";
 
 interface ChannelMessages {
@@ -489,6 +490,14 @@ function handleEvent(t: string, d: any) {
           ...Object.fromEntries(d.members.map((m: { user: User }) => [m.user.id, { status: m.user.status, custom_status: m.user.custom_status }])),
         },
       }));
+      break;
+    case "join_request": {
+      const name = get().servers[d.server_id]?.name;
+      toast(`Pedido novo para entrar${name ? ` em ${name}` : ""}. Veja em Configurações do servidor > Acesso.`);
+      break;
+    }
+    case "join_denied":
+      toast(`Seu pedido para entrar em ${d.name} não foi aceito.`);
       break;
     case "server_delete":
       set((s) => {

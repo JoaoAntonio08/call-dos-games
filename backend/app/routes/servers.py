@@ -144,6 +144,8 @@ async def server_full(server_id: int) -> dict:
         "hype_cooldown": s["hype_cooldown"],
         "everyone_perms": list(s["everyone_perms"] or []),
         "welcome_lines": list(s["welcome_lines"] or []),
+        "invites_paused": s["invites_paused"],
+        "rules": list(s["rules"] or []),
         "icon": media(s["icon_id"], s["icon_animated"]),
         "banner": media(s["banner_id"], s["banner_animated"]),
         "channels": [channel_out(c) for c in channels],
@@ -613,6 +615,7 @@ async def delete_channel(channel_id: str, me: Auth = CurrentUser) -> dict:
 class InviteIn(BaseModel):
     max_uses: int | None = None
     expires_hours: int | None = None
+    roles: list[str] = []  # cargos que a pessoa ganha ao entrar por este convite (só admin escolhe)
 
 
 def new_code() -> str:
@@ -623,12 +626,17 @@ def new_code() -> str:
 @router.post("/servers/{server_id}/invites")
 async def create_invite(server_id: str, body: InviteIn, me: Auth = CurrentUser) -> dict:
     s = parse_id(server_id)
-    await require_member(s, me.id)
+    role = await require_member(s, me.id)
+    if await pool().fetchval("SELECT invites_paused FROM servers WHERE id = $1", s):
+        raise err(403, "Os convites deste servidor estão pausados.")
+    roles = await _role_ids(s, body.roles) if body.roles and role in ("owner", "admin") else []
+    max_uses = body.max_uses if body.max_uses and 0 < body.max_uses <= 1000 else None
+    hours = body.expires_hours if body.expires_hours and 0 < body.expires_hours <= 24 * 30 else None
     code = new_code()
-    expires = datetime.now(timezone.utc) + timedelta(hours=body.expires_hours) if body.expires_hours else None
+    expires = datetime.now(timezone.utc) + timedelta(hours=hours) if hours else None
     await pool().execute(
-        "INSERT INTO invites (code, server_id, creator_id, max_uses, expires_at) VALUES ($1,$2,$3,$4,$5)",
-        code, s, me.id, body.max_uses, expires,
+        "INSERT INTO invites (code, server_id, creator_id, max_uses, expires_at, roles) VALUES ($1,$2,$3,$4,$5,$6)",
+        code, s, me.id, max_uses, expires, list(roles),
     )
     await audit(s, me.id, "invite_create", code)
     return {"code": code}
@@ -640,11 +648,11 @@ async def list_invites(server_id: str, me: Auth = CurrentUser) -> list[dict]:
     s = parse_id(server_id)
     role = await require_member(s, me.id)
     rows = await pool().fetch(
-        """SELECT i.code, i.uses, i.max_uses, i.expires_at, i.created_at, i.creator_id, u.display_name
+        """SELECT i.code, i.uses, i.max_uses, i.expires_at, i.created_at, i.creator_id, i.roles, u.display_name
            FROM invites i LEFT JOIN users u ON u.id = i.creator_id
            WHERE i.server_id = $1 AND (i.expires_at IS NULL OR i.expires_at > now()) AND (i.max_uses IS NULL OR i.uses < i.max_uses)
              AND ($2 OR i.creator_id = $3)
-           ORDER BY i.created_at DESC LIMIT 50""",
+           ORDER BY i.created_at DESC LIMIT 100""",
         s, role in ("owner", "admin"), me.id,
     )
     return [
@@ -655,6 +663,8 @@ async def list_invites(server_id: str, me: Auth = CurrentUser) -> list[dict]:
             "expires_at": r["expires_at"],
             "created_at": r["created_at"],
             "by": r["display_name"],
+            "creator_id": sid(r["creator_id"]) if r["creator_id"] else None,
+            "roles": [sid(x) for x in r["roles"]],
             "mine": r["creator_id"] == me.id,
         }
         for r in rows
@@ -679,7 +689,8 @@ async def revoke_invite(server_id: str, code: str, me: Auth = CurrentUser) -> di
 
 async def valid_invite(code: str) -> Any:
     inv = await pool().fetchrow(
-        """SELECT i.*, s.name, s.description, s.icon_id, s.banner_id, f.animated AS icon_animated, b.animated AS banner_animated
+        """SELECT i.*, s.name, s.description, s.icon_id, s.banner_id, s.invites_paused, s.join_mode, s.rules,
+                  f.animated AS icon_animated, b.animated AS banner_animated
            FROM invites i JOIN servers s ON s.id = i.server_id
            LEFT JOIN files f ON f.id = s.icon_id LEFT JOIN files b ON b.id = s.banner_id
            WHERE i.code = $1""",
@@ -689,6 +700,8 @@ async def valid_invite(code: str) -> Any:
         inv["max_uses"] and inv["uses"] >= inv["max_uses"]
     ):
         raise err(404, "Esse convite não vale mais. Peça um novo para a turma.")
+    if inv["invites_paused"]:
+        raise err(404, "Os convites deste servidor estão pausados por enquanto. Tente de novo mais tarde.")
     return inv
 
 
@@ -712,33 +725,60 @@ async def preview_invite(code: str) -> dict:
             "online": online,
         },
         "inviter": inviter,
+        "join_mode": inv["join_mode"],
+        "rules": list(inv["rules"] or []),
     }
 
 
+class JoinIn(BaseModel):
+    accept_rules: bool = False
+    message: str = Field(default="", max_length=300)  # o recado do pedido de entrada
+
+
+async def add_member(s: int, user_id: int, roles: list[int], code: str | None) -> None:
+    """Põe a pessoa no servidor (com os cargos do convite), conta o uso e dá as boas-vindas."""
+    await pool().execute("INSERT INTO members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, user_id)
+    if roles:
+        valid = await pool().fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", s, roles)
+        for r in valid:
+            await pool().execute("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", s, user_id, r["id"])
+    if code:
+        await pool().execute("UPDATE invites SET uses = uses + 1 WHERE code = $1", code)
+    # recado de boas-vindas no primeiro canal de texto
+    first_text = await pool().fetchval("SELECT id FROM channels WHERE server_id = $1 AND type = 'text' ORDER BY position, id LIMIT 1", s)
+    if first_text:
+        from .messages import post_message  # import tardio: evita ciclo
+
+        await post_message(first_text, user_id, "", kind="join")
+    from .bots import on_join  # import tardio: evita ciclo
+
+    await on_join(s, user_id)
+    await announce_server(s)
+    await hub.send([user_id], "server_create", await server_out(s, user_id))
+
+
 @router.post("/invites/{code}/join")
-async def join_invite(code: str, me: Auth = CurrentUser) -> dict:
+async def join_invite(code: str, body: JoinIn | None = None, me: Auth = CurrentUser) -> dict:
+    body = body or JoinIn()
     inv = await valid_invite(code)
     s = inv["server_id"]
+    if await role_in(s, me.id):
+        return await server_out(s, me.id)
     if await pool().fetchval("SELECT 1 FROM server_bans WHERE server_id = $1 AND user_id = $2", s, me.id):
         raise err(403, "Você foi banido deste servidor.")
-    if not await role_in(s, me.id):
-        await pool().execute("INSERT INTO members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, me.id)
-        await pool().execute("UPDATE invites SET uses = uses + 1 WHERE code = $1", inv["code"])
-        # recado de boas-vindas no primeiro canal de texto
-        first_text = await pool().fetchval(
-            "SELECT id FROM channels WHERE server_id = $1 AND type = 'text' ORDER BY position, id LIMIT 1", s
+    if inv["rules"] and not body.accept_rules:
+        raise err(400, "Leia e aceite as regras do servidor para entrar.")
+    if inv["join_mode"] == "pedido":
+        await pool().execute(
+            """INSERT INTO join_requests (server_id, user_id, invite_code, message) VALUES ($1, $2, $3, $4)
+               ON CONFLICT (server_id, user_id) DO UPDATE SET message = EXCLUDED.message, invite_code = EXCLUDED.invite_code""",
+            s, me.id, inv["code"], body.message.strip(),
         )
-        if first_text:
-            from .messages import post_message  # import tardio: evita ciclo
-
-            await post_message(first_text, me.id, "", kind="join")
-        from .bots import on_join  # import tardio: evita ciclo
-
-        await on_join(s, me.id)
-        await announce_server(s)
-    out = await server_out(s, me.id)
-    await hub.send([me.id], "server_create", out)
-    return out
+        admins = [r["user_id"] for r in await pool().fetch("SELECT user_id FROM members WHERE server_id = $1 AND role IN ('owner', 'admin')", s)]
+        await hub.send(admins, "join_request", {"server_id": sid(s)})
+        return {"pending": True, "server": {"id": sid(s), "name": inv["name"]}}
+    await add_member(s, me.id, list(inv["roles"] or []), inv["code"])
+    return await server_out(s, me.id)
 
 
 # ------------------------------------------------------------------ soundboard

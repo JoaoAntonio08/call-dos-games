@@ -839,3 +839,17 @@ CREATE TABLE IF NOT EXISTS server_bans (
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS verification TEXT NOT NULL DEFAULT 'nenhum';
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS automod JSONB NOT NULL DEFAULT '{}';
 ALTER TABLE members ADD COLUMN IF NOT EXISTS timeout_until TIMESTAMPTZ;
+
+-- convites e acesso (como no Discord): pausar convites, cargos dados pelo convite, entrada mediante pedido e regras na entrada
+ALTER TABLE invites ADD COLUMN IF NOT EXISTS roles BIGINT[] NOT NULL DEFAULT '{}';
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS invites_paused BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS join_mode TEXT NOT NULL DEFAULT 'convite';  -- convite | pedido
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS rules TEXT[] NOT NULL DEFAULT '{}';
+CREATE TABLE IF NOT EXISTS join_requests (
+    server_id   BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    invite_code TEXT,
+    message     TEXT NOT NULL DEFAULT '',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (server_id, user_id)
+);
