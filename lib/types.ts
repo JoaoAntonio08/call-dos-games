@@ -398,6 +398,8 @@ export interface AchievementTrack {
   value: number;
   max: number;
   steps: AchievementStep[];
+  /** lado da aba: "call" (call e tela) ou "jogos" */
+  group?: string;
 }
 export interface SecretAchievement {
   code: string;
@@ -408,6 +410,8 @@ export interface SecretAchievement {
   rewards?: RewardInfo[];
   rarity?: Rarity;
   unlocked: boolean;
+  /** "call", "jogos", "fantasy" ou "especial" */
+  group?: string;
 }
 
 /** O que chega do servidor quando algo é liberado (evento "conquista"). */

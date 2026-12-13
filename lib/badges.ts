@@ -71,6 +71,10 @@ export const REWARD_RARITY: Record<string, Rarity> = {
   "plate:founder": "raro",
   "plate:founder_gold": "epico",
   "deco:coroa": "epico",
+  "plate:vitoria": "comum",
+  "nameplate:arena": "raro",
+  "plate:veterano": "epico",
+  "deco:louros": "lendario",
   "plate:coruja": "lendario",
   "deco:lua": "lendario",
   "effect:vagalumes": "lendario",
@@ -83,6 +87,14 @@ export const REWARD_RARITY: Record<string, Rarity> = {
   "name:neon": "lendario",
   "plate:globo": "lendario",
   "deco:orbita": "lendario",
+  "plate:truco": "lendario",
+  "plate:allin": "lendario",
+  "plate:sempiedade": "lendario",
+  "plate:stop": "lendario",
+  "plate:telepata": "lendario",
+  "plate:mito": "lendario",
+  "plate:campeao": "lendario",
+  "nameplate:gramado": "lendario",
   "plate:pioneiro": "epico",
   "nameplate:pioneiro": "epico",
 };
@@ -90,11 +102,14 @@ export const REWARD_RARITY: Record<string, Rarity> = {
 const HIDDEN_UNTIL_UNLOCKED = new Set([
   "plate:coruja", "deco:lua", "effect:vagalumes", "plate:maratona", "nameplate:brasa", "plate:impostor", "name:glitch",
   "plate:ouvido", "deco:notas", "name:neon", "plate:globo", "deco:orbita", "plate:pioneiro", "nameplate:pioneiro",
+  "plate:truco", "plate:allin", "plate:sempiedade", "plate:stop", "plate:telepata", "plate:mito", "plate:campeao", "nameplate:gramado",
 ]);
 export const rarityOf = (reward: string): Rarity => REWARD_RARITY[reward] ?? "comum";
 
 /** Placas da vitrine do perfil. "holo" brilha e muda de cor com o mouse; "lenda" é das secretas. */
-export type PlateIcon = "crown" | "radio" | "users" | "moon" | "timer" | "mask" | "music" | "globe" | "rocket";
+export type PlateIcon =
+  | "crown" | "radio" | "users" | "moon" | "timer" | "mask" | "music" | "globe" | "rocket"
+  | "trophy" | "spade" | "coins" | "flame" | "pencil" | "brain" | "star";
 export const PLATES: Record<string, { title: string; sub: string; tone: "prata" | "ouro" | "holo" | "lenda" | "cosmos"; icon: PlateIcon }> = {
   live: { title: "Na tela", sub: "1 h transmitindo", tone: "prata", icon: "radio" },
   streamer: { title: "Streamer", sub: "25 h transmitindo", tone: "holo", icon: "radio" },
@@ -108,14 +123,23 @@ export const PLATES: Record<string, { title: string; sub: string; tone: "prata" 
   ouvido: { title: "Ouvido absoluto", sub: "Acertou 15 músicas", tone: "lenda", icon: "music" },
   globo: { title: "Globo na mão", sub: "Cravou o lugar da foto", tone: "lenda", icon: "globe" },
   pioneiro: { title: "Pioneiro da turma", sub: "Na turma desde o primeiro ano", tone: "cosmos", icon: "rocket" },
+  vitoria: { title: "Vitoriosa", sub: "5 partidas vencidas", tone: "prata", icon: "trophy" },
+  veterano: { title: "Veterano das mesas", sub: "50 partidas vencidas", tone: "holo", icon: "trophy" },
+  truco: { title: "Zap na manga", sub: "Venceu 10 partidas de Truco", tone: "lenda", icon: "spade" },
+  allin: { title: "Tudo ou nada", sub: "Foi de all-in e levou o pote", tone: "lenda", icon: "coins" },
+  sempiedade: { title: "Sem dó", sub: "Jogou um +99", tone: "lenda", icon: "flame" },
+  stop: { title: "Mão rápida", sub: "Venceu 5 partidas de Stop", tone: "lenda", icon: "pencil" },
+  telepata: { title: "Mente aberta", sub: "Venceu 3 vezes como telepata", tone: "lenda", icon: "brain" },
+  mito: { title: "Mito", sub: "Mito da rodada 3 vezes no Fantasy", tone: "lenda", icon: "star" },
+  campeao: { title: "Campeão do Fantasy", sub: "Ganhou uma temporada da liga", tone: "lenda", icon: "trophy" },
 };
 
 /** Molduras da foto (components/app/deco.tsx desenha cada uma). */
-export const DECOS: Record<string, string> = { live: "No ar", coroa: "Coroa", lua: "Lua cheia", notas: "Notas musicais", orbita: "Órbita" };
+export const DECOS: Record<string, string> = { live: "No ar", coroa: "Coroa", lua: "Lua cheia", notas: "Notas musicais", orbita: "Órbita", louros: "Louros" };
 /** Efeitos que passam por cima do cartão de perfil. */
 export const EFFECTS: Record<string, string> = { aurora: "Aurora", vagalumes: "Vaga-lumes" };
 /** Fundos do nome na lista de membros. */
-export const NAMEPLATES: Record<string, string> = { cinema: "Sessão de cinema", brasa: "Brasa", pioneiro: "Pioneiro" };
+export const NAMEPLATES: Record<string, string> = { cinema: "Sessão de cinema", brasa: "Brasa", pioneiro: "Pioneiro", arena: "Arena", gramado: "Gramado" };
 
 type SlotOption = { value: string; label: string; rarity: Rarity; secret: boolean };
 const opt = (slot: string, value: string, label: string): SlotOption => ({

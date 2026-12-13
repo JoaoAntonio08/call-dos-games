@@ -33,6 +33,34 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "3.0.2",
+    date: "2026-12-13",
+    title: "Sala de troféus",
+    summary: "A aba Conquistas virou uma sala de troféus, com vitórias nos minijogos e secretas novas. No Fantasy chegaram o reserva de luxo e o técnico que pontua com o clube.",
+    scene: "conquistas",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Partidas vencidas", text: "Toda vitória em minijogo conta, em qualquer call. Com 5, 25, 50 e 100 vitórias você libera uma placa, um fundo de nome, uma placa holográfica e a moldura Louros." },
+          { title: "Secretas novas", text: "Sete conquistas escondidas no Truco, Poker, Sem Piedade, Stop, Telepatia e Fantasy. Como liberar? Descubra jogando." },
+          { title: "Reserva de luxo", text: "Marque um reserva como luxo. Se ele fizer mais pontos que o pior titular da posição, entra no lugar dele, mesmo que o titular tenha jogado. Se o pior era o capitão, o luxo herda a braçadeira." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { title: "Aba Conquistas", text: "Mostra quanto você já tem, a próxima conquista mais perto, filtros por tema e as secretas numa galeria." },
+          { title: "Técnico no Fantasy", text: "Agora faz 10% dos pontos dos jogadores do clube dele que entraram em campo. Clube que vai mal também tira ponto." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [{ title: "Sem Piedade", text: "As vitórias agora contam no ranking do mês do servidor." }],
+      },
+    ],
+  },
+  {
     version: "3.0.1",
     date: "2026-12-12",
     title: "Mesa cheia",

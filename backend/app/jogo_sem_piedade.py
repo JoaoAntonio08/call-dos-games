@@ -110,6 +110,24 @@ class SemPiedade(Game):
             self.schedule(TURN_SECONDS, self.timeout)
 
     async def timeout(self) -> None:
+        await self._timeout()
+        await self._rewards()
+
+    async def act(self, uid: int, body: "ActIn") -> dict[str, Any] | None:
+        out = await self._act(uid, body)
+        await self._rewards()
+        return out
+
+    async def _rewards(self) -> None:
+        """Vitória (vale para o mês e as conquistas) e o +99 jogado (secreta)."""
+        who = getattr(self, "played99", None)
+        self.played99 = None
+        if who is not None:
+            await self.give("mais99", who)
+        if self.phase == "end" and self.winner is not None:
+            await self.give("win", self.winner)
+
+    async def _timeout(self) -> None:
         """Demorou: compra o que deve (ou 1) e a vez passa."""
         uid = self.current()
         if uid is None:
@@ -242,7 +260,7 @@ class SemPiedade(Game):
         return True
 
     # ------------------------------------------------------------ ações
-    async def act(self, uid: int, body: "ActIn") -> dict[str, Any] | None:
+    async def _act(self, uid: int, body: "ActIn") -> dict[str, Any] | None:
         a = body.action
         if a == "nova":
             if self.phase != "end":
@@ -321,6 +339,8 @@ class SemPiedade(Game):
             if target is None:
                 raise err(400, "Escolha com quem trocar a mão.")
         hand.remove(card)
+        if card["kind"] == "d99":
+            self.played99 = uid  # só conta a jogada que valeu (sem cor escolhida ela volta com erro)
         self.discard.append(card)
         self.color = color
         self.drew = None

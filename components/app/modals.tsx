@@ -794,58 +794,187 @@ function useAchievements() {
 
 const fmtAmount = (n: number, unit: string) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")}${unit ? ` ${unit}` : ""}`;
 
+type AchFilter = "todas" | "call" | "jogos" | "fantasy" | "secretas";
+const ACH_FILTERS: { id: AchFilter; label: string }[] = [
+  { id: "todas", label: "Todas" },
+  { id: "call", label: "Call e tela" },
+  { id: "jogos", label: "Jogos" },
+  { id: "fantasy", label: "Fantasy" },
+  { id: "secretas", label: "Secretas" },
+];
+
+/** A etapa trancada mais perto de sair (pela fração que falta), para o "próxima" do topo. */
+function nextStep(tracks: AchievementTrack[]) {
+  let best: { track: AchievementTrack; at: number; label: string; left: number } | null = null;
+  for (const t of tracks) {
+    const st = t.steps.find((s) => !s.unlocked);
+    if (!st) continue;
+    const left = (st.at - t.value) / st.at;
+    if (!best || left < best.left) best = { track: t, at: st.at, label: st.label, left };
+  }
+  return best;
+}
+
 function AchievementsTab() {
   const { data, error } = useAchievements();
   const me = useStore((s) => s.me)!;
-  const hidden = Math.max(0, (data?.secrets_total ?? 0) - (data?.secrets?.length ?? 0));
+  const [filter, setFilter] = useState<AchFilter>("todas");
+  const [open, setOpen] = useState<string | null>(null);
+  const tracks = data?.tracks ?? [];
+  const secrets = data?.secrets ?? [];
+  const secretsTotal = data?.secrets_total ?? 0;
+  const hidden = Math.max(0, secretsTotal - secrets.length);
+  const steps = tracks.flatMap((t) => t.steps);
+  const done = steps.filter((s) => s.unlocked).length + secrets.length;
+  const total = steps.length + secretsTotal;
+  const byRarity = (Object.keys(RARITY) as Rarity[]).map((r) => ({
+    r,
+    n:
+      steps.filter((s) => s.unlocked && (s.rarity ?? rarityOf(s.reward)) === r).length +
+      secrets.filter((s) => (s.rarity ?? rarityOf(s.reward)) === r).length,
+  }));
+  const next = nextStep(tracks);
+  const shownTracks = filter === "todas" ? tracks : filter === "secretas" || filter === "fantasy" ? [] : tracks.filter((t) => (t.group ?? "call") === filter);
+  const shownSecrets = filter === "todas" || filter === "secretas" ? secrets : secrets.filter((s) => (s.group ?? "jogos") === filter);
+  const showMystery = filter === "todas" || filter === "secretas";
+  const opened = [...secrets, ...(data?.specials ?? [])].find((s) => s.code === open);
+  const pct = total ? done / total : 0;
   return (
-    <div className="max-w-2xl">
+    <div className="max-w-3xl">
       <H>Conquistas</H>
-      <p className="-mt-3 mb-4 text-[14px] text-oat/60">
-        As horas contam sozinhas quando você está numa call com mais alguém. Cada etapa libera um enfeite; escolha o que mostrar em Perfil → Enfeites de conquista.
-      </p>
-      <div className="mb-5 flex flex-wrap gap-1.5">
-        {(Object.keys(RARITY) as Rarity[]).map((r) => (
-          <RarityTag key={r} rarity={r} />
-        ))}
-      </div>
       <FormError>{error}</FormError>
       {!data && !error && <p className="text-[14px] text-oat/50">Carregando…</p>}
-      {data?.tracks.map((t) => <TrackCard key={t.id} track={t} />)}
       {data && (
-        <section className="mb-4 mt-6">
-          <div className="mb-2 flex items-baseline justify-between gap-3">
-            <h3 className="text-[16px] font-semibold">Secretas</h3>
-            <span className="text-[12.5px] text-oat/50">
-              {data.secrets?.length ?? 0} de {data.secrets_total ?? 0} encontradas
-            </span>
-          </div>
-          <p className="mb-3 text-[13px] text-oat/55">Ninguém sabe como se libera até alguém conseguir. Todas são lendárias. Jogue, fique em call, explore.</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {data.secrets?.map((s) => <SecretCard key={s.code} card={s} me={me} />)}
-            {Array.from({ length: hidden }, (_, i) => (
-              <div key={`h${i}`} className="ach-mystery grid min-h-[150px] place-items-center rounded-[16px] p-4 text-center">
-                <div>
-                  <span className="block font-display text-[40px] leading-none text-oat/25">?</span>
-                  <span className="mt-2 block text-[13px] font-semibold text-oat/45">Ainda escondida</span>
-                </div>
+        <>
+          <div className="mb-4 flex items-center gap-4 rounded-[16px] bg-cocoa-3 px-4 py-3.5">
+            <div className="relative grid size-[68px] shrink-0 place-items-center">
+              <svg viewBox="0 0 68 68" className="absolute inset-0 -rotate-90" aria-hidden>
+                <circle cx="34" cy="34" r="29" fill="none" strokeWidth="6" className="stroke-cocoa-5" />
+                <circle
+                  cx="34"
+                  cy="34"
+                  r="29"
+                  fill="none"
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  className="stroke-ember transition-[stroke-dashoffset] duration-700"
+                  strokeDasharray={2 * Math.PI * 29}
+                  strokeDashoffset={2 * Math.PI * 29 * (1 - pct)}
+                />
+              </svg>
+              <span className="relative text-[14px] font-semibold tabular-nums" aria-label={`${done} de ${total} conquistas`}>
+                {done}/{total}
+              </span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[16px] font-semibold">Sua sala de troféus</p>
+              <p className="mt-0.5 truncate text-[13px] text-oat/60">
+                {next
+                  ? `Próxima: ${next.label}, faltam ${fmtAmount(Math.max(0, next.at - next.track.value), next.track.unit)} em ${next.track.name.toLowerCase()}`
+                  : "Você completou todas as trilhas. Sobram as secretas."}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {byRarity.filter(({ n }) => n > 0).map(({ r, n }) => (
+                  <span
+                    key={r}
+                    className="rounded-full px-2 py-0.5 text-[11.5px] font-semibold"
+                    style={{ color: RARITY[r].color, background: `color-mix(in srgb, ${RARITY[r].color} 14%, transparent)` }}
+                  >
+                    {n} {RARITY[r].label.toLowerCase()}
+                    {n === 1 ? "" : "s"}
+                  </span>
+                ))}
               </div>
+            </div>
+          </div>
+          <p className="mb-3 text-[13px] text-oat/55">
+            As horas contam sozinhas quando você está numa call com mais alguém, e as vitórias contam em qualquer minijogo. Escolha o que mostrar em Perfil → Enfeites de conquista.
+          </p>
+          <div className="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Filtrar conquistas">
+            {ACH_FILTERS.map((f) => (
+              <button
+                key={f.id}
+                role="tab"
+                aria-selected={filter === f.id}
+                onClick={() => setFilter(f.id)}
+                className={`rounded-full px-3 py-1 text-[13px] transition-colors ${filter === f.id ? "bg-cocoa-4 font-semibold text-oat" : "text-oat/55 hover:bg-cocoa-3 hover:text-oat/80"}`}
+              >
+                {f.label}
+              </button>
             ))}
           </div>
-        </section>
-      )}
-      {!!data?.specials?.length && (
-        <section className="mb-3 mt-6">
-          <h3 className="mb-1 text-[16px] font-semibold">Especiais</h3>
-          <p className="mb-3 text-[13px] text-oat/55">Vêm da sua conta. Só aparecem no perfil se você escolher.</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {data.specials.map((s) => (
-              <SecretCard key={s.code} card={s} me={me} />
-            ))}
-          </div>
-        </section>
+          {!!shownTracks.length && (
+            <div className="mb-5 grid gap-3 sm:grid-cols-2">
+              {shownTracks.map((t) => (
+                <TrackCard key={t.id} track={t} />
+              ))}
+            </div>
+          )}
+          {(!!shownSecrets.length || showMystery) && (
+            <section className="mb-4">
+              <div className="mb-2 flex items-baseline justify-between gap-3">
+                <h3 className="text-[15px] font-semibold">Secretas</h3>
+                <span className="text-[12.5px] text-oat/50">
+                  {secrets.length} de {secretsTotal} encontradas
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {shownSecrets.map((s) => (
+                  <SecretTile key={s.code} card={s} open={open === s.code} onClick={() => setOpen(open === s.code ? null : s.code)} />
+                ))}
+                {showMystery &&
+                  Array.from({ length: hidden }, (_, i) => (
+                    <div key={`h${i}`} className="ach-mystery grid min-h-[92px] place-items-center rounded-[14px] p-3 text-center">
+                      <span>
+                        <Lock className="mx-auto size-5 text-oat/30" aria-hidden />
+                        <span className="mt-1.5 block text-[12px] font-semibold text-oat/40">Ainda escondida</span>
+                      </span>
+                    </div>
+                  ))}
+              </div>
+              {!shownSecrets.length && !showMystery && <p className="text-[13px] text-oat/50">Nenhuma encontrada por aqui ainda.</p>}
+            </section>
+          )}
+          {filter === "fantasy" && !shownSecrets.length && (
+            <p className="mb-4 text-[13px] text-oat/50">As conquistas do Fantasy são secretas: jogue a liga do servidor para descobrir.</p>
+          )}
+          {filter === "todas" && !!data.specials?.length && (
+            <section className="mb-4">
+              <h3 className="mb-2 text-[15px] font-semibold">Especiais</h3>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {data.specials.map((s) => (
+                  <SecretTile key={s.code} card={s} open={open === s.code} onClick={() => setOpen(open === s.code ? null : s.code)} />
+                ))}
+              </div>
+            </section>
+          )}
+          {opened && (
+            <div className="mb-4">
+              <SecretCard card={opened} me={me} />
+            </div>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+/** Secreta encontrada na galeria: nome e como liberou; tocar abre a carta com a prévia dos enfeites. */
+function SecretTile({ card, open, onClick }: { card: SecretAchievement; open: boolean; onClick: () => void }) {
+  const rarity: Rarity = card.rarity ?? rarityOf(card.reward);
+  return (
+    <button
+      onClick={onClick}
+      aria-expanded={open}
+      className={`ach-card rar-${rarity} rounded-[14px] p-[1.5px] text-left transition-transform hover:-translate-y-0.5`}
+      style={{ ["--rar" as string]: RARITY[rarity].color }}
+    >
+      <span className={`relative block h-full min-h-[89px] overflow-hidden rounded-[13px] p-3 ${open ? "bg-cocoa-4" : "bg-cocoa-2"}`}>
+        <span className="ach-glow" aria-hidden />
+        <b className="relative block text-[13.5px] font-semibold leading-snug">{card.name}</b>
+        <span className="relative mt-1 line-clamp-2 block text-[11.5px] text-oat/55">{card.how}</span>
+      </span>
+    </button>
   );
 }
 
@@ -878,56 +1007,42 @@ function SecretCard({ card, me }: { card: SecretAchievement; me: Me }) {
 function TrackCard({ track: t }: { track: AchievementTrack }) {
   const pct = Math.min(100, (t.value / t.max) * 100);
   return (
-    <section className="mb-3 rounded-[14px] bg-cocoa-3 px-4 py-3.5">
+    <section className="rounded-[14px] bg-cocoa-3 px-4 py-3.5">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[15px] font-semibold">{t.name}</h3>
-        <span className="text-[12.5px] text-oat/50">
+        <h3 className="truncate text-[15px] font-semibold">{t.name}</h3>
+        <span className="shrink-0 text-[12px] text-oat/50">
           {fmtAmount(t.value, t.unit)} de {fmtAmount(t.max, t.unit)}
         </span>
       </div>
-      <div className="relative mx-1.5 mt-3 h-1.5 rounded-full bg-cocoa-5" role="progressbar" aria-valuemin={0} aria-valuemax={t.max} aria-valuenow={t.value} aria-label={t.name}>
-        <div className="absolute inset-y-0 left-0 rounded-full bg-ember" style={{ width: `${pct}%` }} />
-        {t.steps.map((st) => {
-          const r = st.rarity ?? rarityOf(st.reward);
-          return (
-            <span
-              key={st.reward}
-              title={`${st.label} · ${RARITY[r].label}`}
-              className={`absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-cocoa-3 ${st.unlocked ? "" : "opacity-40"}`}
-              style={{ left: `${(st.at / t.max) * 100}%`, background: RARITY[r].color }}
-            />
-          );
-        })}
+      <div className="mt-2.5 h-1.5 rounded-full bg-cocoa-5" role="progressbar" aria-valuemin={0} aria-valuemax={t.max} aria-valuenow={t.value} aria-label={t.name}>
+        <div className="h-full rounded-full bg-ember" style={{ width: `${pct}%` }} />
       </div>
-      <ul className="mt-4 grid gap-1.5 sm:grid-cols-2">
+      <ul className="mt-3 flex gap-1.5">
         {t.steps.map((st) => {
           const r = st.rarity ?? rarityOf(st.reward);
           return (
             <li
               key={st.reward}
-              className={`ach-tile rar-${r} flex items-center justify-between gap-2 rounded-[10px] px-3 py-2 text-[13.5px] ${st.unlocked ? "is-on" : ""}`}
+              title={`${st.label} · ${RARITY[r].label}${st.unlocked ? " · liberado" : ` · em ${fmtAmount(st.at, t.unit)}`}`}
+              className={`ach-tile rar-${r} flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-[9px] px-1 py-1.5 text-center ${st.unlocked ? "is-on" : ""}`}
               style={{ ["--rar" as string]: RARITY[r].color }}
             >
-              <span className="min-w-0">
-                <span className={`block truncate ${st.unlocked ? "font-semibold text-oat" : "text-oat/60"}`}>{st.label}</span>
-                <span className="block text-[11.5px]" style={{ color: RARITY[r].color }}>
-                  {RARITY[r].label}
-                </span>
-              </span>
-              <span className={`shrink-0 text-[12px] ${st.unlocked ? "text-[#23a55a]" : "text-oat/40"}`}>
-                {st.unlocked ? (
-                  "Liberado"
-                ) : (
-                  <span className="inline-flex items-center gap-1">
-                    <Lock className="size-3" aria-hidden />
-                    {fmtAmount(st.at, t.unit)}
-                  </span>
-                )}
+              <span className="size-2 rounded-full" style={{ background: RARITY[r].color, opacity: st.unlocked ? 1 : 0.35 }} aria-hidden />
+              <span className={`text-[11.5px] tabular-nums ${st.unlocked ? "font-semibold text-oat" : "text-oat/45"}`}>
+                {st.unlocked ? "✓" : <Lock className="inline size-3" aria-hidden />} {fmtAmount(st.at, t.unit)}
               </span>
             </li>
           );
         })}
       </ul>
+      {(() => {
+        const nx = t.steps.find((s) => !s.unlocked);
+        return (
+          <p className="mt-2 truncate text-[12px] text-oat/50">
+            {nx ? `Próximo: ${nx.label}` : "Trilha completa"}
+          </p>
+        );
+      })()}
     </section>
   );
 }

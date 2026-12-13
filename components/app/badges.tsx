@@ -2,8 +2,8 @@
 
 import { useRef } from "react";
 import {
-  Bed, BookOpen, Clapperboard, Coffee, CookingPot, Crown, Egg, Gamepad2, Globe2, Headphones, Moon, Music2, Palette, PawPrint,
-  Pizza, Radio, Rocket, Skull, Sparkles, Timer, Trophy, Users, VenetianMask, Video,
+  Bed, BookOpen, Brain, Clapperboard, Coffee, Coins, CookingPot, Crown, Egg, Flame, Gamepad2, Globe2, Headphones, Moon, Music2,
+  Palette, PawPrint, Pencil, Pizza, Radio, Rocket, Skull, Spade, Sparkles, Star, Timer, Trophy, Users, VenetianMask, Video,
 } from "lucide-react";
 import { BADGES, badgesOf, PLATES, type BadgeIconName } from "@/lib/badges";
 import type { User } from "@/lib/types";
@@ -36,7 +36,10 @@ export function BadgeRow({ user, className = "" }: { user: Pick<User, "badges">;
   );
 }
 
-const PLATE_ICON = { crown: Crown, radio: Radio, users: Users, moon: Moon, timer: Timer, mask: VenetianMask, music: Music2, globe: Globe2, rocket: Rocket };
+const PLATE_ICON = {
+  crown: Crown, radio: Radio, users: Users, moon: Moon, timer: Timer, mask: VenetianMask, music: Music2, globe: Globe2, rocket: Rocket,
+  trophy: Trophy, spade: Spade, coins: Coins, flame: Flame, pencil: Pencil, brain: Brain, star: Star,
+};
 
 /** Placa da vitrine do perfil. A holográfica inclina e troca de cor com o mouse. */
 export function Plate({ id, className = "" }: { id?: string; className?: string }) {

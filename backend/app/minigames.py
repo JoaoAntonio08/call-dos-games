@@ -97,13 +97,16 @@ async def can_moderate(cid: int, uid: int) -> bool:
     return bool(who and who.can("moderar_voz"))
 
 
-async def _reward(kind: str, server_id: int | None, uid: int, n: int = 1) -> None:
-    """Contadores das conquistas secretas e vitórias do mês (não deixa o jogo cair se o banco falhar)."""
+async def _reward(kind: str, server_id: int | None, uid: int, n: int = 1, game: str = "") -> None:
+    """Contadores das conquistas (secretas e partidas vencidas) e vitórias do mês (não deixa o jogo cair se o banco falhar)."""
     try:
         from . import conquistas  # noqa: PLC0415
 
         if kind == "win":
             await conquistas.won_game(server_id, uid)
+            await conquistas.bump(uid, "wins")
+            if game:
+                await conquistas.bump(uid, f"win:{game}")
         else:
             await conquistas.bump(uid, kind, n)
     except Exception as e:  # noqa: BLE001
@@ -188,7 +191,7 @@ class Game:
                 self.public = await channel_open(self.cid)
             except Exception:  # noqa: BLE001
                 self.public = False
-        await _reward(kind, self.server_id if self.public else None, uid)
+        await _reward(kind, self.server_id if self.public else None, uid, game=self.kind)
 
     def view(self, uid: int) -> dict[str, Any]:
         return {}
@@ -1194,6 +1197,8 @@ class Telepatia(Game):
         for p in self.members(winner):
             self.score[p] = self.score.get(p, 0) + 1
             await self.give("win", p)
+            if p == self.master.get(winner):
+                await self.give("telepata", p)
 
     async def _boss(self, uid: int) -> bool:
         """Quem abriu o jogo (ou modera a call) manda; se essa pessoa saiu da call, qualquer um puxa."""
