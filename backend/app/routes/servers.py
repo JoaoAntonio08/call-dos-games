@@ -24,6 +24,9 @@ router = APIRouter()
 
 ROLE_RANK = {"member": 0, "admin": 1, "owner": 2}
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+# convites e links personalizados dividem o mesmo espaço de códigos (/convite/<código>): quem cria um
+# ou outro segura esta trava até o fim da transação, então dois nunca pegam o mesmo código ao mesmo tempo
+CODE_LOCK = "SELECT pg_advisory_xact_lock(hashtext('cdg:codigos-de-convite'))"
 EMOJI_NAME_RE = re.compile(r"^[a-z0-9_]{2,32}$")
 
 
@@ -303,61 +306,62 @@ HYPE_CHOICES = {0, 30, 60, 120, 300, 600, 1800}
 async def update_server(server_id: str, body: ServerPatch, me: Auth = CurrentUser) -> dict:
     s = parse_id(server_id)
     await require_admin(s, me.id)
-    if body.name is not None:
-        if not body.name.strip():
-            raise err(400, "O nome não pode ficar vazio.")
-        await pool().execute("UPDATE servers SET name = $1 WHERE id = $2", body.name.strip()[:48], s)
-    if body.description is not None:
-        await pool().execute("UPDATE servers SET description = $1 WHERE id = $2", body.description.strip()[:200], s)
-    if body.accent is not None:
-        if not HEX_RE.match(body.accent):
-            raise err(400, "Cor inválida.")
-        await pool().execute("UPDATE servers SET accent = $1 WHERE id = $2", body.accent.lower(), s)
-    if body.hall_threshold is not None:
-        if not 1 <= body.hall_threshold <= 50:
-            raise err(400, "O Hall precisa de 1 a 50 pessoas.")
-        await pool().execute("UPDATE servers SET hall_threshold = $1 WHERE id = $2", body.hall_threshold, s)
-    if body.hype_cooldown is not None:
-        if body.hype_cooldown not in HYPE_CHOICES:
-            raise err(400, "Tempo de hype inválido.")
-        await pool().execute("UPDATE servers SET hype_cooldown = $1 WHERE id = $2", body.hype_cooldown, s)
-    if body.everyone_perms is not None:
-        bad = [p for p in body.everyone_perms if p not in PERMS]
-        if bad:
-            raise err(400, "Permissão desconhecida.")
-        await pool().execute("UPDATE servers SET everyone_perms = $1 WHERE id = $2", sorted(set(body.everyone_perms)), s)
-    if body.welcome_lines is not None:
-        lines = [x.strip()[:120] for x in body.welcome_lines if x.strip()][:12]
-        await pool().execute("UPDATE servers SET welcome_lines = $1 WHERE id = $2", lines, s)
-    if body.banner_color is not None:
-        if body.banner_color and not HEX_RE.match(body.banner_color):
-            raise err(400, "Cor inválida.")
-        await pool().execute("UPDATE servers SET banner_color = $1 WHERE id = $2", body.banner_color.lower(), s)
-    if body.traits is not None:
-        await pool().execute("UPDATE servers SET traits = $1::jsonb WHERE id = $2", json.dumps(clean_traits(body.traits)), s)
-    if body.games is not None:
-        games: list[str] = []
-        for g in body.games:
-            g = g.strip()[:40]
-            if g and g.lower() not in (x.lower() for x in games):
-                games.append(g)
-        await pool().execute("UPDATE servers SET games = $1 WHERE id = $2", games[:10], s)
-    if body.system_channel is not None:
-        await pool().execute("UPDATE servers SET system_channel = $1 WHERE id = $2", await _channel_of(s, body.system_channel, "text"), s)
-    if body.afk_channel is not None:
-        await pool().execute("UPDATE servers SET afk_channel = $1 WHERE id = $2", await _channel_of(s, body.afk_channel, "voice"), s)
-    for flag in ("sys_welcome", "sys_wave", "sys_leave"):
-        val = getattr(body, flag)
-        if val is not None:
-            await pool().execute(f"UPDATE servers SET {flag} = $1 WHERE id = $2", val, s)  # nome vem da lista fixa acima
-    if body.afk_timeout is not None:
-        if body.afk_timeout not in AFK_CHOICES:
-            raise err(400, "Tempo de ausência inválido.")
-        await pool().execute("UPDATE servers SET afk_timeout = $1 WHERE id = $2", body.afk_timeout, s)
-    if body.default_notify is not None:
-        if body.default_notify not in ("all", "mentions"):
-            raise err(400, "Notificação inválida.")
-        await pool().execute("UPDATE servers SET default_notify = $1 WHERE id = $2", body.default_notify, s)
+    async with pool().acquire() as con, con.transaction():
+        if body.name is not None:
+            if not body.name.strip():
+                raise err(400, "O nome não pode ficar vazio.")
+            await con.execute("UPDATE servers SET name = $1 WHERE id = $2", body.name.strip()[:48], s)
+        if body.description is not None:
+            await con.execute("UPDATE servers SET description = $1 WHERE id = $2", body.description.strip()[:200], s)
+        if body.accent is not None:
+            if not HEX_RE.match(body.accent):
+                raise err(400, "Cor inválida.")
+            await con.execute("UPDATE servers SET accent = $1 WHERE id = $2", body.accent.lower(), s)
+        if body.hall_threshold is not None:
+            if not 1 <= body.hall_threshold <= 50:
+                raise err(400, "O Hall precisa de 1 a 50 pessoas.")
+            await con.execute("UPDATE servers SET hall_threshold = $1 WHERE id = $2", body.hall_threshold, s)
+        if body.hype_cooldown is not None:
+            if body.hype_cooldown not in HYPE_CHOICES:
+                raise err(400, "Tempo de hype inválido.")
+            await con.execute("UPDATE servers SET hype_cooldown = $1 WHERE id = $2", body.hype_cooldown, s)
+        if body.everyone_perms is not None:
+            bad = [p for p in body.everyone_perms if p not in PERMS]
+            if bad:
+                raise err(400, "Permissão desconhecida.")
+            await con.execute("UPDATE servers SET everyone_perms = $1 WHERE id = $2", sorted(set(body.everyone_perms)), s)
+        if body.welcome_lines is not None:
+            lines = [x.strip()[:120] for x in body.welcome_lines if x.strip()][:12]
+            await con.execute("UPDATE servers SET welcome_lines = $1 WHERE id = $2", lines, s)
+        if body.banner_color is not None:
+            if body.banner_color and not HEX_RE.match(body.banner_color):
+                raise err(400, "Cor inválida.")
+            await con.execute("UPDATE servers SET banner_color = $1 WHERE id = $2", body.banner_color.lower(), s)
+        if body.traits is not None:
+            await con.execute("UPDATE servers SET traits = $1::jsonb WHERE id = $2", json.dumps(clean_traits(body.traits)), s)
+        if body.games is not None:
+            games: list[str] = []
+            for g in body.games:
+                g = g.strip()[:40]
+                if g and g.lower() not in (x.lower() for x in games):
+                    games.append(g)
+            await con.execute("UPDATE servers SET games = $1 WHERE id = $2", games[:10], s)
+        if body.system_channel is not None:
+            await con.execute("UPDATE servers SET system_channel = $1 WHERE id = $2", await _channel_of(s, body.system_channel, "text"), s)
+        if body.afk_channel is not None:
+            await con.execute("UPDATE servers SET afk_channel = $1 WHERE id = $2", await _channel_of(s, body.afk_channel, "voice"), s)
+        for flag in ("sys_welcome", "sys_wave", "sys_leave"):
+            val = getattr(body, flag)
+            if val is not None:
+                await con.execute(f"UPDATE servers SET {flag} = $1 WHERE id = $2", val, s)  # nome vem da lista fixa acima
+        if body.afk_timeout is not None:
+            if body.afk_timeout not in AFK_CHOICES:
+                raise err(400, "Tempo de ausência inválido.")
+            await con.execute("UPDATE servers SET afk_timeout = $1 WHERE id = $2", body.afk_timeout, s)
+        if body.default_notify is not None:
+            if body.default_notify not in ("all", "mentions"):
+                raise err(400, "Notificação inválida.")
+            await con.execute("UPDATE servers SET default_notify = $1 WHERE id = $2", body.default_notify, s)
     changed = [k for k, v in body.model_dump().items() if v is not None]
     if changed:
         await audit(s, me.id, "server_update", await pool().fetchval("SELECT name FROM servers WHERE id = $1", s) or "", ", ".join(changed))
@@ -518,18 +522,18 @@ class RoleIn(BaseModel):
 ROLE_STYLES = {"solid", "gradient", "holo"}
 
 
-async def _role_look(role_id: int, body: RoleIn) -> None:
+async def _role_look(con: Any, role_id: int, body: RoleIn) -> None:
     """Estilo do nome (sólido, degradê, holográfico), segunda cor e ícone do cargo."""
     if body.style is not None:
         if body.style not in ROLE_STYLES:
             raise err(400, "Estilo de cargo inválido.")
-        await pool().execute("UPDATE roles SET style = $1 WHERE id = $2", body.style, role_id)
+        await con.execute("UPDATE roles SET style = $1 WHERE id = $2", body.style, role_id)
     if body.color2 is not None:
         if body.color2 and not HEX_RE.match(body.color2):
             raise err(400, "Cor inválida.")
-        await pool().execute("UPDATE roles SET color2 = $1 WHERE id = $2", body.color2.lower(), role_id)
+        await con.execute("UPDATE roles SET color2 = $1 WHERE id = $2", body.color2.lower(), role_id)
     if body.icon is not None:
-        await pool().execute("UPDATE roles SET icon = $1 WHERE id = $2", body.icon.strip()[:16], role_id)
+        await con.execute("UPDATE roles SET icon = $1 WHERE id = $2", body.icon.strip()[:16], role_id)
 
 
 def _clean_perms(perms: list[str]) -> list[str]:
@@ -552,11 +556,13 @@ async def create_role(server_id: str, body: RoleIn, me: Auth = CurrentUser) -> d
         raise err(400, "Cor inválida.")
     pos = await pool().fetchval("SELECT COALESCE(MAX(position), -1) + 1 FROM roles WHERE server_id = $1", s)
     rid = new_id()
-    await pool().execute(
-        "INSERT INTO roles (id, server_id, name, color, position, perms) VALUES ($1,$2,$3,$4,$5,$6)",
-        rid, s, name, color, pos, _clean_perms(body.perms or []),
-    )
-    await _role_look(rid, body)
+    perms = _clean_perms(body.perms or [])
+    async with pool().acquire() as con, con.transaction():
+        await con.execute(
+            "INSERT INTO roles (id, server_id, name, color, position, perms) VALUES ($1,$2,$3,$4,$5,$6)",
+            rid, s, name, color, pos, perms,
+        )
+        await _role_look(con, rid, body)
     await audit(s, me.id, "role_create", name)
     await announce_server(s)
     return {"id": sid(rid)}
@@ -573,20 +579,21 @@ async def _role(role_id: str, me: int) -> Any:
 @router.patch("/roles/{role_id}")
 async def update_role(role_id: str, body: RoleIn, me: Auth = CurrentUser) -> dict:
     row = await _role(role_id, me.id)
-    if body.name is not None:
-        name = body.name.strip()[:32]
-        if not name:
-            raise err(400, "O nome não pode ficar vazio.")
-        await pool().execute("UPDATE roles SET name = $1 WHERE id = $2", name, row["id"])
-    if body.color is not None:
-        if body.color and not HEX_RE.match(body.color):
-            raise err(400, "Cor inválida.")
-        await pool().execute("UPDATE roles SET color = $1 WHERE id = $2", body.color.lower(), row["id"])
-    if body.perms is not None:
-        await pool().execute("UPDATE roles SET perms = $1 WHERE id = $2", _clean_perms(body.perms), row["id"])
-    if body.position is not None:
-        await pool().execute("UPDATE roles SET position = $1 WHERE id = $2", body.position, row["id"])
-    await _role_look(row["id"], body)
+    async with pool().acquire() as con, con.transaction():
+        if body.name is not None:
+            name = body.name.strip()[:32]
+            if not name:
+                raise err(400, "O nome não pode ficar vazio.")
+            await con.execute("UPDATE roles SET name = $1 WHERE id = $2", name, row["id"])
+        if body.color is not None:
+            if body.color and not HEX_RE.match(body.color):
+                raise err(400, "Cor inválida.")
+            await con.execute("UPDATE roles SET color = $1 WHERE id = $2", body.color.lower(), row["id"])
+        if body.perms is not None:
+            await con.execute("UPDATE roles SET perms = $1 WHERE id = $2", _clean_perms(body.perms), row["id"])
+        if body.position is not None:
+            await con.execute("UPDATE roles SET position = $1 WHERE id = $2", body.position, row["id"])
+        await _role_look(con, row["id"], body)
     if body.position is None or any(v is not None for v in (body.name, body.color, body.perms, body.style, body.color2, body.icon)):
         changed = [k for k in ("name", "color", "perms", "style", "color2", "icon") if getattr(body, k) is not None]
         await audit(row["server_id"], me.id, "role_update", body.name.strip()[:32] if body.name else row["name"], ", ".join(changed))
@@ -756,14 +763,17 @@ async def create_invite(server_id: str, body: InviteIn, me: Auth = CurrentUser) 
     roles = await _role_ids(s, body.roles) if body.roles and role in ("owner", "admin") else []
     max_uses = body.max_uses if body.max_uses and 0 < body.max_uses <= 1000 else None
     hours = body.expires_hours if body.expires_hours and 0 < body.expires_hours <= 24 * 30 else None
-    code = new_code()
-    while await pool().fetchval("SELECT 1 FROM servers WHERE vanity = $1", code):  # não esconder um link personalizado
-        code = new_code()
     expires = datetime.now(timezone.utc) + timedelta(hours=hours) if hours else None
-    await pool().execute(
-        "INSERT INTO invites (code, server_id, creator_id, max_uses, expires_at, roles) VALUES ($1,$2,$3,$4,$5,$6)",
-        code, s, me.id, max_uses, expires, list(roles),
-    )
+    async with pool().acquire() as con, con.transaction():
+        await con.execute(CODE_LOCK)
+        code = new_code()
+        # nunca esconder um link personalizado nem repetir um convite
+        while await con.fetchval("SELECT 1 FROM servers WHERE vanity = $1 UNION ALL SELECT 1 FROM invites WHERE code = $1", code):
+            code = new_code()
+        await con.execute(
+            "INSERT INTO invites (code, server_id, creator_id, max_uses, expires_at, roles) VALUES ($1,$2,$3,$4,$5,$6)",
+            code, s, me.id, max_uses, expires, list(roles),
+        )
     await audit(s, me.id, "invite_create", code)
     return {"code": code}
 
@@ -888,16 +898,35 @@ async def system_channel(s: int, flag: str) -> int | None:
     return await pool().fetchval("SELECT id FROM channels WHERE server_id = $1 AND type = 'text' ORDER BY position, id LIMIT 1", s)
 
 
-async def add_member(s: int, user_id: int, roles: list[int], code: str | None) -> None:
-    """Põe a pessoa no servidor (com os cargos do convite), conta o uso e dá as boas-vindas."""
-    await pool().execute("INSERT INTO members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, user_id)
+async def insert_member(con: Any, s: int, user_id: int, roles: list[int], code: str | None) -> bool:
+    """A parte do banco de pôr alguém no servidor, dentro da transação de quem chama.
+
+    Conta o uso do convite só se ainda houver vaga (o UPDATE condicional fecha a corrida de dois
+    entrando no último uso ao mesmo tempo). Devolve False se a pessoa já era membro.
+    """
+    if code is not None:
+        used = await con.fetchval(
+            """UPDATE invites SET uses = uses + 1
+               WHERE code = $1 AND (max_uses IS NULL OR max_uses = 0 OR uses < max_uses)
+                 AND (expires_at IS NULL OR expires_at > now()) RETURNING 1""",
+            code,
+        )
+        if not used:
+            raise err(404, "Convite inválido ou expirado.")
+    added = await con.fetchval(
+        "INSERT INTO members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1", s, user_id
+    )
+    if not added:
+        return False
     if roles:
-        valid = await pool().fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", s, roles)
+        valid = await con.fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", s, roles)
         for r in valid:
-            await pool().execute("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", s, user_id, r["id"])
-    if code:  # link personalizado não tem linha em invites: o UPDATE simplesmente não acha nada
-        await pool().execute("UPDATE invites SET uses = uses + 1 WHERE code = $1", code)
-    # recado de boas-vindas no canal de mensagens do sistema (ou no primeiro canal de texto)
+            await con.execute("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", s, user_id, r["id"])
+    return True
+
+
+async def welcome_member(s: int, user_id: int) -> None:
+    """O que acontece depois que a entrada foi gravada: boas-vindas, bots e avisos em tempo real."""
     first_text = await system_channel(s, "sys_welcome")
     if first_text:
         from .messages import post_message  # import tardio: evita ciclo
@@ -908,6 +937,17 @@ async def add_member(s: int, user_id: int, roles: list[int], code: str | None) -
     await on_join(s, user_id)
     await announce_server(s)
     await hub.send([user_id], "server_create", await server_out(s, user_id))
+
+
+async def add_member(s: int, user_id: int, roles: list[int], code: str | None) -> None:
+    """Põe a pessoa no servidor (com os cargos do convite), conta o uso e dá as boas-vindas.
+
+    code=None para o link personalizado, que não tem linha em invites nem limite de usos.
+    """
+    async with pool().acquire() as con, con.transaction():
+        added = await insert_member(con, s, user_id, roles, code)
+    if added:
+        await welcome_member(s, user_id)
 
 
 @router.post("/invites/{code}/join")
@@ -930,7 +970,7 @@ async def join_invite(code: str, body: JoinIn | None = None, me: Auth = CurrentU
         admins = [r["user_id"] for r in await pool().fetch("SELECT user_id FROM members WHERE server_id = $1 AND role IN ('owner', 'admin')", s)]
         await hub.send(admins, "join_request", {"server_id": sid(s)})
         return {"pending": True, "server": {"id": sid(s), "name": inv["name"]}}
-    await add_member(s, me.id, list(inv["roles"] or []), inv["code"])
+    await add_member(s, me.id, list(inv["roles"] or []), None if inv.get("vanity") else inv["code"])
     return await server_out(s, me.id)
 
 

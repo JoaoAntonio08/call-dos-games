@@ -14,6 +14,7 @@ import { readTeams, splitTeams, type TeamMember, type Teams } from "./times";
 import type { Attachment, NowPlaying, QueueItem, Sound } from "./types";
 import { TrackAudio } from "@/components/room/media";
 import { useMutedTalk } from "./muted-talk";
+import { whispering } from "./whisper-core";
 
 /* ------------------------------------------------------------------ */
 /* preferências de voz (ficam no navegador)                            */
@@ -366,7 +367,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   }, [call, channelId]);
 
   const join = useCallback(
-    async (cid: string) => {
+    // silent: entra calado e sem câmera (ida automática para o canal de ausentes nunca liga o mic de ninguém)
+    async (cid: string, opts?: { silent?: boolean }) => {
       if (channelId === cid || joining) return;
       // o WebKit de algumas distribuições Linux vem sem WebRTC: a call não conectaria; oferece o navegador
       if (typeof RTCPeerConnection === "undefined") {
@@ -391,7 +393,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setJoining(cid);
       const p = prefsRef.current;
       const ok = await call.join(() => api<{ token: string; url: string; quality?: { max_resolution?: string } }>("/voice/token", { json: { channel_id: cid } }), {
-        mic: !p.ptt && !p.startMuted,
+        mic: !opts?.silent && !p.ptt && !p.startMuted,
         camera: false,
         quiet: true,
         noiseSuppression: p.noiseSuppression,
@@ -580,6 +582,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   /* ---------------- canal de ausentes: calado e sem mexer no app pelo tempo do servidor, vai sozinho para lá ---------------- */
   const lastActive = useRef(0);
   const sharing = !!local?.screen || !!local?.camera;
+  const sharingRef = useRef(sharing);
+  useEffect(() => {
+    sharingRef.current = sharing;
+  }, [sharing]);
   useEffect(() => {
     // falar, entrar numa call ou mostrar tela/câmera conta como presença
     lastActive.current = Date.now();
@@ -596,11 +602,16 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       const server = Object.values(useStore.getState().servers).find((x) => x.channels.some((c) => c.id === cid));
       const afk = server?.afk_channel;
       if (!server || !afk || afk === cid || !server.channels.some((c) => c.id === afk)) return;
+      // mostrando tela/câmera ou no meio de um sussurro: nunca tira a pessoa da call
+      if (sharingRef.current || whispering()) {
+        lastActive.current = Date.now();
+        return;
+      }
       if (Date.now() - lastActive.current < (server.afk_timeout ?? 5) * 60_000) return;
       lastActive.current = Date.now();
       const where = server.channels.find((c) => c.id === afk)?.name ?? "ausentes";
       toast(`Você ficou um tempo sem falar nem mexer no app, então foi para ${where}.`);
-      void joinRef.current(afk);
+      void joinRef.current(afk, { silent: true });
     }, 20_000);
     return () => {
       for (const e of events) window.removeEventListener(e, bump);

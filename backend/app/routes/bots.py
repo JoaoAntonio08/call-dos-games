@@ -207,18 +207,19 @@ async def _bot(bot_id: str, me: int) -> Any:
 @router.patch("/bots/{bot_id}")
 async def update_bot(bot_id: str, body: BotIn, me: Auth = CurrentUser) -> dict:
     row = await _bot(bot_id, me.id)
-    if body.name is not None:
-        name = _text(body.name, 32)
-        if not name:
-            raise err(400, "O nome não pode ficar vazio.")
-        await pool().execute("UPDATE server_bots SET name = $1 WHERE id = $2", name, row["id"])
-    if body.color is not None:
-        if not HEX_RE.match(body.color):
-            raise err(400, "Cor inválida.")
-        await pool().execute("UPDATE server_bots SET color = $1 WHERE id = $2", body.color.lower(), row["id"])
-    if body.modules is not None:
-        mods = await clean_modules(row["server_id"], body.modules)
-        await pool().execute("UPDATE server_bots SET modules = $1::jsonb WHERE id = $2", json.dumps(mods), row["id"])
+    async with pool().acquire() as con, con.transaction():
+        if body.name is not None:
+            name = _text(body.name, 32)
+            if not name:
+                raise err(400, "O nome não pode ficar vazio.")
+            await con.execute("UPDATE server_bots SET name = $1 WHERE id = $2", name, row["id"])
+        if body.color is not None:
+            if not HEX_RE.match(body.color):
+                raise err(400, "Cor inválida.")
+            await con.execute("UPDATE server_bots SET color = $1 WHERE id = $2", body.color.lower(), row["id"])
+        if body.modules is not None:
+            mods = await clean_modules(row["server_id"], body.modules)
+            await con.execute("UPDATE server_bots SET modules = $1::jsonb WHERE id = $2", json.dumps(mods), row["id"])
     _cache.pop(row["server_id"], None)
     return bot_out(await pool().fetchrow("SELECT * FROM server_bots WHERE id = $1", row["id"]))
 

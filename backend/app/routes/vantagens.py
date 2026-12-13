@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from ..core import Auth, CurrentUser, err, parse_id, pool, sid
 from ..files import save_upload
 from ..moderacao import audit
-from .servers import HEX_RE, announce_server, require_admin, require_member, server_out
+from .servers import CODE_LOCK, HEX_RE, announce_server, require_admin, require_member, server_out
 
 router = APIRouter()
 TAG_RE = re.compile(r"^[A-Z0-9]{2,4}$")
@@ -56,13 +56,12 @@ async def set_tag(server_id: str, body: TagIn, me: Auth = CurrentUser) -> dict:
     if body.color and not HEX_RE.match(body.color):
         raise err(400, "Cor inválida.")
     icon, color = body.icon.strip()[:16], body.color.lower()
-    await pool().execute("UPDATE servers SET tag_text = $2, tag_icon = $3, tag_color = $4 WHERE id = $1", s, text, icon, color)
-    if text:
-        snap = json.dumps({"server_id": sid(s), "text": text, "icon": icon, "color": color})
-        rows = await pool().fetch("UPDATE users SET server_tag = $2::jsonb WHERE server_tag->>'server_id' = $1 RETURNING id", sid(s), snap)
-        await _announce_wearers([r["id"] for r in rows])
-    else:
-        await drop_tag(s)
+    snap = json.dumps({"server_id": sid(s), "text": text, "icon": icon, "color": color}) if text else None
+    # a tag do servidor e a cópia em quem usa mudam juntas (sem tag: some de todo mundo)
+    async with pool().acquire() as con, con.transaction():
+        await con.execute("UPDATE servers SET tag_text = $2, tag_icon = $3, tag_color = $4 WHERE id = $1", s, text, icon, color)
+        rows = await con.fetch("UPDATE users SET server_tag = $2::jsonb WHERE server_tag->>'server_id' = $1 RETURNING id", sid(s), snap)
+    await _announce_wearers([r["id"] for r in rows])
     await audit(s, me.id, "server_update", "Tag do servidor", text or "removida")
     await announce_server(s)
     return await server_out(s, me.id)
@@ -124,12 +123,14 @@ async def set_vanity(server_id: str, body: VanityIn, me: Auth = CurrentUser) -> 
             raise err(400, "Use de 3 a 24 letras minúsculas, números ou hífen (sem começar ou terminar com hífen).")
         if code in RESERVED:
             raise err(400, "Esse nome é reservado. Tente outro.")
-        taken = await pool().fetchval("SELECT 1 FROM servers WHERE vanity = $1 AND id <> $2", code, s) or await pool().fetchval(
-            "SELECT 1 FROM invites WHERE code = $1", code
-        )
-        if taken:
+    async with pool().acquire() as con, con.transaction():
+        await con.execute(CODE_LOCK)
+        if code and (
+            await con.fetchval("SELECT 1 FROM servers WHERE vanity = $1 AND id <> $2", code, s)
+            or await con.fetchval("SELECT 1 FROM invites WHERE code = $1", code)
+        ):
             raise err(409, "Esse link já é de outro servidor.")
-    await pool().execute("UPDATE servers SET vanity = $2 WHERE id = $1", s, code or None)
+        await con.execute("UPDATE servers SET vanity = $2 WHERE id = $1", s, code or None)
     await audit(s, me.id, "server_update", "Link personalizado", code or "removido")
     await announce_server(s)
     return await server_out(s, me.id)
