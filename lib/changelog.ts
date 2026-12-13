@@ -35,13 +35,19 @@ export const RELEASES: Release[] = [
   {
     version: "3.0.2",
     date: "2026-12-13",
-    title: "Sala de troféus",
-    summary: "A aba Conquistas virou uma sala de troféus, com vitórias nos minijogos e secretas novas. No Fantasy chegaram o reserva de luxo e o técnico que pontua com o clube.",
-    scene: "conquistas",
+    title: "Servidor de gente grande",
+    summary: "Os servidores ganharam menu organizado, moderação, convites com regras, perfil e as vantagens que no Discord são pagas, aqui de graça. E a aba Conquistas virou uma sala de troféus, com reserva de luxo e técnico no Fantasy.",
+    scene: "servidor",
     groups: [
       {
         tag: "novo",
         items: [
+          { title: "Moderação de verdade", text: "Nível de verificação, AutoMod contra palavrões, links e spam, castigo por um tempo, lista de banidos e um registro de tudo o que a equipe fez." },
+          { title: "Convites e acesso", text: "Convites que já dão cargo, pausa geral de convites, regras para aceitar antes de entrar e a opção de aprovar quem pede para entrar." },
+          { title: "Perfil do servidor", text: "Cor da capa, traços, jogos da turma e um cartão de prévia. Mensagens de boas-vindas com botão de dar oi, aviso de quem saiu, canal AFK e notificação padrão." },
+          { title: "Tag do servidor", text: "Até 4 letras com ícone e cor. Quem é da turma escolhe usar ao lado do nome, em todo o app." },
+          { title: "Cargos com estilo", text: "Nome em degradê ou holográfico e um ícone ao lado. De graça." },
+          { title: "Link personalizado", text: "Um convite fácil de lembrar, tipo /convite/nome-da-turma, que nunca expira. E o convite pode ter imagem de fundo." },
           { title: "Partidas vencidas", text: "Toda vitória em minijogo conta, em qualquer call. Com 5, 25, 50 e 100 vitórias você libera uma placa, um fundo de nome, uma placa holográfica e a moldura Louros." },
           { title: "Secretas novas", text: "Sete conquistas escondidas no Truco, Poker, Sem Piedade, Stop, Telepatia e Fantasy. Como liberar? Descubra jogando." },
           { title: "Reserva de luxo", text: "Marque um reserva como luxo. Se ele fizer mais pontos que o pior titular da posição, entra no lugar dele, mesmo que o titular tenha jogado. Se o pior era o capitão, o luxo herda a braçadeira." },
@@ -50,6 +56,8 @@ export const RELEASES: Release[] = [
       {
         tag: "melhorou",
         items: [
+          { title: "Configurações do servidor", text: "Menu em grupos, como no Discord, e uma tela inicial com os primeiros passos." },
+          { title: "Mais figurinhas", text: "Cada servidor agora guarda até 300 figurinhas." },
           { title: "Aba Conquistas", text: "Mostra quanto você já tem, a próxima conquista mais perto, filtros por tema e as secretas numa galeria." },
           { title: "Técnico no Fantasy", text: "Agora faz 10% dos pontos dos jogadores do clube dele que entraram em campo. Clube que vai mal também tira ponto." },
         ],
