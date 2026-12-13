@@ -111,3 +111,27 @@ async def test_stale_activity_expires(monkeypatch):
     await h.expire_activity(_t.time() + ACTIVITY_TTL + 5)
     assert 1 not in h.app_music and 1 not in h.app_games and 1 not in h.auto_status
     assert ("presence", 1) in sent and not h.seen
+
+
+@pytest.mark.asyncio
+async def test_game_keeps_the_time_it_started(monkeypatch):
+    """O Ativo agora mostra "há 2 h": a hora em que começou não muda enquanto for o mesmo jogo."""
+    hub = Hub()
+    told: list[object] = []
+
+    async def none_invisible(ids):
+        return set()
+
+    async def fake_audience(uid, event, data):
+        told.append(data.get("game"))
+
+    monkeypatch.setattr(hub, "invisible_among", none_invisible)
+    monkeypatch.setattr(hub, "to_audience", fake_audience)
+    hub.app_games[7] = {"name": "Jogo", "appid": "1", "source": "app"}
+    await hub.update_game(7)
+    first = hub.games[7]["since"]
+    await hub.update_game(7)  # mesmo jogo: ninguém é avisado de novo
+    assert len(told) == 1 and hub.games[7]["since"] == first
+    hub.app_games[7] = {"name": "Outro", "appid": "2", "source": "app"}
+    await hub.update_game(7)
+    assert len(told) == 2 and told[-1]["name"] == "Outro" and "since" in told[-1]

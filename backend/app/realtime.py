@@ -111,8 +111,15 @@ class Hub:
         # invisível não conta o que está jogando (some para todos e volta ao sair do invisível)
         if g and await self.invisible_among([user_id]):
             g = None
-        if g == self.games.get(user_id):
+        prev = self.games.get(user_id)
+        if isinstance(g, dict) and isinstance(prev, dict):
+            # mesmo jogo de antes: mantém a hora em que começou (o "há 2 h" do Ativo agora)
+            if {k: v for k, v in prev.items() if k != "since"} == g:
+                return
+        elif g == prev:
             return
+        if isinstance(g, dict):
+            g = {**g, "since": int(time.time() * 1000)}
         if g:
             self.games[user_id] = g
         else:

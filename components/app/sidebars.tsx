@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellOff, CalendarDays, ChevronDown, Crown, Clock, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
+import { BellOff, CalendarDays, ChevronDown, Crown, Clock, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, useUI, type ServerPage } from "@/lib/ui";
@@ -13,6 +13,7 @@ import { AnimImg, Avatar, Popover, useAnchor } from "./bits";
 import { canModerate, dragProps, moveToChannel, useDropTarget } from "./user-menu";
 import { isMuted, toggleChannelMute, useSilence } from "./avisos";
 import { openContextMenu } from "./context-menu";
+import { ActivityIcon, activityLine } from "./friends";
 
 /* ------------------------------------------------------------------ */
 /* início: amigos e conversas diretas                                  */
@@ -38,6 +39,21 @@ export function HomeSidebar({ activeDm }: { activeDm: string | null }) {
           <Users className="size-[18px]" /> Amigos
           {pending > 0 && <span className="ml-auto rounded-full bg-rust px-1.5 text-[11px] font-bold">{pending}</span>}
         </Link>
+        {(
+          [
+            ["loja", "Loja", Store],
+            ["conquistas", "Conquistas", Trophy],
+          ] as const
+        ).map(([tab, label, Icon]) => (
+          <button
+            key={tab}
+            type="button"
+            onClick={() => openModal({ kind: "settings", tab })}
+            className="flex h-10 w-full items-center gap-3 rounded-[10px] px-2.5 text-[14.5px] font-semibold text-oat/60 hover:bg-cocoa-3 hover:text-oat"
+          >
+            <Icon className="size-[18px]" /> {label}
+          </button>
+        ))}
       </div>
       <p className="label mt-5 px-4 text-oat/40">Conversas</p>
       <div className="mt-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
@@ -60,6 +76,9 @@ function DmRow({ dm, active, unread }: { dm: Dm; active: boolean; unread: boolea
   const status = usePresence(other?.id);
   const client = useClient(other?.id);
   const voiceHere = useStore((s) => (s.voice[dm.id]?.length ?? 0) > 0);
+  const game = useStore((s) => (other ? s.games[other.id] : undefined));
+  const music = useStore((s) => (other ? s.listening[other.id] : undefined));
+  const doing = activityLine(game, music);
   if (!user) return null;
   return (
     <Link
@@ -70,7 +89,14 @@ function DmRow({ dm, active, unread }: { dm: Dm; active: boolean; unread: boolea
       <Avatar name={user.display_name} avatar={user.avatar} accent={user.accent} size={32} status={status} client={client} />
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-[14.5px] ${unread ? "font-bold" : "font-medium"}`}>{user.display_name}</span>
-        {user.custom_status && <span className="block truncate text-[12px] text-oat/45">{user.custom_status}</span>}
+        {doing ? (
+          <span className="flex items-center gap-1 truncate text-[12px] text-oat/50">
+            <ActivityIcon kind={doing.icon} className="size-3" />
+            <span className="truncate">{doing.text}</span>
+          </span>
+        ) : (
+          user.custom_status && <span className="block truncate text-[12px] text-oat/45">{user.custom_status}</span>
+        )}
       </span>
       {voiceHere && <Volume2 className="size-4 text-moss" aria-label="Em call" />}
       {unread && <span className="size-2 rounded-full bg-oat" />}

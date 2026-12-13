@@ -271,6 +271,8 @@ export interface Game {
   appid: string;
   /** "app" quando veio do app de Windows (sem Steam) */
   source?: "app";
+  /** quando começou a jogar (ms), para o "há 2 h" */
+  since?: number;
 }
 
 export interface Sticker {
