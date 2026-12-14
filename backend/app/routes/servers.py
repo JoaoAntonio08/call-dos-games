@@ -901,9 +901,15 @@ async def system_channel(s: int, flag: str) -> int | None:
 async def insert_member(con: Any, s: int, user_id: int, roles: list[int], code: str | None) -> bool:
     """A parte do banco de pôr alguém no servidor, dentro da transação de quem chama.
 
-    Conta o uso do convite só se ainda houver vaga (o UPDATE condicional fecha a corrida de dois
-    entrando no último uso ao mesmo tempo). Devolve False se a pessoa já era membro.
+    Primeiro a entrada, depois o uso: quem já era membro (ou entrou por outro pedido ao mesmo tempo)
+    não gasta vaga do convite. O uso é contado com UPDATE condicional, então o último uso vai para uma
+    pessoa só; sem vaga, o erro desfaz a entrada junto. Devolve False se a pessoa já era membro.
     """
+    added = await con.fetchval(
+        "INSERT INTO members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1", s, user_id
+    )
+    if not added:
+        return False
     if code is not None:
         used = await con.fetchval(
             """UPDATE invites SET uses = uses + 1
@@ -913,11 +919,6 @@ async def insert_member(con: Any, s: int, user_id: int, roles: list[int], code: 
         )
         if not used:
             raise err(404, "Convite inválido ou expirado.")
-    added = await con.fetchval(
-        "INSERT INTO members (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING 1", s, user_id
-    )
-    if not added:
-        return False
     if roles:
         valid = await con.fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", s, roles)
         for r in valid:
