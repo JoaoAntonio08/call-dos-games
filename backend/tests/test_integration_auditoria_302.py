@@ -97,6 +97,22 @@ async def test_last_invite_use_goes_to_one_person_only():
 
 
 @pytest.mark.asyncio
+async def test_one_join_spends_one_invite_use():
+    from app.core import pool
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            (_, ha), (_, hb) = await _people(client, 2)
+            srv = (await client.post("/servers", headers=ha, json={"name": "Uso"})).json()["id"]
+            code = (await client.post(f"/servers/{srv}/invites", headers=ha, json={"max_uses": 5})).json()["code"]
+            # a mesma pessoa clicando duas vezes ao mesmo tempo: entra uma vez e gasta um uso só
+            r1, r2 = await asyncio.gather(client.post(f"/invites/{code}/join", headers=hb), client.post(f"/invites/{code}/join", headers=hb))
+            assert r1.status_code == 200 and r2.status_code == 200
+            assert await pool().fetchval("SELECT uses FROM invites WHERE code = $1", code) == 1
+
+
+@pytest.mark.asyncio
 async def test_invite_and_vanity_never_share_a_code(monkeypatch):
     from app.core import new_id
     from app.main import app
