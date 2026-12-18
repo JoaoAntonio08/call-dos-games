@@ -158,3 +158,23 @@ async def test_drafts_are_saved_quietly(call):
     assert len(sent) == before, "rascunho não manda a partida para todo mundo de novo"
     await act(g.order[0], action="pronto", text="segredo")
     assert len(sent) > before and "segredo" not in json.dumps(views_of(sent, g.order[1])[-1])
+
+
+@pytest.mark.asyncio
+async def test_likes_close_when_the_result_is_out(call):
+    """Auditoria c61952a: curtir depois do fim mudava o placar de uma vitória já dada."""
+    g = await start()
+    for k in range(g.n):
+        if g.is_draw(k):
+            await play_step(g, lambda u: {"action": "pronto", "strokes": LINE})
+        else:
+            await play_step(g, lambda u: {"action": "pronto", "text": f"t{u}"})
+    while g.phase == "reveal":
+        await act(1, action="proximo")
+    assert g.phase == "end"
+    before = dict(g.score)
+    author = g.entries[(0, 1)]["by"]
+    fan = next(u for u in g.order if u != author)
+    with pytest.raises(HTTPException):
+        await act(fan, action="curtir", card=1)
+    assert g.score == before

@@ -48,6 +48,7 @@ class SoQueNao(Game):
         # (texto, autor da carta da turma ou None)
         self.prompt_pool: list[tuple[str, int | None]] = []
         self.answer_pool: list[tuple[str, int | None]] = []
+        self.all_prompts: list[tuple[str, int | None]] = []
         self.all_answers: list[tuple[str, int | None]] = []
         self.phase = "loading"
 
@@ -70,13 +71,15 @@ class SoQueNao(Game):
                 + (f" e {need_answers} respostas" if need_answers else "")
                 + ". Escrevam mais em Configurações do servidor > Baralho da turma, ou juntem com o sem filtro.",
             )
-        random.shuffle(prompts)
-        random.shuffle(answers)
-        self.prompt_pool, self.answer_pool = prompts, answers
-        self.all_answers = list(answers)
+        self.all_prompts, self.all_answers = prompts, answers
         self.restart()
 
     def restart(self) -> None:
+        # cada partida (inclusive a revanche) começa com o baralho inteiro, embaralhado de novo
+        self.prompt_pool = list(self.all_prompts)
+        self.answer_pool = list(self.all_answers)
+        random.shuffle(self.prompt_pool)
+        random.shuffle(self.answer_pool)
         self.order = list(self.players)
         self.score = {u: 0 for u in self.order}
         self.gone: set[int] = set()
