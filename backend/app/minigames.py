@@ -190,6 +190,10 @@ class Game:
                 self.public = False
         await _reward(kind, self.server_id if self.public else None, uid, game=self.kind)
 
+    async def preload(self) -> None:
+        """Depois do setup, antes de a partida entrar no ar: o que precisa do banco (ex.: baralho da turma)."""
+        return None
+
     def view(self, uid: int) -> dict[str, Any]:
         return {}
 
@@ -1328,6 +1332,7 @@ from .jogo_stop import Stop  # noqa: E402
 from .jogo_truco import Truco  # noqa: E402
 from .jogo_poker import Poker  # noqa: E402
 from .jogo_rabisco import Rabisco  # noqa: E402
+from .jogo_so_que_nao import SoQueNao  # noqa: E402
 
 CLASSES: dict[str, type[Game]] = {
     "impostor": Impostor,
@@ -1341,6 +1346,7 @@ CLASSES: dict[str, type[Game]] = {
     "truco": Truco,
     "poker": Poker,
     "rabisco": Rabisco,
+    "soquenao": SoQueNao,
 }
 
 
@@ -1427,6 +1433,7 @@ async def _create_game(cid: int, body: "StartIn", me: Auth) -> Game:
     g = cls(cid, me.id, players, await server_of(cid))
     g.public = await channel_open(cid)
     g.setup(body.model_dump())
+    await g.preload()
     if cur:
         cur.retire()
     games[cid] = g

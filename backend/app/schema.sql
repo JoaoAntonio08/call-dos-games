@@ -878,3 +878,25 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS server_tag JSONB;
 ALTER TABLE roles ADD COLUMN IF NOT EXISTS style TEXT NOT NULL DEFAULT 'solid';   -- solid | gradient | holo
 ALTER TABLE roles ADD COLUMN IF NOT EXISTS color2 TEXT NOT NULL DEFAULT '';
 ALTER TABLE roles ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT '';         -- emoji
+
+-- Só Que Não: baralho da turma (cartas escritas pela galera do servidor, só aparecem nele)
+CREATE TABLE IF NOT EXISTS deck_cards (
+    id         BIGINT PRIMARY KEY,
+    server_id  BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    author_id  BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    kind       TEXT NOT NULL,              -- frase | resposta
+    text       TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS deck_cards_server_idx ON deck_cards (server_id, kind);
+CREATE UNIQUE INDEX IF NOT EXISTS deck_cards_text_idx ON deck_cards (server_id, kind, lower(text));
+-- denúncia de carta: vai para os admins do servidor decidirem (apagar ou manter)
+CREATE TABLE IF NOT EXISTS deck_reports (
+    card_id    BIGINT NOT NULL REFERENCES deck_cards(id) ON DELETE CASCADE,
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason     TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (card_id, user_id)
+);
+-- quando a pessoa leu o aviso do baralho (aparece na primeira carta que ela cria)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deck_notice_at TIMESTAMPTZ;

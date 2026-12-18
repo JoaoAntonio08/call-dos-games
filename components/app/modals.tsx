@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Ban, BadgeCheck, Bell, Bot, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
+  Ban, BadgeCheck, Bell, Bot, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
   Link2, Loader2, Lock, LogOut, MailPlus, Mic, Monitor, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
@@ -31,6 +31,7 @@ import { AuditTab, AutoModTab, BansTab, MembersTable, SecurityTab } from "./mode
 import { BotBuilder } from "./bot-builder";
 import { NotificationsTab } from "./avisos";
 import { PainelTab } from "./painel";
+import { BaralhoTab } from "./baralho";
 import { CaptionSettings } from "./legenda";
 import { PlatformTab, UsageTab } from "./uso";
 import { DEFAULT_THEME, WALLS, tintColor, useLook, useWallImage, wallCss, type LookDensity, type LookStyle, type LookTint, type LookWall } from "@/lib/aparencia";
@@ -1815,6 +1816,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
     group("Expressões"),
     ["emojis", "Emoji", Smile],
     ["sons", "Painel de efeitos sonoros", Volume2],
+    ["baralho", "Baralho da turma", MessageSquareQuote],
     ...(admin
       ? ([
           group("Pessoas"),
@@ -1848,6 +1850,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
       {tab === "eu" && <MyServerProfile server={server} />}
       {tab === "sons" && <SoundsTab server={server} admin={admin} />}
       {tab === "emojis" && <EmojisTab server={server} admin={admin} />}
+      {tab === "baralho" && <BaralhoTab server={server} />}
       {tab === "canais" && <ChannelsTab server={server} />}
       {tab === "modelo" && <DiscordTemplateTab server={server} />}
       {tab === "membros" && <MembersTable server={server} owner={role === "owner"} />}
