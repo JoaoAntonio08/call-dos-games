@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
+  // easter egg do 418: todo pedido de café cai no bule (app/cafe)
+  async redirects() {
+    return ["/coffee", "/418", "/bule", "/cha"].map((source) => ({ source, destination: "/cafe", permanent: false }));
+  },
   async headers() {
     return [
       {
