@@ -216,11 +216,14 @@ class Rabisco(Game):
             self.browse[uid] = body.card
             return None
         if a == "curtir":
-            if self.phase not in ("reveal", "end") or body.card is None:
+            # curtida vale ponto: fecha quando o resultado sai (a vitória já foi dada)
+            if self.phase == "end":
+                raise err(400, "As curtidas fecharam com o resultado.")
+            if self.phase != "reveal" or body.card is None:
                 raise err(400, "Ainda não dá para curtir.")
             key = divmod(body.card, 100)  # card = corrente * 100 + etapa
             entry = self.entries.get(key)
-            if not entry or (self.phase == "reveal" and (key[0] > self.chain or (key[0] == self.chain and key[1] >= self.shown))):
+            if not entry or key[0] > self.chain or (key[0] == self.chain and key[1] >= self.shown):
                 raise err(400, "Isso ainda não apareceu.")
             if entry["by"] == uid:
                 raise err(400, "Não dá para curtir o próprio rabisco.")

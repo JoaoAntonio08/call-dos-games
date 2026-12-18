@@ -219,3 +219,24 @@ async def test_class_deck_feeds_the_game():
             assert all(a == admin for _, a in turma), "carta da turma lembra quem escreveu"
             g.retire()
             await pool().execute("DELETE FROM servers WHERE id = $1", srv)
+
+
+@pytest.mark.asyncio
+async def test_rematch_with_a_deck_exactly_the_size_of_the_match(call):
+    """Auditoria c61952a: 5 frases e 5 rodadas esgotavam o monte e a revanche quebrava (IndexError)."""
+    g = sq.SoQueNao(9, 1, [1, 2, 3, 4], None)
+    g.setup({"mode": "livre", "rounds": 5})
+    g.all_prompts = [(f"Frase {i} ___", None) for i in range(5)]
+    g.all_answers = []
+    g.restart()
+    for _ in range(2):  # a partida e a revanche
+        seen = set()
+        while g.phase != "end":
+            seen.add(g.prompt[0])
+            await g.finish_round()
+            if g.phase == "result":
+                g.start_round()
+        assert len(seen) == 5, "cada frase do baralho sai uma vez por partida"
+        g.restart()
+        assert g.phase == "answer" and g.round == 1
+    g.retire()

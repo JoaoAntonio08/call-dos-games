@@ -371,12 +371,12 @@ function Reveal({ channelId, g, me, name }: { channelId: string; g: GameView; me
             <p className="flex-1 text-[12.5px] font-semibold text-oat/55">
               {e.by === me ? "Você" : name(e.by)} {e.strokes ? "desenhou" : e.step === 0 ? "escreveu" : "achou que era"}
             </p>
-            {e.by !== me && (
+            {e.by !== me && !end && (
               <button type="button" aria-pressed={e.liked} onClick={() => void gameAct(channelId, { action: "curtir", card: e.id })} className={`press flex items-center gap-1 rounded-full px-2 py-0.5 text-[12.5px] font-semibold ${e.liked ? "bg-[#eb459e]/20 text-[#f47fbd]" : "text-oat/50 hover:bg-cocoa-3 hover:text-oat"}`}>
                 <Heart className={`size-3.5 ${e.liked ? "fill-current" : ""}`} /> {e.likes || ""}
               </button>
             )}
-            {e.by === me && e.likes > 0 && (
+            {(e.by === me || end) && e.likes > 0 && (
               <span className="flex items-center gap-1 text-[12.5px] text-[#f47fbd]">
                 <Heart className="size-3.5 fill-current" /> {e.likes}
               </span>
