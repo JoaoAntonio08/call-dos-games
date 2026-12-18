@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Brain, Check, Club, Crown, Eye, Globe2, Grid3x3, Layers, LetterText, Music2, Spade, Spline, Timer, VenetianMask } from "lucide-react";
+import { Brain, Brush, Check, Club, Crown, Eye, Globe2, Grid3x3, Layers, LetterText, Music2, Spade, Spline, Timer, VenetianMask } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { nameInChannel, useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
@@ -11,13 +11,14 @@ import { SemPiedadeView } from "./jogos/sem-piedade";
 import { StopView } from "./jogos/stop";
 import { TrucoView } from "./jogos/truco";
 import { PokerView } from "./jogos/poker";
+import { RabiscoView } from "./jogos/rabisco";
 
 /* ------------------------------------------------------------------ */
 /* Minigames da call. Quem decide tudo é o servidor: aqui só chega a    */
 /* visão de cada um (a sua carta do Impostor, a forca com tracinhos…). */
 /* ------------------------------------------------------------------ */
 
-export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia" | "sempiedade" | "stop" | "truco" | "poker";
+export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia" | "sempiedade" | "stop" | "truco" | "poker" | "rabisco";
 
 export interface GameView {
   kind: GameKind;
@@ -134,6 +135,7 @@ export const GAME_TITLES: Record<GameKind, string> = {
   stop: "Stop",
   truco: "Truco",
   poker: "Poker",
+  rabisco: "Rabisco sem Fio",
 };
 
 /* ------------------------------------------------------------------ */
@@ -161,15 +163,17 @@ const STYLES: [string, string][] = [
   ["sertanejo", "Sertanejo"],
 ];
 
-type Shelf = "cartas" | "palavras" | "mundo";
+type Shelf = "cartas" | "palavras" | "risada" | "mundo";
 const SHELVES: [Shelf, string][] = [
   ["cartas", "Blefe e cartas"],
   ["palavras", "Palavras"],
+  ["risada", "Desenho e risada"],
   ["mundo", "Música e mundo"],
 ];
 const TONE: Record<Shelf, string> = {
   cartas: "bg-ember/15 text-ember-2",
   palavras: "bg-honey/15 text-honey",
+  risada: "bg-[#eb459e]/15 text-[#f47fbd]",
   mundo: "bg-moss/15 text-moss",
 };
 export interface GameInfo {
@@ -211,6 +215,14 @@ export const CATALOG: GameInfo[] = [
   { id: "quina", icon: <Grid3x3 />, shelf: "palavras", min: 1, text: "Palavra de 5 letras em 6 tentativas, todo mundo no mesmo tabuleiro. Acertou, vem outra. Sem fim." },
   { id: "stop", icon: <LetterText />, shelf: "palavras", min: 2, text: "Sorteia uma letra e todo mundo preenche as categorias. O primeiro a terminar grita STOP; depois a turma confere e derruba o que não vale." },
   { id: "telepatia", icon: <Brain />, shelf: "palavras", min: 4, text: "Dois times e 25 palavras. O telepata de cada time dá uma dica de uma palavra só; o time acha as suas sem tocar na bomba." },
+  {
+    id: "rabisco",
+    icon: <Brush />,
+    shelf: "risada",
+    min: 3,
+    max: 12,
+    text: "Telefone sem fio desenhado: cada um escreve uma frase, o próximo desenha, o seguinte adivinha o desenho, e assim vai. No fim, as correntes aparecem passo a passo e cada um curte os melhores rabiscos.",
+  },
   { id: "musica", icon: <Music2 />, shelf: "mundo", min: 1, text: "Toca um trecho; quem escrever o nome primeiro leva mais pontos." },
   { id: "mundo", icon: <Globe2 />, shelf: "mundo", min: 1, text: "Aparece uma foto de algum lugar do mundo: marque no mapa onde foi. No modo difícil, chute o ano também." },
 ];
@@ -230,6 +242,8 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
   const [trucoVar, setTrucoVar] = useState("paulista");
   const [stopCats, setStopCats] = useState("classico");
   const [stopRounds, setStopRounds] = useState(5);
+  const [drawTime, setDrawTime] = useState("80");
+  const [writeTime, setWriteTime] = useState("45");
   const [myCats, setMyCats] = useState<string[]>(STOP_CLASSIC);
   const [newCat, setNewCat] = useState("");
   const addCat = () => {
@@ -252,9 +266,9 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
     try {
       const json = {
         kind,
-        theme: kind === "stop" ? stopCats : theme,
+        theme: kind === "stop" ? stopCats : kind === "rabisco" ? writeTime : theme,
         cats: kind === "stop" && stopCats === "meu" ? myCats : undefined,
-        mode: kind === "mundo" ? world : kind === "sempiedade" ? (limit ? "limite" : "") : kind === "truco" ? trucoVar : mode,
+        mode: kind === "rabisco" ? drawTime : kind === "mundo" ? world : kind === "sempiedade" ? (limit ? "limite" : "") : kind === "truco" ? trucoVar : mode,
         style,
         rounds: kind === "mundo" ? 5 : kind === "musica" ? 8 : kind === "stop" ? stopRounds : undefined,
       };
@@ -453,6 +467,36 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
               </div>
             </>
           )}
+          {kind === "rabisco" && (
+            <>
+              <div>
+                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tempo para desenhar</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    ["60", "60 s"],
+                    ["80", "80 s"],
+                    ["120", "120 s"],
+                    ["artistico", "Modo artístico"],
+                  ].map(([id, label]) => (
+                    <button key={id} type="button" className={chip(drawTime === id)} onClick={() => setDrawTime(id)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {drawTime === "artistico" && <p className="mt-1.5 text-[12.5px] text-oat/45">Sem relógio no desenho: a etapa passa quando todos clicarem em Pronto, ou quando você encerrar.</p>}
+              </div>
+              <div>
+                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tempo para escrever</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {["30", "45", "60"].map((id) => (
+                    <button key={id} type="button" className={chip(writeTime === id)} onClick={() => setWriteTime(id)}>
+                      {id} s
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
           {kind === "musica" && (
             <div>
               <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Músicas</p>
@@ -561,6 +605,8 @@ export function GameStage({ channelId, game, onClose }: { channelId: string; gam
           <PokerView channelId={channelId} g={game} me={me} name={name} />
         ) : game.kind === "stop" ? (
           <StopView channelId={channelId} g={game} me={me} name={name} />
+        ) : game.kind === "rabisco" ? (
+          <RabiscoView channelId={channelId} g={game} me={me} name={name} />
         ) : (
           <MundoView channelId={channelId} g={game} me={me} name={name} />
         )}

@@ -1327,6 +1327,7 @@ from .jogo_sem_piedade import SemPiedade  # noqa: E402
 from .jogo_stop import Stop  # noqa: E402
 from .jogo_truco import Truco  # noqa: E402
 from .jogo_poker import Poker  # noqa: E402
+from .jogo_rabisco import Rabisco  # noqa: E402
 
 CLASSES: dict[str, type[Game]] = {
     "impostor": Impostor,
@@ -1339,6 +1340,7 @@ CLASSES: dict[str, type[Game]] = {
     "stop": Stop,
     "truco": Truco,
     "poker": Poker,
+    "rabisco": Rabisco,
 }
 
 
@@ -1353,6 +1355,14 @@ class StartIn(BaseModel):
     cats: list[str] | None = Field(default=None, max_length=10)
 
 
+class StrokeIn(BaseModel):
+    """Um traço do Rabisco sem Fio: cor, espessura e pontos x,y entre 0 e 1."""
+
+    color: str = Field(max_length=9)
+    size: float = Field(ge=1, le=40)
+    pts: list[float] = Field(max_length=4000)
+
+
 class ActIn(BaseModel):
     action: str = Field(max_length=20)
     target: str | None = Field(default=None, max_length=30)
@@ -1365,6 +1375,8 @@ class ActIn(BaseModel):
     answers: list[str] | None = Field(default=None, max_length=12)
     # Poker: até quanto vai a aposta nesta rodada
     amount: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    # Rabisco sem Fio: o desenho inteiro (o jogo ainda corta no total de pontos)
+    strokes: list[StrokeIn] | None = Field(default=None, max_length=500)
 
 
 def _must_be_in_call(me: Auth, cid: int) -> None:
@@ -1458,8 +1470,10 @@ async def act_game(channel_id: str, body: ActIn, me: Auth = CurrentUser) -> dict
         g.notice = ""
         g.check()
         out = await g.act(me.id, body) or {}
-        g.check()
-        await push(g)
+        changed = g.check()
+        # rascunho salvo em silêncio: ninguém precisa ver a tela mudar (e desenho pesa)
+        if not out.pop("quiet", False) or changed:
+            await push(g)
     return {"ok": True, **out}
 
 
