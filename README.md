@@ -166,6 +166,12 @@ backend/app/schema.sql          tabelas (a API aplica sozinha ao subir)
 backend/deploy/                 Postgres, systemd, Caddy e LiveKit para o servidor
 ```
 
+## Só Que Não e o baralho da turma
+
+O **Só Que Não** é um minijogo de completar frases com humor pesado, para adultos. Além do baralho próprio do jogo, cada servidor pode escrever o seu **baralho da turma**: cartas que só aparecem naquele servidor, cada uma com o nome de quem escreveu.
+
+**O Call dos Games não compactua com o que os jogadores escrevem.** O app só oferece o espaço. Conteúdo racista, nazista ou que discrimine alguém por raça, religião, origem, orientação sexual ou deficiência é proibido e pode ser removido. Qualquer pessoa do servidor pode denunciar uma carta; os admins do servidor decidem se ela fica ou sai, e quem escreveu ou um admin pode apagar a qualquer momento.
+
 ## Licença
 
 Distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).

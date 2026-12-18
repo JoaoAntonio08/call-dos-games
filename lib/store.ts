@@ -496,6 +496,11 @@ function handleEvent(t: string, d: any) {
       toast(`Pedido novo para entrar${name ? ` em ${name}` : ""}. Veja em Configurações do servidor > Acesso.`);
       break;
     }
+    case "deck_report": {
+      const name = get().servers[d.server_id]?.name;
+      toast(`Uma carta do baralho da turma${name ? ` de ${name}` : ""} foi denunciada. Veja em Configurações do servidor > Baralho da turma.`);
+      break;
+    }
     case "join_denied":
       toast(`Seu pedido para entrar em ${d.name} não foi aceito.`);
       break;

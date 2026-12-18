@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Brain, Brush, Check, Club, Crown, Eye, Globe2, Grid3x3, Layers, LetterText, Music2, Spade, Spline, Timer, VenetianMask } from "lucide-react";
+import { Brain, Brush, Check, MessageSquareQuote, Club, Crown, Eye, Globe2, Grid3x3, Layers, LetterText, Music2, Spade, Spline, Timer, VenetianMask } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { nameInChannel, useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
@@ -12,13 +12,14 @@ import { StopView } from "./jogos/stop";
 import { TrucoView } from "./jogos/truco";
 import { PokerView } from "./jogos/poker";
 import { RabiscoView } from "./jogos/rabisco";
+import { SoQueNaoView } from "./jogos/so-que-nao";
 
 /* ------------------------------------------------------------------ */
 /* Minigames da call. Quem decide tudo é o servidor: aqui só chega a    */
 /* visão de cada um (a sua carta do Impostor, a forca com tracinhos…). */
 /* ------------------------------------------------------------------ */
 
-export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia" | "sempiedade" | "stop" | "truco" | "poker" | "rabisco";
+export type GameKind = "impostor" | "forca" | "quina" | "musica" | "mundo" | "telepatia" | "sempiedade" | "stop" | "truco" | "poker" | "rabisco" | "soquenao";
 
 export interface GameView {
   kind: GameKind;
@@ -136,6 +137,7 @@ export const GAME_TITLES: Record<GameKind, string> = {
   truco: "Truco",
   poker: "Poker",
   rabisco: "Rabisco sem Fio",
+  soquenao: "Só Que Não",
 };
 
 /* ------------------------------------------------------------------ */
@@ -223,6 +225,14 @@ export const CATALOG: GameInfo[] = [
     max: 12,
     text: "Telefone sem fio desenhado: cada um escreve uma frase, o próximo desenha, o seguinte adivinha o desenho, e assim vai. No fim, as correntes aparecem passo a passo e cada um curte os melhores rabiscos.",
   },
+  {
+    id: "soquenao",
+    icon: <MessageSquareQuote />,
+    shelf: "risada",
+    min: 3,
+    max: 12,
+    text: "Sai uma frase com lacuna e cada um completa do jeito mais absurdo, escrevendo ou com as cartas da mão. As respostas aparecem sem nome, todo mundo vota na melhor (menos na própria) e só depois descobre quem escreveu. Humor pesado, para adultos.",
+  },
   { id: "musica", icon: <Music2 />, shelf: "mundo", min: 1, text: "Toca um trecho; quem escrever o nome primeiro leva mais pontos." },
   { id: "mundo", icon: <Globe2 />, shelf: "mundo", min: 1, text: "Aparece uma foto de algum lugar do mundo: marque no mapa onde foi. No modo difícil, chute o ano também." },
 ];
@@ -244,6 +254,10 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
   const [stopRounds, setStopRounds] = useState(5);
   const [drawTime, setDrawTime] = useState("80");
   const [writeTime, setWriteTime] = useState("45");
+  const [sqMode, setSqMode] = useState("misto");
+  const [sqDeck, setSqDeck] = useState("sem_filtro");
+  const [sqRounds, setSqRounds] = useState(8);
+  const inServer = useStore((s) => Object.values(s.servers).some((x) => x.channels.some((c) => c.id === channelId)));
   const [myCats, setMyCats] = useState<string[]>(STOP_CLASSIC);
   const [newCat, setNewCat] = useState("");
   const addCat = () => {
@@ -266,11 +280,11 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
     try {
       const json = {
         kind,
-        theme: kind === "stop" ? stopCats : kind === "rabisco" ? writeTime : theme,
+        theme: kind === "stop" ? stopCats : kind === "rabisco" ? writeTime : kind === "soquenao" ? sqDeck : theme,
         cats: kind === "stop" && stopCats === "meu" ? myCats : undefined,
-        mode: kind === "rabisco" ? drawTime : kind === "mundo" ? world : kind === "sempiedade" ? (limit ? "limite" : "") : kind === "truco" ? trucoVar : mode,
+        mode: kind === "rabisco" ? drawTime : kind === "soquenao" ? sqMode : kind === "mundo" ? world : kind === "sempiedade" ? (limit ? "limite" : "") : kind === "truco" ? trucoVar : mode,
         style,
-        rounds: kind === "mundo" ? 5 : kind === "musica" ? 8 : kind === "stop" ? stopRounds : undefined,
+        rounds: kind === "mundo" ? 5 : kind === "musica" ? 8 : kind === "stop" ? stopRounds : kind === "soquenao" ? sqRounds : undefined,
       };
       if (io) await io.start(json);
       else await api(`/calls/${channelId}/minigame`, { json });
@@ -497,6 +511,58 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
               </div>
             </>
           )}
+          {kind === "soquenao" && (
+            <>
+              <div>
+                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Como responder</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    ["livre", "Escrita livre"],
+                    ["cartas", "Cartas"],
+                    ["misto", "Misto"],
+                  ].map(([id, label]) => (
+                    <button key={id} type="button" className={chip(sqMode === id)} onClick={() => setSqMode(id)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[12.5px] text-oat/45">
+                  {sqMode === "livre" ? "Cada um escreve a resposta do zero." : sqMode === "cartas" ? "Cada um tem 7 cartas na mão e escolhe uma." : "5 cartas na mão, ou escreva a sua se nenhuma servir."}
+                </p>
+              </div>
+              <div>
+                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Baralho</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    ["sem_filtro", "Sem filtro"],
+                    ...(inServer
+                      ? [
+                          ["turma", "Da turma"],
+                          ["tudo", "Os dois"],
+                        ]
+                      : []),
+                  ].map(([id, label]) => (
+                    <button key={id} type="button" className={chip(sqDeck === id)} onClick={() => setSqDeck(id)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[12.5px] text-oat/45">
+                  {inServer ? "As cartas da turma são escritas pela galera do servidor, em Configurações do servidor > Baralho da turma." : "O baralho da turma só existe em call de servidor."}
+                </p>
+              </div>
+              <div>
+                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Rodadas</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[5, 8, 12].map((n) => (
+                    <button key={n} type="button" className={chip(sqRounds === n)} onClick={() => setSqRounds(n)}>
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
           {kind === "musica" && (
             <div>
               <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Músicas</p>
@@ -607,6 +673,8 @@ export function GameStage({ channelId, game, onClose }: { channelId: string; gam
           <StopView channelId={channelId} g={game} me={me} name={name} />
         ) : game.kind === "rabisco" ? (
           <RabiscoView channelId={channelId} g={game} me={me} name={name} />
+        ) : game.kind === "soquenao" ? (
+          <SoQueNaoView channelId={channelId} g={game} me={me} name={name} />
         ) : (
           <MundoView channelId={channelId} g={game} me={me} name={name} />
         )}
