@@ -33,6 +33,24 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "3.0.3",
+    date: "2026-12-18",
+    title: "Desenha e ri",
+    summary: "Dois minijogos novos para rir na call: o Rabisco sem Fio, telefone sem fio desenhado, e o Só Que Não, de completar a frase, com um baralho que a turma escreve. E as telas de erro ganharam a cara do Call dos Games.",
+    scene: "jogos",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Rabisco sem Fio", text: "Cada um escreve uma frase, o próximo desenha, o outro adivinha o desenho, e assim vai. No fim, as correntes aparecem passo a passo e os melhores rabiscos ganham curtidas. Dá para escolher o tempo de desenho, ou o modo artístico, sem relógio." },
+          { title: "Só Que Não", text: "Uma frase com lacuna, todo mundo completa e a turma vota na mais engraçada, sem saber de quem é. Jogue com cartas prontas, escrevendo livre ou misturando os dois.", demo: "risada" },
+          { title: "Baralho da turma", text: "Cada servidor pode escrever as próprias cartas do Só Que Não, em Configurações do servidor. Quem escreveu ou a equipe apaga, e qualquer um pode denunciar uma carta para os admins." },
+          { title: "Telas de erro", text: "Link quebrado ou tela que travou agora mostram uma página com a cara do app e o caminho de volta. E tem um segredo escondido para quem entende de internet." },
+        ],
+      },
+    ],
+  },
+  {
     version: "3.0.2",
     date: "2026-12-13",
     title: "Servidor de gente grande",
