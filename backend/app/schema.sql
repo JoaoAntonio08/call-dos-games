@@ -947,3 +947,6 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions (user_id);
+
+-- selo de conquista secreta ao lado do nome: {"code","name","at"} em texto JSON ('' = nenhum). Só a própria pessoa escolhe.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS secret_badge TEXT NOT NULL DEFAULT '';

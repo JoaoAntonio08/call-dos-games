@@ -71,6 +71,8 @@ class MeIn(BaseModel):
     badges: list[str] | None = None
     # enfeites de conquista: {"name": "rgb", "plate": "founder", ...}; vazio tira
     flair: dict[str, str] | None = None
+    # código de uma conquista secreta já encontrada ("" tira o selo)
+    secret_badge: str | None = None
 
 
 # insígnias que dá para escolher (o site tem a mesma lista em lib/badges.ts)
@@ -162,6 +164,10 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
 
         merged = {**parse_flair(current), **{k: v for k, v in body.flair.items() if k in SLOTS}}
         sets["flair"] = json.dumps(clean_flair(merged, unlocked))
+    if body.secret_badge is not None:
+        from ..conquistas import badge_of
+
+        sets["secret_badge"] = await badge_of(me.id, body.secret_badge)
     if sets:
         cols = ", ".join(f"{k} = ${i + 2}" for i, k in enumerate(sets))
         try:

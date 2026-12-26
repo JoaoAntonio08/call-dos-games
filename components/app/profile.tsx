@@ -2,7 +2,7 @@
 
 import { bannerClass, cardLookOf, nameStyle, ringClass } from "@/lib/badges";
 import { BadgeRow, Plate } from "./badges";
-import { ProfileEffect } from "./flair";
+import { ProfileEffect, SecretBadge } from "./flair";
 import { SteamCard } from "./integracoes";
 import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Music2, Pause, Pencil, Play, UserCheck, UserPlus } from "lucide-react";
@@ -113,6 +113,7 @@ export function ProfilePopover() {
           <div className={`mt-2 rounded-[14px] p-3.5 ${look.panel}`}>
             <p className={`font-display text-[24px] font-semibold leading-tight ${nameStyle(u).className}`} style={{ ...nameStyle(u).style, color: u.name_color || undefined }}>
               {member?.nickname || u.display_name}
+              <SecretBadge badge={u.secret_badge} className="ml-2 -translate-y-0.5" />
             </p>
             <p className="flex flex-wrap items-center gap-x-1.5 text-[13.5px] text-oat/55">
               <span>

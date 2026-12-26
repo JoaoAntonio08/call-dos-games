@@ -32,6 +32,8 @@ export interface User {
   badges: string[];
   /** enfeites de conquista que a pessoa escolheu mostrar */
   flair?: Flair;
+  /** selo de uma conquista secreta, ao lado do nome (o "como liberar" não vem: continua segredo) */
+  secret_badge?: { code: string; name: string; at: string } | null;
   /** mensagem de webhook (bot) */
   bot?: boolean;
   /** veio pela ponte com o Discord */
@@ -503,6 +505,8 @@ export interface UnlockEvent {
   name?: string;
   how?: string;
   secret?: boolean;
+  /** código da secreta (para mostrar o selo direto da carta) */
+  code?: string;
   rarity?: Rarity;
   rewards?: RewardInfo[];
 }
