@@ -6,13 +6,39 @@
 // - densidade: compacto, padrão ou espaçoso (mensagens, canais e membros)
 // - destaque: a cor dos botões e links (vazio = a de sempre)
 // - fundos do chat: um para os servidores e outro para as conversas privadas
+// - o app inteiro: cor de fundo, da barra lateral e do chat, letra, cantos, balões e imagem de fundo com desfoque
 // A animação de abertura (intro) é do aparelho, não entra no tema.
 import { create } from "zustand";
+import { API_URL } from "./api";
 import { cleanDim, isWallImage, WALL_DIM_DEFAULT } from "./fundo-imagem";
 
 export type LookStyle = "estilizado" | "normal";
 export type LookTint = "servidor" | "perfil" | `#${string}`;
 export type LookDensity = "compacto" | "padrao" | "espacoso";
+
+/** Letras do app. Só fontes do próprio app ou do sistema (nada baixado de fora). Nomes iguais aos do servidor (loja.py: FONTS). */
+export const FONTS = {
+  padrao: { name: "Padrão", css: "var(--font-figtree), system-ui, sans-serif" },
+  titulo: { name: "Marcante", css: "var(--font-bricolage), var(--font-figtree), system-ui, sans-serif" },
+  arredondada: { name: "Arredondada", css: "ui-rounded, 'SF Pro Rounded', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif" },
+  classica: { name: "Clássica", css: "Georgia, Cambria, 'Times New Roman', serif" },
+  codigo: { name: "Código", css: "ui-monospace, 'Cascadia Code', Consolas, 'Courier New', monospace" },
+} as const;
+export type LookFont = keyof typeof FONTS;
+export type LookRadius = "padrao" | "reto" | "redondo";
+export const MAX_BLUR = 24;
+
+/** Paletas prontas (fundo, barra lateral, chat): todas escuras, porque o texto do app é claro. */
+export const PALETTES: { name: string; bg: `#${string}`; panel: `#${string}`; chat: `#${string}` }[] = [
+  { name: "Grafite", bg: "#121316", panel: "#1a1b1f", chat: "#212227" },
+  { name: "Meia-noite", bg: "#0c0f1d", panel: "#121628", chat: "#181d33" },
+  { name: "Floresta", bg: "#0b120e", panel: "#111a14", chat: "#16211a" },
+  { name: "Vinho", bg: "#150b0e", panel: "#1e1015", chat: "#26141b" },
+  { name: "Oceano", bg: "#08131a", panel: "#0d1b24", chat: "#12232e" },
+  { name: "Café", bg: "#14100c", panel: "#1c1611", chat: "#241c16" },
+  { name: "Ameixa", bg: "#120d18", panel: "#1a1222", chat: "#22182c" },
+  { name: "Breu", bg: "#050506", panel: "#0b0b0d", chat: "#111114" },
+];
 
 /** Fundos prontos do chat. Os nomes são os mesmos que o servidor aceita (backend/app/routes/loja.py: WALLS). */
 export const WALLS = {
@@ -58,6 +84,18 @@ export interface Theme {
   accent: "" | `#${string}`;
   wall_server: LookWall;
   wall_dm: LookWall;
+  /** cores do app ("" = as de sempre) */
+  bg: "" | `#${string}`;
+  panel: "" | `#${string}`;
+  chat: "" | `#${string}`;
+  font: LookFont;
+  radius: LookRadius;
+  /** mensagens dentro de balões */
+  bubbles: boolean;
+  /** id da imagem de fundo do app (pública, subida pela Loja); "" = sem imagem */
+  image: string;
+  /** desfoque da imagem, em px */
+  blur: number;
 }
 
 export interface Look extends Theme {
@@ -72,7 +110,22 @@ export interface Look extends Theme {
 
 const KEY = "cdg:aparencia";
 const HEX = /^#[0-9a-f]{6}$/i;
-export const DEFAULT_THEME: Theme = { style: "estilizado", tint: "servidor", density: "padrao", accent: "", wall_server: "", wall_dm: "" };
+export const DEFAULT_THEME: Theme = {
+  style: "estilizado",
+  tint: "servidor",
+  density: "padrao",
+  accent: "",
+  wall_server: "",
+  wall_dm: "",
+  bg: "",
+  panel: "",
+  chat: "",
+  font: "padrao",
+  radius: "padrao",
+  bubbles: false,
+  image: "",
+  blur: 8,
+};
 export const DEFAULT_LOOK: Look = { ...DEFAULT_THEME, intro: true, img_server: false, img_dm: false, img_dim: WALL_DIM_DEFAULT };
 
 /** Lê qualquer coisa (do navegador ou de um tema da loja, inclusive dos antigos só com estilo e cor) com segurança. */
@@ -86,7 +139,53 @@ export function cleanTheme(v: Partial<Record<keyof Theme, unknown>> | null | und
     accent: typeof x.accent === "string" && HEX.test(x.accent) ? (x.accent as `#${string}`) : "",
     wall_server: wall(x.wall_server),
     wall_dm: wall(x.wall_dm),
+    bg: darkHex(x.bg),
+    panel: darkHex(x.panel),
+    chat: darkHex(x.chat),
+    font: typeof x.font === "string" && Object.prototype.hasOwnProperty.call(FONTS, x.font) ? (x.font as LookFont) : "padrao",
+    radius: x.radius === "reto" || x.radius === "redondo" ? x.radius : "padrao",
+    bubbles: x.bubbles === true,
+    image: typeof x.image === "string" && /^\d{1,20}$/.test(x.image) ? x.image : "",
+    blur: typeof x.blur === "number" && Number.isFinite(x.blur) ? Math.max(0, Math.min(MAX_BLUR, Math.round(x.blur))) : 8,
   };
+}
+
+/** Luminância relativa (0 preto, 1 branco); a mesma conta do servidor (loja.py: _light). */
+export function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+}
+
+/** Cor de fundo aceita: hex escuro (o texto do app é claro); o resto vira "a de sempre". */
+function darkHex(v: unknown): "" | `#${string}` {
+  return typeof v === "string" && HEX.test(v) && luminance(v) <= 0.32 ? (v.toLowerCase() as `#${string}`) : "";
+}
+
+/** Endereço da imagem de fundo do tema (só id numérico: seguro dentro de url()). */
+export function themeImageUrl(id: string): string {
+  return /^\d{1,20}$/.test(id) ? `${API_URL}/files/${id}` : "";
+}
+
+/** As variáveis de cor que o tema troca no <html>: fundo (trilho e base), barra lateral e chat, e os tons derivados. */
+export function paletteVars(t: Pick<Theme, "bg" | "panel" | "chat">): Record<string, string> {
+  const v: Record<string, string> = {};
+  if (t.bg) {
+    v["--color-cocoa-0"] = `color-mix(in srgb, ${t.bg} 70%, #000)`;
+    v["--color-cocoa-1"] = t.bg;
+  }
+  const panel = t.panel || (t.bg ? `color-mix(in srgb, ${t.bg} 94%, #fff)` : "");
+  const chat = t.chat || (t.bg ? `color-mix(in srgb, ${t.bg} 89%, #fff)` : "");
+  if (panel) v["--color-cocoa-2"] = panel;
+  if (chat) {
+    v["--color-cocoa-3"] = chat;
+    v["--color-cocoa-4"] = `color-mix(in srgb, ${chat} 90%, #fff)`;
+    v["--color-cocoa-5"] = `color-mix(in srgb, ${chat} 80%, #fff)`;
+  }
+  return v;
 }
 
 function read(): Look {
@@ -117,6 +216,29 @@ export const useLook = create<LookStore>((set, get) => ({
   replay: 0,
   playIntro: () => set((s) => ({ replay: s.replay + 1 })),
 }));
+
+const UNDO_KEY = "cdg:tema-anterior";
+
+/** Antes de aplicar um tema da Loja, guarda o visual de agora para dar para voltar. */
+export function saveUndo(t: Theme) {
+  try {
+    localStorage.setItem(UNDO_KEY, JSON.stringify(t));
+  } catch {
+    /* sem armazenamento: não dá para voltar, mas o tema aplica */
+  }
+}
+
+/** O visual de antes do último tema aplicado (null se não tiver). Lido uma vez e apagado ao voltar. */
+export function takeUndo(peek = false): Theme | null {
+  try {
+    const raw = localStorage.getItem(UNDO_KEY);
+    if (!raw) return null;
+    if (!peek) localStorage.removeItem(UNDO_KEY);
+    return cleanTheme(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
 
 const IMG_KEY = "cdg:fundo-imagem";
 

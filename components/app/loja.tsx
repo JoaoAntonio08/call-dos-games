@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Flag, Loader2, Search, Trash2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
-import { WALLS, cleanTheme, tintColor, useLook, wallCss, type Theme } from "@/lib/aparencia";
+import { FONTS, WALLS, cleanTheme, saveUndo, themeImageUrl, tintColor, useLook, wallCss, type Theme } from "@/lib/aparencia";
 import type { Sticker } from "@/lib/types";
 import { ask, toast } from "@/lib/ui";
 import { FormError } from "./bits";
@@ -110,8 +110,9 @@ function ItemCard({ it, reload }: { it: Item; reload: () => void }) {
       if (it.kind === "theme") {
         const r = await api<{ theme: Partial<Theme> }>(`/store/${it.id}/install`, { method: "POST" });
         // o tema é o objeto inteiro da Aparência (os antigos, só com estilo e cor, ganham o resto padrão)
+        saveUndo(cleanTheme(look));
         look.set({ ...cleanTheme(r.theme), img_server: false, img_dm: false }); // o tema traz os próprios fundos
-        toast(`Tema "${it.name}" aplicado. Dá para voltar em Aparência.`);
+        toast(`Tema "${it.name}" aplicado. Não gostou? Em Aparência tem "Voltar ao tema anterior".`);
       } else {
         const r = await api<{ added: number; skipped: number; folder: string }>(`/store/${it.id}/install`, { method: "POST" });
         toast(
@@ -313,18 +314,46 @@ function themeColor(t: Theme): string {
 
 const DENSITY_NAME = { compacto: "Compacto", padrao: "Padrão", espacoso: "Espaçoso" } as const;
 
+/** Miniatura do app com o tema: trilho, barra lateral e chat nas cores dele, com a imagem por trás. */
 function ThemePreview({ theme }: { theme: Theme }) {
   const c = themeColor(theme);
   const wall = wallCss(theme.wall_server);
+  const img = themeImageUrl(theme.image);
+  const bg = theme.bg || "#111214";
+  const panel = theme.panel || (theme.bg ? `color-mix(in srgb, ${theme.bg} 94%, #fff)` : "#1f2023");
+  const chat = theme.chat || (theme.bg ? `color-mix(in srgb, ${theme.bg} 89%, #fff)` : "#27282c");
+  const see = (col: string, pct: number) => (img ? `color-mix(in srgb, ${col} ${pct}%, transparent)` : col);
+  const r = theme.radius === "reto" ? 3 : theme.radius === "redondo" ? 12 : 7;
   return (
-    <div
-      className="flex h-[88px] items-end gap-2 rounded-[12px] p-3"
-      style={{ background: `${wall ? `${wall}, ` : ""}linear-gradient(135deg, ${c}66, #18191c 70%)`, ["--wall-tint" as string]: c }}
-    >
-      <span className="size-8 rounded-full ring-2 ring-oat/70" style={{ background: c }} />
-      {theme.accent && <span className="size-4 rounded-full ring-2 ring-oat/50" style={{ background: theme.accent }} title="Destaque" />}
-      <span className="rounded-full bg-cocoa-0/70 px-2 py-0.5 text-[12px] font-semibold">{theme.style === "normal" ? "Sólido" : "Vidro"}</span>
-      {theme.density !== "padrao" && <span className="rounded-full bg-cocoa-0/70 px-2 py-0.5 text-[12px]">{DENSITY_NAME[theme.density]}</span>}
+    <div className="relative h-[96px] overflow-hidden rounded-[12px]" style={{ background: bg, fontFamily: FONTS[theme.font].css }}>
+      {img && <span className="absolute -inset-3 bg-cover bg-center" style={{ backgroundImage: `url("${img}")`, filter: `blur(${Math.min(theme.blur, 8)}px)` }} aria-hidden />}
+      <div className="relative grid h-full grid-cols-[18px_58px_1fr] gap-[3px] p-1.5" aria-hidden>
+        <span style={{ background: see(bg, 60), borderRadius: r }} />
+        <span className="flex flex-col gap-1 p-1.5" style={{ background: see(panel, 75), borderRadius: r }}>
+          {[70, 50, 60].map((w) => (
+            <span key={w} className="h-1.5 rounded-full bg-oat/25" style={{ width: `${w}%` }} />
+          ))}
+        </span>
+        <span
+          className="flex flex-col justify-end gap-1.5 p-2"
+          style={{ background: `${wall ? `${wall}, ` : ""}${see(chat, 82)}`, ["--wall-tint" as string]: c, borderRadius: r }}
+        >
+          {[62, 40].map((w) => (
+            <span
+              key={w}
+              className="block text-[10.5px] leading-none text-oat/80"
+              style={theme.bubbles ? { width: "fit-content", padding: "4px 7px", borderRadius: 9, background: "rgb(255 255 255 / 0.09)" } : undefined}
+            >
+              {w > 50 ? "bora jogar?" : "partiu"}
+            </span>
+          ))}
+          <span className="h-3.5 rounded-[5px]" style={{ background: theme.accent || c, opacity: 0.85, width: 38 }} />
+        </span>
+      </div>
+      <span className="absolute right-2 top-2 flex gap-1">
+        <span className="rounded-full bg-cocoa-0/75 px-2 py-0.5 text-[11.5px] font-semibold">{theme.style === "normal" ? "Sólido" : "Vidro"}</span>
+        {theme.density !== "padrao" && <span className="rounded-full bg-cocoa-0/75 px-2 py-0.5 text-[11.5px]">{DENSITY_NAME[theme.density]}</span>}
+      </span>
     </div>
   );
 }
@@ -357,7 +386,7 @@ function PublishTheme({ done }: { done: () => void }) {
       }}
     >
       <p className="text-[13.5px] text-oat/60">
-        O tema é o seu visual de agora em Aparência: estilo, cor do vidro, densidade, destaque e fundos do chat. Para mudar alguma coisa, ajuste em Aparência e volte aqui.
+        O tema é o seu visual de agora em Aparência: cores do app, letra, cantos, balões, imagem de fundo, vidro, densidade, destaque e fundos do chat. Para mudar alguma coisa, ajuste em Aparência e volte aqui.
       </p>
       <ThemePreview theme={theme} />
       <p className="text-[12.5px] text-oat/50">

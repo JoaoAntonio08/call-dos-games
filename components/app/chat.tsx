@@ -543,7 +543,7 @@ const MessageItem = memo(function MessageItem({
             <EditBox msg={msg} onDone={() => setEditing(false)} />
           ) : (
             msg.content && (
-              <div className={`break-words leading-[1.45] text-oat/[0.92] ${jumbo ? "text-[42px] leading-[1.15]" : "text-[15px]"}`}>
+              <div className={`${jumbo ? "" : "msg-text "}break-words leading-[1.45] text-oat/[0.92] ${jumbo ? "text-[42px] leading-[1.15]" : "text-[15px]"}`}>
                 <RichText text={msg.content} emojis={emojis} meUsername={me.username} onMention={onMention} />
                 {msg.edited_at && <span className="ml-1 text-[11px] text-oat/30">(editada)</span>}
               </div>

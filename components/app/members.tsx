@@ -126,7 +126,7 @@ export function MemberList({ server, sheet = false }: { server: Server; sheet?: 
       className={
         sheet
           ? "flex h-full w-full flex-col bg-cocoa-2"
-          : "hidden w-[248px] shrink-0 overflow-y-auto bg-cocoa-2 px-2 pb-4 lg:block"
+          : "shell-side hidden w-[248px] shrink-0 overflow-y-auto bg-cocoa-2 px-2 pb-4 lg:block"
       }
       style={{ ["--dot-ring" as string]: "var(--color-cocoa-2)" }}
     >
