@@ -27,7 +27,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from .core import Auth, CurrentUser, pool
+from .core import Auth, CurrentUser, err, pool
 from .realtime import hub
 
 log = logging.getLogger("conquistas")
@@ -98,6 +98,10 @@ REWARD_INFO: dict[str, tuple[str, str]] = {
     "plate:mito": ("Placa Mito", "lendario"),
     "plate:campeao": ("Placa Campeão do Fantasy", "lendario"),
     "nameplate:gramado": ("Fundo Gramado", "lendario"),
+    "plate:notivago": ("Placa Notívago", "lendario"),
+    "plate:ecletico": ("Placa Eclético", "lendario"),
+    "plate:rabisco": ("Placa Traço fino", "lendario"),
+    "plate:soquenao": ("Placa Cara de pau", "lendario"),
     # especiais
     "plate:pioneiro": ("Placa Pioneiro da turma", "epico"),
     "nameplate:pioneiro": ("Fundo Pioneiro", "epico"),
@@ -125,8 +129,13 @@ SECRETS: dict[str, tuple[tuple[str, ...], str, str]] = {
     "telepata": (("plate:telepata",), "Mente aberta", "Venceu 3 partidas de Telepatia como telepata."),
     "mito": (("plate:mito",), "Mito", "Foi o mito da rodada do Fantasy 3 vezes."),
     "campeao": (("plate:campeao", "nameplate:gramado"), "Campeão do Fantasy", "Ganhou uma temporada da liga do Fantasy."),
+    # as difíceis: pedem constância, não sorte de uma noite
+    "notivago": (("plate:notivago",), "Notívago", "Esteve em call com a turma de madrugada (3h às 5h) em 5 noites diferentes."),
+    "ecletico": (("plate:ecletico",), "Eclético", "Venceu pelo menos uma partida em 8 jogos diferentes."),
+    "rabisco": (("plate:rabisco",), "Traço fino", "Venceu 10 partidas de Rabisco."),
+    "soquenao": (("plate:soquenao",), "Cara de pau", "Venceu 10 partidas de Só Que Não."),
 }
-GROUP_OF_SECRET = {"coruja": "call", "maratona": "call", "mito": "fantasy", "campeao": "fantasy"}  # o resto é de jogos
+GROUP_OF_SECRET = {"coruja": "call", "maratona": "call", "notivago": "call", "mito": "fantasy", "campeao": "fantasy"}  # o resto é de jogos
 # contador -> (quanto precisa, conquista secreta). "win:<jogo>" soma a cada vitória naquele jogo.
 COUNTERS: dict[str, tuple[int, str]] = {
     "impostor": (3, "impostor"),
@@ -137,8 +146,12 @@ COUNTERS: dict[str, tuple[int, str]] = {
     "mais99": (1, "mais99"),
     "win:stop": (5, "stop"),
     "telepata": (3, "telepata"),
+    "win:rabisco": (10, "rabisco"),
+    "win:soquenao": (10, "soquenao"),
 }
 MITO_TIMES = 3
+NIGHTS_FOR_NOTIVAGO = 5
+GAMES_FOR_ECLETICO = 8
 
 # especiais: vêm da conta, não de contagem. A pessoa escolhe se mostra (antes o Pioneiro aparecia à força).
 PIONEER_UNTIL = datetime(2027, 1, 1, tzinfo=timezone.utc)
@@ -277,7 +290,7 @@ async def unlock_secret(user_id: int, code: str) -> bool:
     _known_secrets.add((user_id, code))
     if new:
         rewards, name, how = SECRETS[code]
-        await hub.send([user_id], "conquista", unlock_event(rewards, name=name, how=how, secret=True))
+        await hub.send([user_id], "conquista", {**unlock_event(rewards, name=name, how=how, secret=True), "code": code})
     return bool(new)
 
 
@@ -321,6 +334,11 @@ async def record_win(server_id: int | None, user_id: int, game: str = "") -> Non
         totals = [(k, int(await con.fetchval(_ADD_COUNTER, user_id, k, 1) or 0)) for k in keys]
     for k, total in totals:
         await _after_bump(user_id, k, 1, total)
+    # Eclético: a primeira vitória num jogo novo pode completar os 8 jogos diferentes
+    if game and dict(totals).get(f"win:{game}") == 1:
+        kinds = await pool().fetchval("SELECT count(*) FROM user_counters WHERE user_id = $1 AND key LIKE 'win:%' AND n > 0", user_id)
+        if int(kinds or 0) >= GAMES_FOR_ECLETICO:
+            await unlock_secret(user_id, "ecletico")
 
 
 async def sync_fantasy(user_ids: list[int]) -> None:
@@ -433,10 +451,35 @@ async def stats_loop() -> None:
             log.warning("conquistas: não deu para somar o painel (%s)", type(e).__name__)
         try:
             await add_month(step)
-            for uid, code in night_and_marathon(hub.voice, time.time()):
+            now = time.time()
+            for uid, code in night_and_marathon(hub.voice, now):
                 await unlock_secret(uid, code)
+                if code == "coruja":
+                    await count_night(uid, now)
         except Exception as e:  # noqa: BLE001
             log.warning("conquistas: não deu para somar o mês (%s)", type(e).__name__)
+
+
+async def count_night(user_id: int, now: float) -> None:
+    """Uma noite de madrugada em call (uma marca por dia de Brasília); 5 noites diferentes dão o Notívago."""
+    day = time.strftime("%Y%m%d", time.gmtime(now + BRT_OFFSET))
+    await pool().execute(
+        "INSERT INTO user_counters (user_id, key, n) VALUES ($1, $2, 1) ON CONFLICT DO NOTHING", user_id, f"noite:{day}"
+    )
+    nights = await pool().fetchval("SELECT count(*) FROM user_counters WHERE user_id = $1 AND key LIKE 'noite:%'", user_id)
+    if int(nights or 0) >= NIGHTS_FOR_NOTIVAGO:
+        await unlock_secret(user_id, "notivago")
+
+
+async def badge_of(user_id: int, code: str) -> str:
+    """O selo que vai para users.secret_badge: só uma secreta que a pessoa já achou ("" tira)."""
+    code = (code or "").strip()
+    if not code:
+        return ""
+    when = await pool().fetchval("SELECT unlocked_at FROM user_secrets WHERE user_id = $1 AND code = $2", user_id, code)
+    if code not in SECRETS or when is None:
+        raise err(400, "Você ainda não achou essa conquista secreta.")
+    return json.dumps({"code": code, "name": SECRETS[code][1], "at": when.date().isoformat()})
 
 
 def night_and_marathon(voice: dict[int, dict[int, dict]], now: float) -> list[tuple[int, str]]:

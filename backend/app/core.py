@@ -224,7 +224,7 @@ def media(file_id: int | None, animated: bool | None) -> dict[str, Any] | None:
 USER_COLUMNS = """
     u.id, u.username, u.display_name, u.bio, u.accent, u.status, u.custom_status, u.pronouns, u.created_at,
     u.name_color, u.theme, u.badges, u.flair, u.server_tag,
-    u.theme_style, u.theme_song, u.theme_song_start, u.theme_song_title,
+    u.theme_style, u.theme_song, u.theme_song_start, u.theme_song_title, u.secret_badge,
     u.avatar_id, av.animated AS avatar_animated,
     u.banner_id, bn.animated AS banner_animated,
     u.join_sound_id
@@ -260,6 +260,7 @@ def user_out(r: asyncpg.Record | dict, presence: str | None = None) -> dict[str,
         ),
         "badges": list(r["badges"] or []),
         "flair": _flair(r),
+        "secret_badge": _secret_badge(r),
         "tag": _tag(r),
         "created_at": r["created_at"].isoformat(),
     }
@@ -279,6 +280,21 @@ def _tag(r: Any) -> dict[str, str] | None:
     if not isinstance(raw, dict) or not raw.get("text"):
         return None
     return {k: str(raw.get(k, "")) for k in ("server_id", "text", "icon", "color")}
+
+
+def _secret_badge(r: Any) -> dict[str, str] | None:
+    """Selo da conquista secreta que a pessoa escolheu mostrar (nome e quando achou; o como continua segredo)."""
+    try:
+        raw = r["secret_badge"]
+    except (KeyError, IndexError):
+        return None
+    try:
+        data = json.loads(raw) if isinstance(raw, str) and raw else None
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not data.get("code"):
+        return None
+    return {k: str(data.get(k, "")) for k in ("code", "name", "at")}
 
 
 def _flair(r: Any) -> dict[str, str]:

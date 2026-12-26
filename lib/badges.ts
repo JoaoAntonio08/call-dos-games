@@ -152,6 +152,10 @@ export const REWARD_RARITY: Record<string, Rarity> = {
   "plate:mito": "lendario",
   "plate:campeao": "lendario",
   "nameplate:gramado": "lendario",
+  "plate:notivago": "lendario",
+  "plate:ecletico": "lendario",
+  "plate:rabisco": "lendario",
+  "plate:soquenao": "lendario",
   "plate:pioneiro": "epico",
   "nameplate:pioneiro": "epico",
 };
@@ -160,6 +164,7 @@ const HIDDEN_UNTIL_UNLOCKED = new Set([
   "plate:coruja", "deco:lua", "effect:vagalumes", "plate:maratona", "nameplate:brasa", "plate:impostor", "name:glitch",
   "plate:ouvido", "deco:notas", "name:neon", "plate:globo", "deco:orbita", "plate:pioneiro", "nameplate:pioneiro",
   "plate:truco", "plate:allin", "plate:sempiedade", "plate:stop", "plate:telepata", "plate:mito", "plate:campeao", "nameplate:gramado",
+  "plate:notivago", "plate:ecletico", "plate:rabisco", "plate:soquenao",
 ]);
 export const rarityOf = (reward: string): Rarity => REWARD_RARITY[reward] ?? "comum";
 
@@ -189,6 +194,10 @@ export const PLATES: Record<string, { title: string; sub: string; tone: "prata" 
   telepata: { title: "Mente aberta", sub: "Venceu 3 vezes como telepata", tone: "lenda", icon: "brain" },
   mito: { title: "Mito", sub: "Mito da rodada 3 vezes no Fantasy", tone: "lenda", icon: "star" },
   campeao: { title: "Campeão do Fantasy", sub: "Ganhou uma temporada da liga", tone: "lenda", icon: "trophy" },
+  notivago: { title: "Notívago", sub: "5 madrugadas em call com a turma", tone: "lenda", icon: "moon" },
+  ecletico: { title: "Eclético", sub: "Venceu em 8 jogos diferentes", tone: "lenda", icon: "star" },
+  rabisco: { title: "Traço fino", sub: "Venceu 10 partidas de Rabisco", tone: "lenda", icon: "pencil" },
+  soquenao: { title: "Cara de pau", sub: "Venceu 10 partidas de Só Que Não", tone: "lenda", icon: "mask" },
 };
 
 /** Molduras da foto (components/app/deco.tsx desenha cada uma). */

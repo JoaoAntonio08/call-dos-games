@@ -21,6 +21,7 @@ import { GifView, StickerPicker, StickerView } from "./stickers";
 import { RichText, isJumbo } from "./rich-text";
 import { CallStage } from "./voice-view";
 import { PinsPanel, PollCard, PollDialog, ScheduleDialog, SearchPanel, VoiceNote, VoiceRecorder, isVoiceNote } from "./chat-extras";
+import { SecretBadge } from "./flair";
 
 const EMPTY: Message[] = [];
 
@@ -524,6 +525,7 @@ const MessageItem = memo(function MessageItem({
                 {name}
               </button>
               <RoleIcon role={topRoleOf} />
+              {author && !author.bot && <SecretBadge badge={author.secret_badge} className="self-center" />}
               {author && !author.bot && <ServerTag tag={author.tag} className="self-center" />}
               {author?.bot &&
                 (author.via === "discord" ? (

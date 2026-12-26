@@ -1311,6 +1311,7 @@ function SecretCard({ card, me }: { card: SecretAchievement; me: Me }) {
           <RarityTag rarity={rarity} />
         </div>
         <p className="relative mt-1 text-[12.5px] text-oat/60">{card.how}</p>
+        {card.group !== "especial" && <BadgeToggle code={card.code} />}
         <div className="relative mt-3 space-y-2">
           {rewards.map((r) => (
             <div key={r.reward}>
@@ -1321,6 +1322,23 @@ function SecretCard({ card, me }: { card: SecretAchievement; me: Me }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** "Mostrar ao lado do nome": um selo por vez; escolher outra troca. */
+function BadgeToggle({ code }: { code: string }) {
+  const on = useStore((s) => s.me?.secret_badge?.code === code);
+  const save = useSaveMe();
+  return (
+    <button
+      type="button"
+      onClick={() => void save({ secret_badge: on ? "" : code })}
+      aria-pressed={on}
+      className={`press relative mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-semibold ${on ? "bg-oat text-cocoa-0" : "bg-cocoa-4 text-oat/80 hover:text-oat"}`}
+    >
+      <Sparkles className="size-3.5" aria-hidden />
+      {on ? "No seu nome · tirar" : "Mostrar ao lado do nome"}
+    </button>
   );
 }
 
