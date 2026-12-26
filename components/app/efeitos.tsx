@@ -331,11 +331,18 @@ function EventToast({ ev }: { ev: ThemedEvent }) {
     const k = `cdg:evento-visto:${ev.id}`;
     try {
       if (localStorage.getItem(k)) return;
-      localStorage.setItem(k, "1");
     } catch {
       return;
     }
-    const t = window.setTimeout(() => setShow(true), 1200);
+    // só marca como visto quando aparece de verdade
+    const t = window.setTimeout(() => {
+      try {
+        localStorage.setItem(k, "1");
+      } catch {
+        /* sem armazenamento */
+      }
+      setShow(true);
+    }, 1200);
     return () => window.clearTimeout(t);
   }, [ev.id]);
   if (!show) return null;
@@ -345,7 +352,7 @@ function EventToast({ ev }: { ev: ThemedEvent }) {
     setShow(false);
   };
   return (
-    <div className="glass enter-pop fixed bottom-4 left-1/2 z-[88] flex w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-[14px] px-4 py-3" role="status">
+    <div className="glass enter-pop fixed top-12 left-1/2 z-[88] flex w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-[14px] px-4 py-3" role="status">
       <span className="size-9 shrink-0 rounded-full" style={{ background: `linear-gradient(135deg, ${ev.colors.accent}, ${ev.colors.tint})` }} aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[14px] font-semibold text-oat">{ev.name} começou</p>
