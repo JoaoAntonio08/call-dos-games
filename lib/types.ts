@@ -63,6 +63,15 @@ export interface Channel {
   send_roles?: string[];
   /** sala de voz: máximo de pessoas (0 = sem limite) */
   user_limit?: number;
+  /** categoria onde o canal fica (null = sem categoria, no topo) */
+  category_id?: string | null;
+}
+
+/** Categoria de canais (seção recolhível da barra lateral). */
+export interface Category {
+  id: string;
+  name: string;
+  position: number;
 }
 
 export type Perm = "musica" | "dj" | "comandos" | "hype" | "apelidos" | "moderar_voz" | "uso" | "fixar";
@@ -180,6 +189,7 @@ export interface Server {
   icon: Media | null;
   banner: Media | null;
   channels: Channel[];
+  categories?: Category[];
   members: Member[];
   sounds: Sound[];
   emojis: CustomEmoji[];

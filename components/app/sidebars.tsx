@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellOff, CalendarDays, ChevronDown, Crown, Clock, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
+import { BellOff, CalendarDays, ChevronDown, ChevronRight, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, useUI, type ServerPage } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
-import type { Channel, DiscordVoiceMember, Dm, NowPlaying, Server, VoiceMember } from "@/lib/types";
+import type { Category, Channel, DiscordVoiceMember, Dm, NowPlaying, Server, VoiceMember } from "@/lib/types";
+import type { MenuItem as ContextItem } from "./context-menu";
 import { AnimImg, Avatar, Popover, useAnchor } from "./bits";
 import { canModerate, dragProps, moveToChannel, useDropTarget } from "./user-menu";
 import { isMuted, toggleChannelMute, useSilence } from "./avisos";
@@ -115,8 +116,6 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
   const router = useRouter();
   const myRole = server.members.find((m) => m.user.id === me?.id)?.role ?? "member";
   const admin = myRole !== "member";
-  const text = server.channels.filter((c) => c.type === "text");
-  const voice = server.channels.filter((c) => c.type === "voice");
 
   async function leaveServer() {
     if (!(await ask({ title: `Sair de ${server.name}?`, text: "Você só volta com um convite novo.", ok: "Sair", danger: true }))) return;
@@ -164,6 +163,9 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
               <MenuItem icon={<Volume2 />} onClick={() => openModal({ kind: "create-channel", serverId: server.id, type: "voice" })}>
                 Criar canal de voz
               </MenuItem>
+              <MenuItem icon={<FolderPlus />} onClick={() => openModal({ kind: "category", serverId: server.id })}>
+                Criar categoria
+              </MenuItem>
             </>
           )}
           {myRole !== "owner" && (
@@ -192,16 +194,7 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
             <span className="ml-auto text-[12.5px] tabular-nums text-oat/35">{server.members.length}</span>
           </button>
         </div>
-        <Group title="Texto" onAdd={admin ? () => openModal({ kind: "create-channel", serverId: server.id, type: "text" }) : undefined}>
-          {text.map((c) => (
-            <TextRow key={c.id} server={server} channel={c} active={c.id === activeId} unread={c.id !== activeId && isUnread(c.id, c.last_message_id, reads)} />
-          ))}
-        </Group>
-        <Group title="Voz" onAdd={admin ? () => openModal({ kind: "create-channel", serverId: server.id, type: "voice" }) : undefined}>
-          {voice.map((c) => (
-            <VoiceRow key={c.id} server={server} channel={c} active={c.id === activeId} />
-          ))}
-        </Group>
+        <ChannelSections server={server} admin={admin} activeId={activeId} reads={reads} />
       </div>
     </div>
   );
@@ -236,10 +229,305 @@ function PageRow({ href, active, icon, label }: { href: string; active: boolean;
   );
 }
 
-function Group({ title, onAdd, children }: { title: string; onAdd?: () => void; children: React.ReactNode }) {
+/* ------------------------------------------------------------------ */
+/* canais: sem categoria no topo (Texto/Voz, como sempre), depois as categorias */
+/* ------------------------------------------------------------------ */
+
+const DRAG_CHANNEL = "application/x-cdg-canal";
+const DRAG_CATEGORY = "application/x-cdg-categoria";
+const COLLAPSED_KEY = "cdg:categorias-recolhidas";
+
+/** Quais categorias você recolheu (só neste aparelho; não muda nada para a turma). */
+function useCollapsed() {
+  const [ids, setIds] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "[]");
+    } catch {
+      return [];
+    }
+  });
+  const toggle = (id: string) =>
+    setIds((cur) => {
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      try {
+        localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next));
+      } catch {
+        /* sem armazenamento */
+      }
+      return next;
+    });
+  return [ids, toggle] as const;
+}
+
+type Section = { cat: Category | null; items: Channel[] };
+const byPosition = (a: { position: number; id: string }, b: { position: number; id: string }) => a.position - b.position || (a.id < b.id ? -1 : 1);
+const typed = (items: Channel[]) => [...items.filter((c) => c.type === "text"), ...items.filter((c) => c.type === "voice")];
+
+function ChannelSections({ server, admin, activeId, reads }: { server: Server; admin: boolean; activeId: string | null; reads: Record<string, string> }) {
+  const v = useVoice();
+  const [collapsed, toggle] = useCollapsed();
+  const [drag, setDrag] = useState<{ kind: "channel" | "category"; id: string } | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const cats = [...(server.categories ?? [])].sort(byPosition);
+  const known = new Set(cats.map((c) => c.id));
+  const channels = [...server.channels].sort(byPosition);
+  const sections: Section[] = [
+    { cat: null, items: channels.filter((c) => !c.category_id || !known.has(c.category_id)) },
+    ...cats.map((cat) => ({ cat, items: channels.filter((c) => c.category_id === cat.id) })),
+  ];
+
+  /** Grava a arrumação inteira. Já muda na tela na hora; se o servidor recusar, volta como estava. */
+  async function save(next: Section[]) {
+    const order = next.flatMap((sec) => typed(sec.items).map((c) => ({ id: c.id, category_id: sec.cat?.id ?? null })));
+    const catOrder = next.flatMap((sec) => (sec.cat ? [sec.cat.id] : []));
+    const before = useStore.getState().servers[server.id];
+    if (before) {
+      const pos = new Map(order.map((c, i) => [c.id, { position: i, category_id: c.category_id }]));
+      const cpos = new Map(catOrder.map((id, i) => [id, i]));
+      useStore.setState((st) => ({
+        servers: {
+          ...st.servers,
+          [server.id]: {
+            ...before,
+            channels: before.channels.map((c) => ({ ...c, ...(pos.get(c.id) ?? {}) })),
+            categories: (before.categories ?? []).map((c) => ({ ...c, position: cpos.get(c.id) ?? c.position })),
+          },
+        },
+      }));
+    }
+    try {
+      await api(`/servers/${server.id}/layout`, { method: "PUT", json: { categories: catOrder, channels: order } });
+    } catch (e) {
+      if (before) useStore.setState((st) => ({ servers: { ...st.servers, [server.id]: before } }));
+      toast(errorText(e));
+    }
+  }
+
+  function moveChannel(id: string, to: string | null, beforeId?: string) {
+    const ch = server.channels.find((c) => c.id === id);
+    if (!ch || id === beforeId) return;
+    const next = sections.map((sec) => ({ cat: sec.cat, items: sec.items.filter((c) => c.id !== id) }));
+    const target = next.find((sec) => (sec.cat?.id ?? null) === to);
+    if (!target) return;
+    const at = beforeId ? target.items.findIndex((c) => c.id === beforeId) : -1;
+    if (at < 0) target.items.push({ ...ch, category_id: to });
+    else target.items.splice(at, 0, { ...ch, category_id: to });
+    void save(next);
+  }
+
+  function moveCategory(id: string, beforeId?: string) {
+    if (id === beforeId) return;
+    const loose = sections[0];
+    const rest = sections.slice(1);
+    const moving = rest.find((sec) => sec.cat?.id === id);
+    if (!moving) return;
+    const others = rest.filter((sec) => sec !== moving);
+    const at = beforeId ? others.findIndex((sec) => sec.cat?.id === beforeId) : -1;
+    if (at < 0) others.push(moving);
+    else others.splice(at, 0, moving);
+    void save([loose, ...others]);
+  }
+
+  /** Subir/descer um canal dentro da seção dele, entre os do mesmo tipo (no celular não dá para arrastar). */
+  function nudge(ch: Channel, step: -1 | 1) {
+    const sec = sections.find((x) => x.items.some((c) => c.id === ch.id));
+    if (!sec) return;
+    const same = typed(sec.items).filter((c) => c.type === ch.type);
+    const i = same.findIndex((c) => c.id === ch.id);
+    const swap = same[i + step];
+    if (!swap) return;
+    const items = typed(sec.items);
+    const a = items.indexOf(ch);
+    const b = items.indexOf(swap);
+    [items[a], items[b]] = [items[b], items[a]];
+    void save(sections.map((x) => (x === sec ? { cat: x.cat, items } : x)));
+  }
+
+  function channelMenu(ch: Channel): ContextItem[] {
+    if (!admin) return [];
+    const here = ch.category_id && known.has(ch.category_id) ? ch.category_id : null;
+    return [
+      { label: "Subir", onClick: () => nudge(ch, -1), sep: true },
+      { label: "Descer", onClick: () => nudge(ch, 1) },
+      ...(here ? [{ label: "Tirar da categoria", onClick: () => moveChannel(ch.id, null) }] : []),
+      ...cats.filter((c) => c.id !== here).map((c) => ({ label: `Mover para ${c.name}`, onClick: () => moveChannel(ch.id, c.id) })),
+    ];
+  }
+
+  function categoryMenu(e: React.MouseEvent, cat: Category) {
+    const i = cats.findIndex((c) => c.id === cat.id);
+    openContextMenu(
+      e,
+      [
+        { label: collapsed.includes(cat.id) ? "Abrir categoria" : "Recolher categoria", onClick: () => toggle(cat.id) },
+        ...(admin
+          ? [
+              { label: "Criar canal de texto aqui", onClick: () => openModal({ kind: "create-channel", serverId: server.id, type: "text", categoryId: cat.id }), sep: true },
+              { label: "Criar canal de voz aqui", onClick: () => openModal({ kind: "create-channel", serverId: server.id, type: "voice", categoryId: cat.id }) },
+              { label: "Renomear", onClick: () => openModal({ kind: "category", serverId: server.id, categoryId: cat.id }) },
+              ...(i > 0 ? [{ label: "Subir categoria", onClick: () => moveCategory(cat.id, cats[i - 1].id) }] : []),
+              ...(i < cats.length - 1 ? [{ label: "Descer categoria", onClick: () => moveCategory(cat.id, cats[i + 2]?.id) }] : []),
+              {
+                label: "Apagar categoria",
+                danger: true,
+                sep: true,
+                onClick: async () => {
+                  const ok = await ask({ title: `Apagar ${cat.name}?`, text: "Os canais dela continuam, só ficam sem categoria, no topo da lista.", ok: "Apagar", danger: true });
+                  if (ok) await api(`/categories/${cat.id}`, { method: "DELETE" }).catch((err) => toast(errorText(err)));
+                },
+              },
+            ]
+          : []),
+      ],
+      cat.name,
+    );
+  }
+
+  const end = () => {
+    setDrag(null);
+    setOver(null);
+  };
+  // arrastar um canal: solta em cima de outro canal (entra antes dele) ou no título da seção (vai para o fim)
+  const channelDrop = (key: string, to: string | null, beforeId?: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!admin || drag?.kind !== "channel" || !e.dataTransfer.types.includes(DRAG_CHANNEL)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOver(key);
+    },
+    onDrop: (e: React.DragEvent) => {
+      if (drag?.kind !== "channel" || !e.dataTransfer.types.includes(DRAG_CHANNEL)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      moveChannel(drag.id, to, beforeId);
+      end();
+    },
+  });
+
+  const row = (c: Channel, to: string | null) => {
+    const key = `ch:${c.id}`;
+    return (
+      <div
+        key={c.id}
+        draggable={admin}
+        onDragStart={(e) => {
+          // quem está na call também é arrastável (para levar a outra sala): esse arrastar não é do canal
+          if (!admin || !(e.target as HTMLElement).closest("[data-nav-channel]")) return;
+          e.dataTransfer.setData(DRAG_CHANNEL, c.id);
+          e.dataTransfer.effectAllowed = "move";
+          setDrag({ kind: "channel", id: c.id });
+        }}
+        onDragEnd={end}
+        {...channelDrop(key, to, c.id)}
+        className={`relative ${drag?.id === c.id ? "opacity-40" : ""}`}
+      >
+        {over === key && drag?.id !== c.id && <span className="pointer-events-none absolute inset-x-2 -top-px z-10 h-0.5 rounded-full bg-ember" />}
+        {c.type === "text" ? (
+          <TextRow server={server} channel={c} active={c.id === activeId} unread={c.id !== activeId && isUnread(c.id, c.last_message_id, reads)} adminItems={channelMenu(c)} />
+        ) : (
+          <VoiceRow server={server} channel={c} active={c.id === activeId} adminItems={channelMenu(c)} />
+        )}
+      </div>
+    );
+  };
+
+  const [loose, ...rest] = sections;
+  const looseText = loose.items.filter((c) => c.type === "text");
+  const looseVoice = loose.items.filter((c) => c.type === "voice");
+  const noCategories = cats.length === 0;
+  return (
+    <>
+      {(noCategories || looseText.length > 0) && (
+        <Group title="Texto" onAdd={admin ? () => openModal({ kind: "create-channel", serverId: server.id, type: "text" }) : undefined} drop={channelDrop("solto:texto", null)} lit={over === "solto:texto"}>
+          {looseText.map((c) => row(c, null))}
+        </Group>
+      )}
+      {(noCategories || looseVoice.length > 0) && (
+        <Group title="Voz" onAdd={admin ? () => openModal({ kind: "create-channel", serverId: server.id, type: "voice" }) : undefined} drop={channelDrop("solto:voz", null)} lit={over === "solto:voz"}>
+          {looseVoice.map((c) => row(c, null))}
+        </Group>
+      )}
+      {rest.map(({ cat, items }) => {
+        if (!cat) return null;
+        // categoria vazia só aparece para quem arruma (os outros não teriam o que ver)
+        if (!items.length && !admin) return null;
+        const shut = collapsed.includes(cat.id);
+        // recolhida: ainda mostra o canal aberto e a call em que você está
+        const shown = shut ? typed(items).filter((c) => c.id === activeId || c.id === v.channelId) : typed(items);
+        const key = `cat:${cat.id}`;
+        return (
+          <div key={cat.id} className={`mt-4 ${drag?.id === cat.id ? "opacity-40" : ""}`}>
+            <div
+              draggable={admin}
+              onDragStart={(e) => {
+                if (!admin) return;
+                e.dataTransfer.setData(DRAG_CATEGORY, cat.id);
+                e.dataTransfer.effectAllowed = "move";
+                setDrag({ kind: "category", id: cat.id });
+              }}
+              onDragEnd={end}
+              onDragOver={(e) => {
+                if (!admin || !drag) return;
+                if (!e.dataTransfer.types.includes(drag.kind === "channel" ? DRAG_CHANNEL : DRAG_CATEGORY)) return;
+                e.preventDefault();
+                setOver(key);
+              }}
+              onDrop={(e) => {
+                if (!drag) return;
+                e.preventDefault();
+                if (drag.kind === "channel") moveChannel(drag.id, cat.id);
+                else moveCategory(drag.id, cat.id);
+                end();
+              }}
+              onContextMenu={(e) => categoryMenu(e, cat)}
+              className={`group relative flex items-center rounded-[6px] pb-1 pl-0.5 pr-2 ${over === key ? (drag?.kind === "category" ? "" : "bg-ember/15") : ""}`}
+            >
+              {over === key && drag?.kind === "category" && <span className="pointer-events-none absolute inset-x-1 -top-1.5 h-0.5 rounded-full bg-ember" />}
+              <button
+                type="button"
+                onClick={() => toggle(cat.id)}
+                aria-expanded={!shut}
+                className="label flex min-w-0 flex-1 items-center gap-0.5 text-left text-oat/40 hover:text-oat/75"
+              >
+                {shut ? <ChevronRight className="size-3 shrink-0" /> : <ChevronDown className="size-3 shrink-0" />}
+                <span className="truncate">{cat.name}</span>
+              </button>
+              {admin && (
+                <button
+                  type="button"
+                  onClick={() => openModal({ kind: "create-channel", serverId: server.id, type: "text", categoryId: cat.id })}
+                  aria-label={`Criar canal em ${cat.name}`}
+                  className="press grid size-6 place-items-center rounded-md text-oat/40 hover:bg-cocoa-4 hover:text-oat"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="space-y-px">{shown.map((c) => row(c, cat.id))}</div>
+            {admin && !items.length && !shut && <p className="px-2 py-1 text-[12.5px] text-oat/30">Arraste canais para cá.</p>}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function Group({
+  title,
+  onAdd,
+  children,
+  drop,
+  lit,
+}: {
+  title: string;
+  onAdd?: () => void;
+  children: React.ReactNode;
+  drop?: { onDragOver: (e: React.DragEvent) => void; onDrop: (e: React.DragEvent) => void };
+  lit?: boolean;
+}) {
   return (
     <div className="mt-4">
-      <div className="flex items-center px-2 pb-1">
+      <div {...drop} className={`flex items-center rounded-[6px] px-2 pb-1 ${lit ? "bg-ember/15" : ""}`}>
         <span className="label flex-1 text-oat/40">{title}</span>
         {onAdd && (
           <button type="button" onClick={onAdd} aria-label={`Criar canal de ${title.toLowerCase()}`} className="press grid size-6 place-items-center rounded-md text-oat/40 hover:bg-cocoa-4 hover:text-oat">
@@ -252,7 +540,19 @@ function Group({ title, onAdd, children }: { title: string; onAdd?: () => void; 
   );
 }
 
-function TextRow({ server, channel, active, unread: rawUnread }: { server: Server; channel: Channel; active: boolean; unread: boolean }) {
+function TextRow({
+  server,
+  channel,
+  active,
+  unread: rawUnread,
+  adminItems = [],
+}: {
+  server: Server;
+  channel: Channel;
+  active: boolean;
+  unread: boolean;
+  adminItems?: ContextItem[];
+}) {
   const muted = useSilence((s) => isMuted(s, server.id, channel.id));
   const unread = rawUnread && !muted;
   return (
@@ -266,6 +566,7 @@ function TextRow({ server, channel, active, unread: rawUnread }: { server: Serve
             { label: "Marcar como lida", onClick: () => markRead(channel.id, channel.last_message_id) },
             { label: useSilence.getState().channels.includes(channel.id) ? "Tirar o silêncio do canal" : "Silenciar canal", onClick: () => toggleChannelMute(channel.id) },
             { label: "Copiar link", onClick: () => void navigator.clipboard?.writeText(`${location.origin}/app/s/${server.id}/${channel.id}`).then(() => toast("Link copiado.")), sep: true },
+            ...adminItems,
           ],
           `#${channel.name}`,
         )
@@ -284,7 +585,7 @@ function TextRow({ server, channel, active, unread: rawUnread }: { server: Serve
 
 const NO_ONE: DiscordVoiceMember[] = [];
 
-function VoiceRow({ server, channel, active }: { server: Server; channel: Channel; active: boolean }) {
+function VoiceRow({ server, channel, active, adminItems = [] }: { server: Server; channel: Channel; active: boolean; adminItems?: ContextItem[] }) {
   const members = useStore((s) => s.voice[channel.id]) ?? [];
   // quem está na call do Discord ligada a esta (ponte de voz)
   const fromDiscord = useStore((s) => s.discordVoice[channel.id]) ?? NO_ONE;
@@ -299,6 +600,7 @@ function VoiceRow({ server, channel, active }: { server: Server; channel: Channe
       <Link
         href={`/app/s/${server.id}/${channel.id}`}
         data-nav-channel
+        onContextMenu={adminItems.length ? (e) => openContextMenu(e, adminItems.map((x, i) => (i === 0 ? { ...x, sep: false } : x)), `🔊 ${channel.name}`) : undefined}
         onDoubleClick={async () => {
           // já está em outra call: um clique a mais por engano não pode tirar você de lá
           if (v.channelId && v.channelId !== channel.id) {

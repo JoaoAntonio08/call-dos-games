@@ -54,7 +54,9 @@ export function Modals() {
     case "invite":
       return servers[modal.serverId] ? <Invite server={servers[modal.serverId]} /> : null;
     case "create-channel":
-      return servers[modal.serverId] ? <CreateChannel server={servers[modal.serverId]} type={modal.type} /> : null;
+      return servers[modal.serverId] ? <CreateChannel server={servers[modal.serverId]} type={modal.type} categoryId={modal.categoryId} /> : null;
+    case "category":
+      return servers[modal.serverId] ? <CategoryForm server={servers[modal.serverId]} categoryId={modal.categoryId} /> : null;
     case "settings":
       return <UserSettings tab={modal.tab} />;
     case "server-settings":
@@ -285,9 +287,11 @@ function ActiveInvites({ server, current }: { server: Server; current: string })
 /* criar canal                                                         */
 /* ------------------------------------------------------------------ */
 
-function CreateChannel({ server, type: initial }: { server: Server; type: "text" | "voice" }) {
+function CreateChannel({ server, type: initial, categoryId }: { server: Server; type: "text" | "voice"; categoryId?: string }) {
   const router = useRouter();
   const [type, setType] = useState(initial);
+  const [category, setCategory] = useState(categoryId ?? "");
+  const categories = server.categories ?? [];
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -299,7 +303,7 @@ function CreateChannel({ server, type: initial }: { server: Server; type: "text"
           e.preventDefault();
           setBusy(true);
           try {
-            const c = await api<{ id: string }>(`/servers/${server.id}/channels`, { json: { name, type } });
+            const c = await api<{ id: string }>(`/servers/${server.id}/channels`, { json: { name, type, category_id: category || null } });
             closeModal();
             router.push(`/app/s/${server.id}/${c.id}`);
           } catch (err) {
@@ -332,9 +336,63 @@ function CreateChannel({ server, type: initial }: { server: Server; type: "text"
           <span className="mb-1.5 block text-[13px] font-semibold text-oat/70">Nome</span>
           <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder={type === "text" ? "fofoca" : "Cinema"} maxLength={40} autoFocus required />
         </label>
+        {categories.length > 0 && (
+          <label className="mt-4 block">
+            <span className="mb-1.5 block text-[13px] font-semibold text-oat/70">Categoria</span>
+            <select className="field h-10 text-[14px]" value={category} onChange={(e) => setCategory(e.target.value)}>
+              <option value="">Sem categoria (no topo)</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <FormError>{error}</FormError>
         <button type="submit" disabled={busy || !name.trim()} className="btn-ember mt-5 h-11 w-full text-[15px]">
           Criar canal
+        </button>
+      </form>
+    </Modal>
+  );
+}
+
+/** Criar ou renomear uma categoria de canais. */
+function CategoryForm({ server, categoryId }: { server: Server; categoryId?: string }) {
+  const current = server.categories?.find((c) => c.id === categoryId);
+  const [name, setName] = useState(current?.name ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Modal open onClose={closeModal} label={current ? "Renomear categoria" : "Criar categoria"} className="w-[min(400px,100%)]">
+      <form
+        className="p-6"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            if (current) await api(`/categories/${current.id}`, { method: "PATCH", json: { name } });
+            else await api(`/servers/${server.id}/categories`, { json: { name } });
+            closeModal();
+          } catch (err) {
+            setError(errorText(err));
+            setBusy(false);
+          }
+        }}
+      >
+        <div className="flex items-start justify-between">
+          <h2 className="font-display text-[26px]">{current ? "Renomear categoria" : "Categoria nova"}</h2>
+          <CloseButton onClick={closeModal} />
+        </div>
+        <p className="mt-1 text-[13.5px] text-oat/55">Agrupa canais de texto e voz. Cada um recolhe as categorias só para si.</p>
+        <label className="mt-4 block">
+          <span className="mb-1.5 block text-[13px] font-semibold text-oat/70">Nome</span>
+          <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Conversa" maxLength={40} autoFocus required />
+        </label>
+        <FormError>{error}</FormError>
+        <button type="submit" disabled={busy || !name.trim()} className="btn-ember mt-5 h-11 w-full text-[15px]">
+          {current ? "Salvar" : "Criar categoria"}
         </button>
       </form>
     </Modal>

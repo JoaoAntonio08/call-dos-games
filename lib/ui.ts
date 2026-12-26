@@ -13,7 +13,8 @@ interface UI {
     | { kind: "server-settings"; serverId: string; tab?: string }
     | { kind: "create-server" }
     | { kind: "invite"; serverId: string }
-    | { kind: "create-channel"; serverId: string; type: "text" | "voice" }
+    | { kind: "create-channel"; serverId: string; type: "text" | "voice"; categoryId?: string }
+    | { kind: "category"; serverId: string; categoryId?: string }
     | null;
   showMembers: boolean;
   /** lista de membros em gaveta (celular e telas estreitas) */
