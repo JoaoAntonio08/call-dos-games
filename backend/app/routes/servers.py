@@ -163,6 +163,8 @@ async def server_full(server_id: int) -> dict:
         "everyone_perms": list(s["everyone_perms"] or []),
         "welcome_lines": list(s["welcome_lines"] or []),
         "guide": _guide_public(s),
+        "page_order": [p for p in (s.get("page_order") or []) if p in PAGE_KEYS],
+        "pages_hidden": [p for p in (s.get("pages_hidden") or []) if p in PAGE_KEYS],
         "invites_paused": s["invites_paused"],
         "rules": list(s["rules"] or []),
         "created_at": s["created_at"].isoformat(),
@@ -275,10 +277,14 @@ class ServerPatch(BaseModel):
     sys_leave: bool | None = None
     afk_channel: str | None = None  # "" = sem canal de ausentes
     afk_timeout: int | None = None
+    page_order: list[str] | None = None
+    pages_hidden: list[str] | None = None
     default_notify: str | None = None
 
 
 AFK_CHOICES = {1, 5, 15, 30, 60}
+# atalhos do topo da lateral (o site tem a mesma lista em components/app/sidebars.tsx)
+PAGE_KEYS = ("guia", "hall", "lista", "noites", "retro", "fantasy")
 
 
 def _json_list(raw: Any) -> list:
@@ -368,6 +374,14 @@ async def update_server(server_id: str, body: ServerPatch, me: Auth = CurrentUse
             if body.afk_timeout not in AFK_CHOICES:
                 raise err(400, "Tempo de ausência inválido.")
             await con.execute("UPDATE servers SET afk_timeout = $1 WHERE id = $2", body.afk_timeout, s)
+        if body.page_order is not None or body.pages_hidden is not None:
+            for field in ("page_order", "pages_hidden"):
+                got = getattr(body, field)
+                if got is None:
+                    continue
+                if any(p not in PAGE_KEYS for p in got):
+                    raise err(400, "Atalho inválido.")
+                await con.execute(f"UPDATE servers SET {field} = $1 WHERE id = $2", list(dict.fromkeys(got)), s)
         if body.default_notify is not None:
             if body.default_notify not in ("all", "mentions"):
                 raise err(400, "Notificação inválida.")

@@ -930,3 +930,7 @@ CREATE TABLE IF NOT EXISTS member_guide (
     done_at           TIMESTAMPTZ,
     PRIMARY KEY (server_id, user_id)
 );
+
+-- atalhos do topo da lateral (guia, hall, lista, noites, retro, fantasy): ordem e quais o servidor escondeu
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS page_order TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS pages_hidden TEXT[] NOT NULL DEFAULT '{}';

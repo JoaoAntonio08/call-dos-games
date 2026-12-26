@@ -179,12 +179,7 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         <div className="mt-3 space-y-px">
-          {(server.guide?.enabled || admin) && <PageRow href={`/app/s/${server.id}/guia`} active={page === "guia"} icon={<Compass />} label="Guia do servidor" />}
-          <PageRow href={`/app/s/${server.id}/hall`} active={page === "hall"} icon={<Trophy />} label="Hall da Fama" />
-          <PageRow href={`/app/s/${server.id}/lista`} active={page === "lista"} icon={<TvMinimalPlay />} label="Onde paramos" />
-          <PageRow href={`/app/s/${server.id}/noites`} active={page === "noites"} icon={<PartyPopper />} label="Noite da turma" />
-          <PageRow href={`/app/s/${server.id}/retro`} active={page === "retro"} icon={<CalendarDays />} label="Retrospectiva" />
-          <PageRow href={`/app/s/${server.id}/fantasy`} active={page === "fantasy"} icon={<Crown />} label="Fantasy" />
+          <PageRows server={server} admin={admin} page={page} />
           {/* no celular a lista de membros não fica do lado: abre em gaveta */}
           <button
             type="button"
@@ -217,10 +212,108 @@ function MenuItem({ icon, children, onClick, danger, accent }: { icon: React.Rea
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* atalhos do topo: quem administra esconde e muda a ordem              */
+/* ------------------------------------------------------------------ */
+
+/** Os atalhos do topo da lateral (o backend tem a mesma lista em PAGE_KEYS). */
+export const SERVER_PAGES: { key: ServerPage; label: string; icon: React.ReactNode }[] = [
+  { key: "guia", label: "Guia do servidor", icon: <Compass /> },
+  { key: "hall", label: "Hall da Fama", icon: <Trophy /> },
+  { key: "lista", label: "Onde paramos", icon: <TvMinimalPlay /> },
+  { key: "noites", label: "Noite da turma", icon: <PartyPopper /> },
+  { key: "retro", label: "Retrospectiva", icon: <CalendarDays /> },
+  { key: "fantasy", label: "Fantasy", icon: <Crown /> },
+];
+
+/** Ordem do servidor; atalho novo (que ainda não está na lista salva) entra no fim. */
+export function orderedPages(server: Server) {
+  const saved = (server.page_order ?? []).filter((k): k is ServerPage => SERVER_PAGES.some((p) => p.key === k));
+  const keys = [...saved, ...SERVER_PAGES.map((p) => p.key).filter((k) => !saved.includes(k))];
+  return keys.map((k) => SERVER_PAGES.find((p) => p.key === k)!);
+}
+
+export async function savePages(server: Server, order: string[], hidden: string[]) {
+  const before = useStore.getState().servers[server.id];
+  if (before) useStore.setState((s) => ({ servers: { ...s.servers, [server.id]: { ...before, page_order: order, pages_hidden: hidden } } }));
+  try {
+    await api(`/servers/${server.id}`, { method: "PATCH", json: { page_order: order, pages_hidden: hidden } });
+  } catch (e) {
+    if (before) useStore.setState((s) => ({ servers: { ...s.servers, [server.id]: before } }));
+    toast(errorText(e));
+  }
+}
+
+const DRAG_PAGE = "application/x-cdg-atalho";
+
+function PageRows({ server, admin, page }: { server: Server; admin: boolean; page?: ServerPage }) {
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const all = orderedPages(server);
+  const hidden = server.pages_hidden ?? [];
+  const keys: string[] = all.map((p) => p.key);
+  // o guia só aparece ligado (ou para quem arruma)
+  const shown = all.filter((p) => !hidden.includes(p.key) && (p.key !== "guia" || server.guide?.enabled || admin));
+  const move = (key: string, to: number) => {
+    const next = keys.filter((k) => k !== key);
+    next.splice(Math.max(0, Math.min(to, next.length)), 0, key);
+    void savePages(server, next, hidden);
+  };
+  return (
+    <>
+      {shown.map((p, i) => (
+        <div
+          key={p.key}
+          draggable={admin}
+          onDragStart={(e) => {
+            e.dataTransfer.setData(DRAG_PAGE, p.key);
+            e.dataTransfer.effectAllowed = "move";
+            setDrag(p.key);
+          }}
+          onDragEnd={() => {
+            setDrag(null);
+            setOver(null);
+          }}
+          onDragOver={(e) => {
+            if (!drag || !e.dataTransfer.types.includes(DRAG_PAGE)) return;
+            e.preventDefault();
+            setOver(p.key);
+          }}
+          onDrop={(e) => {
+            if (!drag) return;
+            e.preventDefault();
+            if (drag !== p.key) move(drag, keys.filter((k) => k !== drag).indexOf(p.key));
+            setDrag(null);
+            setOver(null);
+          }}
+          onContextMenu={(e) => {
+            if (!admin) return;
+            e.preventDefault();
+            const at = keys.indexOf(p.key);
+            const prev = shown[i - 1]?.key;
+            const nxt = shown[i + 1]?.key;
+            const items: ContextItem[] = [];
+            // a lista salva inclui os escondidos: o índice é sempre o da lista inteira
+            if (prev) items.push({ label: "Subir", onClick: () => move(p.key, keys.indexOf(prev) - (keys.indexOf(prev) > at ? 1 : 0)) });
+            if (nxt) items.push({ label: "Descer", onClick: () => move(p.key, keys.indexOf(nxt)) });
+            items.push({ label: "Esconder do servidor", sep: items.length > 0, onClick: () => void savePages(server, keys, [...hidden, p.key]).then(() => toast(`${p.label} escondido. Para trazer de volta: Configurações do servidor > Canais.`)) });
+            openContextMenu(e, items, p.label);
+          }}
+          className={`relative ${drag === p.key ? "opacity-40" : ""}`}
+        >
+          {over === p.key && drag !== p.key && <span className="pointer-events-none absolute inset-x-1 -top-px h-0.5 rounded-full bg-ember" />}
+          <PageRow href={`/app/s/${server.id}/${p.key}`} active={page === p.key} icon={p.icon} label={p.label} />
+        </div>
+      ))}
+    </>
+  );
+}
+
 function PageRow({ href, active, icon, label }: { href: string; active: boolean; icon: React.ReactNode; label: string }) {
   return (
     <Link
       href={href}
+      draggable={false}
       className={`flex h-9 items-center gap-2 rounded-[9px] px-2 text-[15px] [&_svg]:size-[18px] ${
         active ? "bg-cocoa-4 font-semibold text-oat [&_svg]:text-ember-2" : "text-oat/55 hover:bg-cocoa-3 hover:text-oat/90 [&_svg]:text-oat/40"
       }`}
