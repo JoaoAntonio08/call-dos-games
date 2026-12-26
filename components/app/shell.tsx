@@ -11,7 +11,9 @@ import { useStore } from "@/lib/store";
 import { useRoute, useUI } from "@/lib/ui";
 import { accentVars } from "@/lib/theme";
 import { FONTS, lighter, paletteVars, themeImageUrl, tintColor, useLook } from "@/lib/aparencia";
+import { todayBR } from "@/lib/efeitos";
 import { appEventsFor } from "@/lib/eventos-app";
+import { serverEvents } from "@/lib/eventos-servidor";
 import { EventBanner, EventLayer } from "./efeitos";
 import { ServerRail } from "./rail";
 import { HomeSidebar, ServerSidebar } from "./sidebars";
@@ -175,7 +177,7 @@ export function Shell() {
     const t = window.setInterval(() => setHour(Math.floor(Date.now() / 3600000)), 60000);
     return () => window.clearInterval(t);
   }, []);
-  const appEvents = useMemo(() => appEventsFor(hour * 3600000), [hour]);
+  const appEvents = useMemo(() => [...serverEvents(server, todayBR(hour * 3600000)), ...appEventsFor(hour * 3600000)], [hour, server]);
 
   // título da aba
   useEffect(() => {

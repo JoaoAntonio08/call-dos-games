@@ -389,6 +389,7 @@ const MessageItem = memo(function MessageItem({
   const welcome = useStore((s) => (serverId ? s.servers[serverId]?.welcome_lines : undefined));
 
   const serverRoles = useStore((s) => (serverId ? s.servers[serverId]?.roles : undefined));
+  const birthday = useStore((s) => !!serverId && !!author && !!s.servers[serverId]?.birthdays_today?.some((b) => b.id === author.id));
   // cor do nome: o efeito ou a cor que a pessoa escolheu; senão o estilo do cargo mais alto (sólido, degradê, holográfico)
   const topRoleOf = authorMember?.roles?.length ? serverRoles?.find((r) => authorMember.roles!.includes(r.id)) : undefined;
   const authorLook = author && !(author.flair?.name || author.name_color) && topRoleOf?.color ? roleLook(topRoleOf) : nameStyle(author);
@@ -519,7 +520,7 @@ const MessageItem = memo(function MessageItem({
               <button
                 type="button"
                 onClick={(e) => author && !author.bot && openProfile(author.id, e.currentTarget, serverId)}
-                className={`msg-author truncate text-[15px] font-semibold hover:underline ${authorLook.className}`}
+                className={`msg-author truncate text-[15px] font-semibold hover:underline ${authorLook.className} ${birthday ? "bday-name" : ""}`}
                 style={authorLook.style}
               >
                 {name}

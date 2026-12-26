@@ -53,6 +53,7 @@ from .routes.vantagens import router as vantagens_router
 from .routes.baralho import router as baralho_router
 from .routes.guia import router as guia_router
 from .routes.avisos_call import router as avisos_call_router
+from .routes.eventos_servidor import birthday_loop, router as eventos_servidor_router
 
 
 @asynccontextmanager
@@ -60,7 +61,7 @@ async def lifespan(_: FastAPI):
     await connect_db()
     loop = asyncio.create_task(steam_loop()) if settings.steam_key else None
     spotify = asyncio.create_task(spotify_loop()) if settings.spotify_client_id and settings.spotify_client_secret else None
-    chores = [asyncio.create_task(expire_loop()), asyncio.create_task(reminder_loop()), asyncio.create_task(share_expire_loop()), asyncio.create_task(free_games_loop()), asyncio.create_task(discord_loop()), asyncio.create_task(noites_loop()), asyncio.create_task(stats_loop()), asyncio.create_task(games_cleanup_loop()), asyncio.create_task(recados_loop()), asyncio.create_task(fantasy_loop()), asyncio.create_task(scheduled_loop()), asyncio.create_task(activity_loop())]
+    chores = [asyncio.create_task(expire_loop()), asyncio.create_task(reminder_loop()), asyncio.create_task(share_expire_loop()), asyncio.create_task(free_games_loop()), asyncio.create_task(discord_loop()), asyncio.create_task(noites_loop()), asyncio.create_task(stats_loop()), asyncio.create_task(games_cleanup_loop()), asyncio.create_task(recados_loop()), asyncio.create_task(fantasy_loop()), asyncio.create_task(scheduled_loop()), asyncio.create_task(activity_loop()), asyncio.create_task(birthday_loop())]
     yield
     if loop:
         loop.cancel()
@@ -152,5 +153,5 @@ async def teapot() -> JSONResponse:
     return JSONResponse({"error": "Sou um bule de chá. Café, só em outro servidor.", "rfc": 2324}, status_code=418)
 
 
-for r in (auth_router, users_router, servers_router, messages_router, extras_router, session_router, files_router, realtime_router, voz_router, extras2_router, comandos_router, bots_router, uso_router, musica_router, discord_router, noites_router, templates_router, conquistas_router, minigames_router, recados_router, retro_router, loja_router, fantasy_router, ouvindo_router, chat_extra_router, painel_router, moderacao_router, acesso_router, vantagens_router, baralho_router, guia_router, avisos_call_router):
+for r in (auth_router, users_router, servers_router, messages_router, extras_router, session_router, files_router, realtime_router, voz_router, extras2_router, comandos_router, bots_router, uso_router, musica_router, discord_router, noites_router, templates_router, conquistas_router, minigames_router, recados_router, retro_router, loja_router, fantasy_router, ouvindo_router, chat_extra_router, painel_router, moderacao_router, acesso_router, vantagens_router, baralho_router, guia_router, avisos_call_router, eventos_servidor_router):
     app.include_router(r)

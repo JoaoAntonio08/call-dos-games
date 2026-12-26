@@ -34,8 +34,10 @@ export interface ThemedEvent {
   countdown?: string;
   colors: { accent: `#${string}`; tint: `#${string}`; second?: `#${string}` };
   effects: EffectId[];
-  /** emoji que substitui o 🔥 dos efeitos (confete e faíscas usam as cores) */
+  /** emoji que aparece na faixa */
   icon?: string;
+  /** título do aviso de quando aparece (padrão: "<nome> começou") */
+  toast?: string;
 }
 
 export interface EventPrefs {

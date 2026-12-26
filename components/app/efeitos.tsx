@@ -4,10 +4,13 @@
 // Tudo aqui é por cima do app: um canvas que não pega clique, a faixa no topo e o aviso "Evento X começou".
 // Se a pessoa desligou o evento (ou ele não está valendo), nada disto aparece nem roda.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { lighter } from "@/lib/aparencia";
 import { EFFECTS, liveEffects, pickEvent, useActiveEvent, useEventPrefs, type EffectId, type ThemedEvent } from "@/lib/efeitos";
-import { Section, Toggle } from "./bits";
+import { api, errorText } from "@/lib/api";
+import { toast } from "@/lib/ui";
+import type { Server, ServerThemeEvent } from "@/lib/types";
+import { FormError, Section, Toggle } from "./bits";
 
 /* ------------------------------------------------------------------ partículas de uma vez (faíscas, pó, confete) */
 
@@ -292,6 +295,27 @@ export function EventLayer({ events }: { events: ThemedEvent[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evKey, effKey]);
 
+  // confete: uma chuva quando o evento aparece (uma vez por sessão)
+  useEffect(() => {
+    if (!ev || !effects.has("confete")) return;
+    const k = `cdg:confete:${ev.id}`;
+    try {
+      if (sessionStorage.getItem(k)) return;
+    } catch {
+      return;
+    }
+    const t = window.setTimeout(() => {
+      try {
+        sessionStorage.setItem(k, "1");
+      } catch {
+        /* sem armazenamento */
+      }
+      confetti(colorsOf(ev));
+    }, 700);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [evKey, effKey]);
+
   // ações: mensagem apagada vira pó, mensagem mandada solta faíscas
   useEffect(() => {
     if (!ev) return;
@@ -355,7 +379,7 @@ function EventToast({ ev }: { ev: ThemedEvent }) {
     <div className="glass enter-pop fixed top-12 left-1/2 z-[88] flex w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-[14px] px-4 py-3" role="status">
       <span className="size-9 shrink-0 rounded-full" style={{ background: `linear-gradient(135deg, ${ev.colors.accent}, ${ev.colors.tint})` }} aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] font-semibold text-oat">{ev.name} começou</p>
+        <p className="truncate text-[14px] font-semibold text-oat">{ev.toast ?? `${ev.name} começou`}</p>
         <p className="truncate text-[12.5px] text-oat/55">{ev.tagline || (ev.scope === "app" ? "Evento do Call dos Games" : "Evento deste servidor")}</p>
       </div>
       <button type="button" onClick={hide} className="press shrink-0 rounded-[8px] px-2.5 py-1.5 text-[12.5px] font-semibold text-oat/70 hover:bg-cocoa-4 hover:text-oat">
@@ -487,5 +511,123 @@ export function EventPrefsSection() {
       </div>
       {testing && <Ambient kind={testing} colors={TEST_COLORS} />}
     </Section>
+  );
+}
+
+/* ------------------------------------------------------------------ Configurações do servidor › Eventos */
+
+const SERVER_EFFECTS = Object.keys(EFFECTS) as EffectId[];
+const blankEvent = (): ServerThemeEvent => {
+  const d = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+  return { id: "", name: "", tagline: "", start: d, end: d, accent: "#8b5cf6", tint: "#d4a017", effects: ["cores", "faixa", "confete"] };
+};
+
+/** O dono monta os eventos do servidor (nome, datas, cores e efeitos) e liga ou desliga os aniversários. */
+export function ServerEventsEditor({ server }: { server: Server }) {
+  const savedKey = JSON.stringify([server.theme_events ?? [], server.birthdays_on !== false, server.anniversary_on !== false]);
+  const [draft, setDraft] = useState<{ from: string; events: ServerThemeEvent[]; bdays: boolean; anniv: boolean } | null>(null);
+  const cur = draft && draft.from === savedKey ? draft : { from: savedKey, events: server.theme_events ?? [], bdays: server.birthdays_on !== false, anniv: server.anniversary_on !== false };
+  const dirty = JSON.stringify([cur.events, cur.bdays, cur.anniv]) !== savedKey;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (p: Partial<typeof cur>) => setDraft({ ...cur, ...p, from: savedKey });
+  const setEv = (i: number, p: Partial<ServerThemeEvent>) => set({ events: cur.events.map((e, j) => (j === i ? { ...e, ...p } : e)) });
+
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/servers/${server.id}/eventos`, { method: "PUT", json: { events: cur.events, birthdays_on: cur.bdays, anniversary_on: cur.anniv } });
+      setDraft(null);
+      toast("Eventos salvos.");
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="max-w-2xl">
+      <h2 className="mb-1 font-display text-[22px] font-semibold">Eventos</h2>
+      <p className="mb-5 text-[13.5px] text-oat/55">Deixe o servidor com outra cara em datas especiais. Cada pessoa pode desligar os eventos para ela em Aparência.</p>
+      <Section title="Aniversários">
+        <label className="flex items-center justify-between gap-4 py-1.5">
+          <span>
+            <span className="block text-[14.5px]">Aniversário da turma</span>
+            <span className="text-[12.5px] text-oat/50">Quem contar o aniversário no guia (e deixar) ganha nome dourado, confete e o parabéns do Call dos Games no primeiro canal aberto.</span>
+          </span>
+          <Toggle checked={cur.bdays} onChange={(x) => set({ bdays: x })} label="Aniversário da turma" />
+        </label>
+        <label className="flex items-center justify-between gap-4 py-1.5">
+          <span>
+            <span className="block text-[14.5px]">Aniversário do servidor</span>
+            <span className="text-[12.5px] text-oat/50">No dia em que o servidor foi criado, a partir do primeiro ano.</span>
+          </span>
+          <Toggle checked={cur.anniv} onChange={(x) => set({ anniv: x })} label="Aniversário do servidor" />
+        </label>
+      </Section>
+      <Section title="Eventos do servidor" hint="Até 6, cada um com até 31 dias. Use para noites temáticas, campeonatos, estreias...">
+        <div className="space-y-3">
+          {cur.events.map((e, i) => (
+            <div key={i} className="rounded-[12px] bg-cocoa-3 p-3">
+              <div className="flex gap-2">
+                <input value={e.name} onChange={(x) => setEv(i, { name: x.target.value })} maxLength={40} placeholder="Nome do evento" className="field h-9 flex-1" aria-label="Nome do evento" />
+                <button type="button" onClick={() => set({ events: cur.events.filter((_, j) => j !== i) })} className="press grid size-9 place-items-center rounded-[8px] text-oat/50 hover:bg-cocoa-4 hover:text-[#ff8f92]" aria-label="Tirar evento">
+                  <Trash2 className="size-4" />
+                </button>
+              </div>
+              <input value={e.tagline} onChange={(x) => setEv(i, { tagline: x.target.value })} maxLength={80} placeholder="Frase da faixa (opcional)" className="field mt-2 h-9" aria-label="Frase da faixa" />
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-oat/60">
+                <label className="flex items-center gap-1.5">
+                  De <input type="date" value={e.start} onChange={(x) => setEv(i, { start: x.target.value })} className="field h-9 w-auto!" />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  até <input type="date" value={e.end} onChange={(x) => setEv(i, { end: x.target.value })} className="field h-9 w-auto!" />
+                </label>
+                <label className="flex items-center gap-1.5">
+                  Cores
+                  <input type="color" value={e.accent} onChange={(x) => setEv(i, { accent: x.target.value as `#${string}` })} className="size-8 cursor-pointer rounded-[6px] bg-transparent" aria-label="Cor principal" />
+                  <input type="color" value={e.tint} onChange={(x) => setEv(i, { tint: x.target.value as `#${string}` })} className="size-8 cursor-pointer rounded-[6px] bg-transparent" aria-label="Segunda cor" />
+                </label>
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {SERVER_EFFECTS.map((id) => {
+                  const on = e.effects.includes(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={on}
+                      title={EFFECTS[id].hint}
+                      onClick={() => setEv(i, { effects: on ? e.effects.filter((x) => x !== id) : [...e.effects, id] })}
+                      className={`press h-7 rounded-[6px] px-2.5 text-[12.5px] ${on ? "bg-ember text-white" : "bg-cocoa-4 text-oat/65 hover:text-oat"}`}
+                    >
+                      {EFFECTS[id].name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {cur.events.length < 6 && (
+            <button type="button" onClick={() => set({ events: [...cur.events, blankEvent()] })} className="press inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-cocoa-3 px-3 text-[13.5px] text-oat/75 hover:text-oat">
+              <Plus className="size-4" /> Novo evento
+            </button>
+          )}
+        </div>
+      </Section>
+      <FormError>{error}</FormError>
+      <div className="mt-4 flex gap-2">
+        <button type="button" disabled={!dirty || busy} onClick={() => void save()} className="btn-ember h-10 px-5 text-[14px]">
+          {busy ? "Salvando…" : "Salvar"}
+        </button>
+        {dirty && (
+          <button type="button" onClick={() => setDraft(null)} className="btn-quiet h-10 px-4 text-[14px]">
+            Desfazer
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

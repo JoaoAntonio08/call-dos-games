@@ -950,3 +950,22 @@ CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions (user_i
 
 -- selo de conquista secreta ao lado do nome: {"code","name","at"} em texto JSON ('' = nenhum). Só a própria pessoa escolhe.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS secret_badge TEXT NOT NULL DEFAULT '';
+
+-- eventos temáticos do servidor (lista JSON) e as chaves de aniversário
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS theme_events TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS birthdays_on BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS anniversary_on BOOLEAN NOT NULL DEFAULT true;
+-- aniversário da pessoa: só 'MM-DD' (sem ano); cada servidor só sabe se ela deixar
+ALTER TABLE users ADD COLUMN IF NOT EXISTS birthday TEXT NOT NULL DEFAULT '';
+CREATE TABLE IF NOT EXISTS birthday_share (
+    server_id  BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (server_id, user_id)
+);
+-- parabéns do sistema já dados (um por ano)
+CREATE TABLE IF NOT EXISTS birthday_posts (
+    server_id  BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    year       INT NOT NULL,
+    PRIMARY KEY (server_id, user_id, year)
+);
