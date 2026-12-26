@@ -900,3 +900,14 @@ CREATE TABLE IF NOT EXISTS deck_reports (
 );
 -- quando a pessoa leu o aviso do baralho (aparece na primeira carta que ela cria)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS deck_notice_at TIMESTAMPTZ;
+
+-- categorias de canais, como no Discord: agrupam canais de texto e voz numa seção que cada um recolhe
+CREATE TABLE IF NOT EXISTS channel_categories (
+    id        BIGINT PRIMARY KEY,
+    server_id BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    name      TEXT NOT NULL,
+    position  INT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS channel_categories_server_idx ON channel_categories (server_id);
+-- canal sem categoria fica no topo, como antes; apagar a categoria só solta os canais
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS category_id BIGINT REFERENCES channel_categories(id) ON DELETE SET NULL;

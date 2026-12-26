@@ -61,6 +61,7 @@ def channel_out(r: Any) -> dict:
         "view_roles": [sid(x) for x in (r["view_roles"] or [])],
         "send_roles": [sid(x) for x in (r["send_roles"] or [])],
         "user_limit": r.get("user_limit") or 0,
+        "category_id": sid(r["category_id"]) if r.get("category_id") else None,
     }
 
 
@@ -144,6 +145,7 @@ async def server_full(server_id: int) -> dict:
     if not s:
         raise err(404, "Servidor não encontrado.")
     channels = await pool().fetch("SELECT * FROM channels WHERE server_id = $1 ORDER BY position, id", server_id)
+    categories = await pool().fetch("SELECT id, name, position FROM channel_categories WHERE server_id = $1 ORDER BY position, id", server_id)
     return {
         "id": sid(s["id"]),
         "name": s["name"],
@@ -173,6 +175,7 @@ async def server_full(server_id: int) -> dict:
         "icon": media(s["icon_id"], s["icon_animated"]),
         "banner": media(s["banner_id"], s["banner_animated"]),
         "channels": [channel_out(c) for c in channels],
+        "categories": [{"id": sid(c["id"]), "name": c["name"], "position": c["position"]} for c in categories],
         "roles": await roles_of(server_id),
         "members": await member_rows(server_id),
         "sounds": await sounds_of(server_id),
@@ -652,6 +655,7 @@ class ChannelIn(BaseModel):
     name: str
     type: str = "text"
     topic: str = ""
+    category_id: str | None = None
 
 
 def clean_channel_name(name: str, kind: str) -> str:
@@ -669,11 +673,12 @@ async def create_channel(server_id: str, body: ChannelIn, me: Auth = CurrentUser
     await require_admin(s, me.id)
     if body.type not in ("text", "voice"):
         raise err(400, "Tipo de canal inválido.")
+    cat = await _category_of(s, body.category_id) if body.category_id else None
     pos = await pool().fetchval("SELECT COALESCE(MAX(position), -1) + 1 FROM channels WHERE server_id = $1", s)
     cid = new_id()
     await pool().execute(
-        "INSERT INTO channels (id, server_id, type, name, topic, position) VALUES ($1,$2,$3,$4,$5,$6)",
-        cid, s, body.type, clean_channel_name(body.name, body.type), body.topic.strip()[:200], pos,
+        "INSERT INTO channels (id, server_id, type, name, topic, position, category_id) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        cid, s, body.type, clean_channel_name(body.name, body.type), body.topic.strip()[:200], pos, cat,
     )
     await audit(s, me.id, "channel_create", clean_channel_name(body.name, body.type))
     await announce_server(s)
@@ -739,6 +744,108 @@ async def delete_channel(channel_id: str, me: Auth = CurrentUser) -> dict:
     forget_channels(cid=cid)
     await audit(ch["server_id"], me.id, "channel_delete", ch["name"])
     await announce_server(ch["server_id"])
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ categorias
+MAX_CATEGORIES = 50
+
+
+async def _category_of(s: int, raw: str) -> int:
+    cat = parse_id(raw)
+    if not await pool().fetchval("SELECT 1 FROM channel_categories WHERE id = $1 AND server_id = $2", cat, s):
+        raise err(400, "Categoria inválida.")
+    return cat
+
+
+def clean_category_name(name: str) -> str:
+    name = re.sub(r"\s+", " ", name).strip()[:40]
+    if not name:
+        raise err(400, "Dê um nome para a categoria.")
+    return name
+
+
+class CategoryIn(BaseModel):
+    name: str
+
+
+@router.post("/servers/{server_id}/categories")
+async def create_category(server_id: str, body: CategoryIn, me: Auth = CurrentUser) -> dict:
+    s = parse_id(server_id)
+    await require_admin(s, me.id)
+    name = clean_category_name(body.name)
+    async with pool().acquire() as con, con.transaction():
+        await con.execute("SELECT pg_advisory_xact_lock(hashtext('categorias'), hashtext($1::text))", str(s))
+        if await con.fetchval("SELECT count(*) FROM channel_categories WHERE server_id = $1", s) >= MAX_CATEGORIES:
+            raise err(400, f"Um servidor tem no máximo {MAX_CATEGORIES} categorias.")
+        pos = await con.fetchval("SELECT COALESCE(MAX(position), -1) + 1 FROM channel_categories WHERE server_id = $1", s)
+        cat = new_id()
+        await con.execute("INSERT INTO channel_categories (id, server_id, name, position) VALUES ($1,$2,$3,$4)", cat, s, name, pos)
+    await audit(s, me.id, "category_create", name)
+    await announce_server(s)
+    return {"id": sid(cat), "name": name, "position": pos}
+
+
+@router.patch("/categories/{category_id}")
+async def rename_category(category_id: str, body: CategoryIn, me: Auth = CurrentUser) -> dict:
+    cat = await pool().fetchrow("SELECT * FROM channel_categories WHERE id = $1", parse_id(category_id))
+    if not cat:
+        raise err(404, "Categoria não encontrada.")
+    await require_admin(cat["server_id"], me.id)
+    name = clean_category_name(body.name)
+    await pool().execute("UPDATE channel_categories SET name = $1 WHERE id = $2", name, cat["id"])
+    await audit(cat["server_id"], me.id, "category_update", cat["name"], name)
+    await announce_server(cat["server_id"])
+    return {"id": sid(cat["id"]), "name": name, "position": cat["position"]}
+
+
+@router.delete("/categories/{category_id}")
+async def delete_category(category_id: str, me: Auth = CurrentUser) -> dict:
+    """Apaga só a categoria: os canais dela continuam, sem categoria (no topo da lista)."""
+    cat = await pool().fetchrow("SELECT * FROM channel_categories WHERE id = $1", parse_id(category_id))
+    if not cat:
+        raise err(404, "Categoria não encontrada.")
+    await require_admin(cat["server_id"], me.id)
+    await pool().execute("DELETE FROM channel_categories WHERE id = $1", cat["id"])
+    await audit(cat["server_id"], me.id, "category_delete", cat["name"])
+    await announce_server(cat["server_id"])
+    return {"ok": True}
+
+
+class LayoutChannel(BaseModel):
+    id: str
+    category_id: str | None = None
+
+
+class LayoutIn(BaseModel):
+    """A ordem inteira de uma vez (é o que o arrastar produz): as categorias e os canais, cada um já no lugar."""
+
+    categories: list[str]
+    channels: list[LayoutChannel]
+
+
+@router.put("/servers/{server_id}/layout")
+async def save_layout(server_id: str, body: LayoutIn, me: Auth = CurrentUser) -> dict:
+    s = parse_id(server_id)
+    await require_admin(s, me.id)
+    cats = [parse_id(c) for c in body.categories]
+    chans = [(parse_id(c.id), parse_id(c.category_id) if c.category_id else None) for c in body.channels]
+    async with pool().acquire() as con, con.transaction():
+        have_cats = {r["id"] for r in await con.fetch("SELECT id FROM channel_categories WHERE server_id = $1 FOR UPDATE", s)}
+        have_chans = {r["id"] for r in await con.fetch("SELECT id FROM channels WHERE server_id = $1 FOR UPDATE", s)}
+        # a lista tem que ser exatamente o que o servidor tem: nada de fora, nada repetido, nada faltando
+        if set(cats) != have_cats or len(cats) != len(have_cats):
+            raise err(409, "As categorias mudaram enquanto você arrumava. Tente de novo.")
+        if {c for c, _ in chans} != have_chans or len(chans) != len(have_chans):
+            raise err(409, "Os canais mudaram enquanto você arrumava. Tente de novo.")
+        if any(cat is not None and cat not in have_cats for _, cat in chans):
+            raise err(400, "Categoria inválida.")
+        for i, cat in enumerate(cats):
+            await con.execute("UPDATE channel_categories SET position = $1 WHERE id = $2", i, cat)
+        for i, (cid, cat) in enumerate(chans):
+            await con.execute("UPDATE channels SET position = $1, category_id = $2 WHERE id = $3", i, cat, cid)
+    await audit(s, me.id, "channel_layout", "")
+    await announce_server(s)
     return {"ok": True}
 
 
