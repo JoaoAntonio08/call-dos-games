@@ -532,6 +532,8 @@ function handleEvent(t: string, d: any) {
       patchMessages(d.channel_id, (cur) => ({ ...cur, items: cur.items.map((x) => (x.id === d.id ? { ...d, reactions: x.reactions } : x)) }));
       break;
     case "message_delete":
+      // antes de sumir da lista: o evento pode desfazer a mensagem em pó (components/app/efeitos.tsx)
+      window.dispatchEvent(new CustomEvent("cdg:before-delete", { detail: d.id }));
       patchMessages(d.channel_id, (cur) => ({ ...cur, items: cur.items.filter((x) => x.id !== d.id) }));
       break;
     case "reactions": {

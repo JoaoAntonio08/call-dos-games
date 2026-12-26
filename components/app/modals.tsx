@@ -65,6 +65,7 @@ import { saveDevice, savedDevices } from "@/lib/use-call";
 import { pickSavedDevice } from "@/lib/devices";
 import { shareLink } from "@/lib/share";
 import { MicTest } from "@/components/room/mic-test";
+import { EventPrefsSection } from "./efeitos";
 
 export function Modals() {
   const modal = useUI((s) => s.modal);
@@ -964,6 +965,7 @@ function LookTab({ goTo }: { goTo: (tab: string) => void }) {
         <Swatches value={look.accent} colors={ACCENTS} onPick={(c) => look.set({ accent: c as `#${string}` })} />
       </Section>
       <AppLookSections pill={pill} />
+      <EventPrefsSection />
       <Section title="Fundo do chat" hint="Um para os servidores e outro para as conversas privadas. A cor segue a do vidro.">
         {(
           [
