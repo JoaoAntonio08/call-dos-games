@@ -14,7 +14,8 @@ def me(uid=7):
 
 def test_theme_needs_known_style_and_hex_color():
     assert loja.theme_data("normal", "#5865F2") == {
-        "style": "normal", "tint": "#5865f2", "density": "padrao", "accent": "", "wall_server": "", "wall_dm": ""
+        "style": "normal", "tint": "#5865f2", "density": "padrao", "accent": "", "wall_server": "", "wall_dm": "",
+        "bg": "", "panel": "", "chat": "", "font": "padrao", "radius": "padrao", "bubbles": False, "image": "", "blur": 8,
     }
     assert loja.theme_data("estilizado", "servidor", "compacto", "#FF0000", "aurora", "pontos")["accent"] == "#ff0000"
     with pytest.raises(HTTPException):
@@ -27,6 +28,14 @@ def test_theme_needs_known_style_and_hex_color():
         loja.theme_data("normal", "#5865f2", "padrao", "", "https://x/y.png")
     with pytest.raises(HTTPException):
         loja.theme_data("normal", "#5865f2; background:url(x)")
+
+
+def test_theme_restyles_the_whole_app_with_safe_values():
+    t = loja.theme_data("normal", "servidor", bg="#0B0C10", panel="#15161c", chat="#1c1d24", font="arredondada", radius="redondo", bubbles=True, image="123", blur=99)
+    assert (t["bg"], t["font"], t["radius"], t["bubbles"], t["image"], t["blur"]) == ("#0b0c10", "arredondada", "redondo", True, "123", 24)
+    for bad in ({"bg": "red"}, {"chat": "#fff; x"}, {"font": "comic"}, {"radius": "oval"}, {"image": "../x.png"}, {"image": "https://x/y.png"}, {"bg": "#ffffff"}, {"panel": "#d0d0d0"}):
+        with pytest.raises(HTTPException):
+            loja.theme_data("normal", "servidor", **bad)
 
 
 def test_three_reports_hide_the_item():

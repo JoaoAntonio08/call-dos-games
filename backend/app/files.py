@@ -31,8 +31,9 @@ LIMITS = {
     "uemoji": 1 * MB,  # emoji da coleção de cada pessoa
     "recado": 1 * MB,
     "attachment": 25 * MB,
+    "theme_bg": 8 * MB,  # imagem de fundo de um tema da Loja (pública: quem aplica o tema vê)
 }
-IMAGE_KINDS = {"avatar", "banner", "icon", "emoji", "sticker", "uemoji"}
+IMAGE_KINDS = {"avatar", "banner", "icon", "emoji", "sticker", "uemoji", "theme_bg"}
 IMAGE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": "image/webp"}
 AUDIO_TYPES = {
     ".mp3": "audio/mpeg",
@@ -50,7 +51,7 @@ INLINE_TYPES = {
     "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm", "audio/mp4", "audio/aac",
     "text/plain",
 }
-PUBLIC_KINDS = {"avatar", "banner", "icon"}
+PUBLIC_KINDS = {"avatar", "banner", "icon", "theme_bg"}
 _upload_lock = asyncio.Lock()
 UPLOAD_ADVISORY_LOCK = 0x43444701
 

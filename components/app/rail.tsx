@@ -23,7 +23,7 @@ export function ServerRail() {
   const dmUnread = dms.filter((d) => isUnread(d.id, d.last_message_id, reads)).length;
 
   return (
-    <nav aria-label="Servidores" className="flex w-[72px] shrink-0 flex-col items-center gap-2 overflow-y-auto bg-cocoa-0 py-3">
+    <nav aria-label="Servidores" className="shell-rail flex w-[72px] shrink-0 flex-col items-center gap-2 overflow-y-auto bg-cocoa-0 py-3">
       <RailItem href="/app" active={homeActive} label="Início: amigos e conversas" badge={dmUnread + pending}>
         <span className={`grid size-12 place-items-center rounded-[16px] font-display text-[22px] transition-colors ${homeActive ? "bg-ember text-white" : "bg-cocoa-3 text-oat group-hover:bg-ember group-hover:text-white"}`}>
           c

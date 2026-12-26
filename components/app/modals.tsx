@@ -37,7 +37,26 @@ import { PainelTab } from "./painel";
 import { BaralhoTab } from "./baralho";
 import { CaptionSettings } from "./legenda";
 import { PlatformTab, UsageTab } from "./uso";
-import { DEFAULT_THEME, WALLS, tintColor, useLook, useWallImage, wallCss, type LookDensity, type LookStyle, type LookTint, type LookWall } from "@/lib/aparencia";
+import {
+  DEFAULT_THEME,
+  FONTS,
+  MAX_BLUR,
+  PALETTES,
+  WALLS,
+  luminance,
+  takeUndo,
+  themeImageUrl,
+  tintColor,
+  useLook,
+  useWallImage,
+  wallCss,
+  type LookDensity,
+  type LookFont,
+  type LookRadius,
+  type LookStyle,
+  type LookTint,
+  type LookWall,
+} from "@/lib/aparencia";
 import { cleanDim, prepareWallImage, WALL_DIM_MAX, WALL_DIM_MIN, WALL_IMAGE_TYPES, wallImageStyle } from "@/lib/fundo-imagem";
 import { LogoMark } from "./intro";
 import { Room } from "livekit-client";
@@ -695,12 +714,165 @@ function UserSettings({ tab: initial }: { tab?: string }) {
 }
 
 /** Tema (vidro ou sólido), cor do vidro e animação de abertura. Fica neste aparelho. */
+/** O app inteiro: paleta pronta ou cor por cor, letra, cantos, balões e imagem de fundo. Tudo aplica na hora (é a prévia). */
+function AppLookSections({ pill }: { pill: (on: boolean) => string }) {
+  const look = useLook();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const tones = Array.from(new Set(PALETTES.flatMap((p) => [p.bg, p.panel, p.chat])));
+  const pickDark = (key: "bg" | "panel" | "chat", c: string) => {
+    if (luminance(c) > 0.32) {
+      setError("Essa cor é clara demais para fundo (o texto do app é claro). Escolha uma mais escura.");
+      return;
+    }
+    setError("");
+    look.set({ [key]: c.toLowerCase() as `#${string}` });
+  };
+  const pickImage = async (f: File) => {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await upload<{ id: string }>("/store/themes/imagem", f);
+      look.set({ image: r.id });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const fonts = Object.entries(FONTS) as [LookFont, (typeof FONTS)[LookFont]][];
+  const radii: [LookRadius, string][] = [
+    ["reto", "Retos"],
+    ["padrao", "Padrão"],
+    ["redondo", "Redondos"],
+  ];
+  const active = PALETTES.find((p) => p.bg === look.bg && p.panel === look.panel && p.chat === look.chat);
+  return (
+    <>
+      <Section title="Cores do app" hint="O fundo, a barra lateral e o chat. Escolha uma paleta pronta ou ajuste cada parte; muda na hora.">
+        <div className="mb-4 flex flex-wrap gap-2">
+          <button type="button" aria-pressed={!look.bg && !look.panel && !look.chat} onClick={() => look.set({ bg: "", panel: "", chat: "" })} className={pill(!look.bg && !look.panel && !look.chat)}>
+            Padrão
+          </button>
+          {PALETTES.map((p) => (
+            <button
+              key={p.name}
+              type="button"
+              aria-pressed={active === p}
+              onClick={() => look.set({ bg: p.bg, panel: p.panel, chat: p.chat })}
+              className={`press flex h-8 items-center gap-2 rounded-[6px] pl-1.5 pr-3 text-[13.5px] ${active === p ? "bg-cocoa-5 text-oat" : "bg-cocoa-3 text-oat/65 hover:text-oat"}`}
+            >
+              <span className="flex overflow-hidden rounded-[4px]" aria-hidden>
+                {[p.bg, p.panel, p.chat].map((c) => (
+                  <span key={c} className="h-5 w-2.5" style={{ background: c }} />
+                ))}
+              </span>
+              {p.name}
+            </button>
+          ))}
+        </div>
+        {(
+          [
+            ["bg", "Fundo"],
+            ["panel", "Barra lateral"],
+            ["chat", "Chat"],
+          ] as const
+        ).map(([key, label]) => (
+          <div key={key} className="mb-3">
+            <p className="mb-1.5 flex items-center gap-2 text-[13px] text-oat/60">
+              {label}
+              {look[key] && (
+                <button type="button" onClick={() => look.set({ [key]: "" })} className="link-u text-[12px] text-oat/45">
+                  voltar ao padrão
+                </button>
+              )}
+            </p>
+            <Swatches value={look[key]} colors={tones} onPick={(c) => pickDark(key, c)} round={false} />
+          </div>
+        ))}
+      </Section>
+      <Section title="Letra">
+        <div className="flex flex-wrap gap-1.5">
+          {fonts.map(([id, f]) => (
+            <button key={id} type="button" aria-pressed={look.font === id} onClick={() => look.set({ font: id })} className={pill(look.font === id)} style={{ fontFamily: f.css }}>
+              {f.name}
+            </button>
+          ))}
+        </div>
+      </Section>
+      <Section title="Cantos">
+        <div className="flex flex-wrap gap-1.5">
+          {radii.map(([id, name]) => (
+            <button key={id} type="button" aria-pressed={look.radius === id} onClick={() => look.set({ radius: id })} className={pill(look.radius === id)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      </Section>
+      <Section title="Mensagens">
+        <label className="flex items-center justify-between gap-4 py-1">
+          <span>
+            <span className="block text-[14.5px]">Mensagens em balões</span>
+            <span className="text-[12.5px] text-oat/50">Cada mensagem dentro de um balãozinho, como nos apps de celular.</span>
+          </span>
+          <Toggle checked={look.bubbles} onChange={(x) => look.set({ bubbles: x })} label="Mensagens em balões" />
+        </label>
+      </Section>
+      <Section title="Imagem de fundo do app" hint="Fica atrás de tudo, com os painéis translúcidos por cima. Entra no tema da Loja, então quem aplicar o seu tema vê essa imagem.">
+        <div className="flex flex-wrap items-start gap-4">
+          {look.image && (
+            <span
+              className="block h-[72px] w-[128px] shrink-0 rounded-[8px] bg-cover bg-center"
+              style={{ backgroundImage: `url("${themeImageUrl(look.image)}")`, filter: look.blur ? `blur(${Math.min(look.blur, 6)}px)` : undefined }}
+              aria-hidden
+            />
+          )}
+          <div className="min-w-[200px] flex-1">
+            {look.image && (
+              <label className="mb-3 block text-[14px]">
+                <span className="flex justify-between">
+                  Desfoque
+                  <span className="tabular-nums text-oat/50">{look.blur}px</span>
+                </span>
+                <input
+                  type="range"
+                  className="range mt-2 w-full text-oat"
+                  min={0}
+                  max={MAX_BLUR}
+                  step={1}
+                  value={look.blur}
+                  style={{ ["--fill" as string]: `${(look.blur / MAX_BLUR) * 100}%` }}
+                  onChange={(e) => look.set({ blur: Number(e.target.value) })}
+                  aria-label="Desfoque da imagem de fundo"
+                />
+              </label>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <FileButton accept="image/png,image/jpeg,image/webp" onFile={(f) => void pickImage(f)} className={pill(false)}>
+                {busy ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+                {look.image ? "Trocar imagem" : "Escolher imagem"}
+              </FileButton>
+              {look.image && (
+                <button type="button" className={pill(false)} onClick={() => look.set({ image: "" })}>
+                  Tirar imagem
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        <FormError>{error}</FormError>
+      </Section>
+    </>
+  );
+}
+
 function LookTab({ goTo }: { goTo: (tab: string) => void }) {
   const look = useLook();
   const me = useStore((s) => s.me);
   const wallImg = useWallImage((s) => s.src);
   const [busy, setBusy] = useState(false);
   const [imgError, setImgError] = useState("");
+  const [hasUndo, setHasUndo] = useState(() => typeof window !== "undefined" && !!takeUndo(true));
   // imagem própria de fundo: reduzida aqui no aparelho e guardada só nele; ao escolher, vale para os dois fundos
   const pickImage = async (f: File) => {
     if (busy) return;
@@ -791,6 +963,7 @@ function LookTab({ goTo }: { goTo: (tab: string) => void }) {
         </div>
         <Swatches value={look.accent} colors={ACCENTS} onPick={(c) => look.set({ accent: c as `#${string}` })} />
       </Section>
+      <AppLookSections pill={pill} />
       <Section title="Fundo do chat" hint="Um para os servidores e outro para as conversas privadas. A cor segue a do vidro.">
         {(
           [
@@ -880,7 +1053,7 @@ function LookTab({ goTo }: { goTo: (tab: string) => void }) {
         )}
         <FormError>{imgError}</FormError>
       </Section>
-      <Section title="Compartilhar" hint="O tema da Loja é exatamente isto: estilo, cores, densidade e fundos.">
+      <Section title="Compartilhar" hint="O tema da Loja é exatamente isto: estilo, cores do app, letra, cantos, balões, densidade e fundos.">
         <div className="flex flex-wrap gap-2">
           <button type="button" className={pill(false)} onClick={() => goTo("loja")}>
             Publicar este visual na Loja
@@ -888,6 +1061,19 @@ function LookTab({ goTo }: { goTo: (tab: string) => void }) {
           <button type="button" className={pill(false)} onClick={() => look.set({ ...DEFAULT_THEME, img_server: false, img_dm: false })}>
             Voltar ao padrão
           </button>
+          {hasUndo && (
+            <button
+              type="button"
+              className={pill(false)}
+              onClick={() => {
+                const prev = takeUndo();
+                if (prev) look.set(prev);
+                setHasUndo(false);
+              }}
+            >
+              Voltar ao tema anterior
+            </button>
+          )}
         </div>
       </Section>
       <Section title="Abertura">

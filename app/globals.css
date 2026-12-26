@@ -1623,3 +1623,131 @@ html[data-density="espacoso"] aside[aria-label="Membros"] button {
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Tema do app inteiro (Aparência / Loja): letra, cantos, balões e     */
+/* imagem de fundo. As cores entram como variáveis no <html> (shell). */
+/* ------------------------------------------------------------------ */
+
+html[data-font] body,
+html[data-font] button,
+html[data-font] input,
+html[data-font] textarea,
+html[data-font] select {
+  font-family: var(--app-font);
+}
+
+/* cantos: os tamanhos que o app usa, mais retos ou mais redondos */
+html[data-radius="reto"] .rounded-\[4px\] {
+  border-radius: 3px;
+}
+html[data-radius="reto"] .rounded-\[5px\] {
+  border-radius: 3px;
+}
+html[data-radius="reto"] .rounded-\[6px\] {
+  border-radius: 4px;
+}
+html[data-radius="reto"] .rounded-\[8px\] {
+  border-radius: 4px;
+}
+html[data-radius="reto"] .rounded-\[9px\] {
+  border-radius: 4px;
+}
+html[data-radius="reto"] .rounded-\[10px\] {
+  border-radius: 5px;
+}
+html[data-radius="reto"] .rounded-\[11px\] {
+  border-radius: 5px;
+}
+html[data-radius="reto"] .rounded-\[12px\] {
+  border-radius: 5px;
+}
+html[data-radius="reto"] .rounded-\[14px\] {
+  border-radius: 6px;
+}
+html[data-radius="reto"] .rounded-\[16px\] {
+  border-radius: 6px;
+}
+html[data-radius="reto"] .rounded-\[18px\] {
+  border-radius: 7px;
+}
+html[data-radius="reto"] .rounded-\[20px\] {
+  border-radius: 8px;
+}
+html[data-radius="redondo"] .rounded-\[4px\] {
+  border-radius: 7px;
+}
+html[data-radius="redondo"] .rounded-\[5px\] {
+  border-radius: 8px;
+}
+html[data-radius="redondo"] .rounded-\[6px\] {
+  border-radius: 10px;
+}
+html[data-radius="redondo"] .rounded-\[8px\] {
+  border-radius: 12px;
+}
+html[data-radius="redondo"] .rounded-\[9px\] {
+  border-radius: 13px;
+}
+html[data-radius="redondo"] .rounded-\[10px\] {
+  border-radius: 15px;
+}
+html[data-radius="redondo"] .rounded-\[11px\] {
+  border-radius: 16px;
+}
+html[data-radius="redondo"] .rounded-\[12px\] {
+  border-radius: 18px;
+}
+html[data-radius="redondo"] .rounded-\[14px\] {
+  border-radius: 20px;
+}
+html[data-radius="redondo"] .rounded-\[16px\] {
+  border-radius: 22px;
+}
+html[data-radius="redondo"] .rounded-\[18px\] {
+  border-radius: 24px;
+}
+html[data-radius="redondo"] .rounded-\[20px\] {
+  border-radius: 26px;
+}
+
+/* mensagens em balões */
+html[data-bubbles] .msg-text {
+  display: inline-block;
+  max-width: 100%;
+  padding: 5px 12px 6px;
+  border-radius: 4px 16px 16px 16px;
+  background: color-mix(in srgb, var(--color-cocoa-5) 55%, transparent);
+}
+html[data-bubbles] .msg-grouped .msg-text {
+  border-radius: 16px;
+}
+html[data-bubbles] .msg-grouped {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+/* imagem de fundo do tema: fica atrás de tudo, desfocada; os painéis ficam translúcidos por cima */
+.theme-image {
+  position: fixed;
+  inset: -40px;
+  z-index: -1;
+  pointer-events: none;
+  background-size: cover;
+  background-position: center;
+}
+.shell-root {
+  isolation: isolate;
+}
+html[data-theme-img] .shell-root {
+  background: #000;
+}
+html[data-theme-img] .shell-rail {
+  background: color-mix(in srgb, var(--color-cocoa-0) 62%, transparent);
+}
+html[data-theme-img] .shell-side {
+  background: color-mix(in srgb, var(--color-cocoa-2) 74%, transparent);
+}
+html[data-theme-img] .shell-main {
+  background: color-mix(in srgb, var(--color-cocoa-3) 80%, transparent);
+}

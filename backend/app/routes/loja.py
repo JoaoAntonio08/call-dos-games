@@ -15,10 +15,11 @@ import json
 import re
 from typing import Any, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, UploadFile
 from pydantic import BaseModel, Field
 
 from ..core import Auth, CurrentUser, err, file_url, new_id, parse_id, pool, sid
+from ..files import save_upload
 from .extras2 import MAX_STICKERS, stickers_of
 from .uso import is_platform_admin, require_platform
 
@@ -39,9 +40,47 @@ def clean_name(raw: str, size: int) -> str:
 DENSITIES = ("compacto", "padrao", "espacoso")
 # fundos prontos do chat (os desenhos ficam no app; aqui só os nomes, nada de URL de fora)
 WALLS = ("", "pontos", "ondas", "grade", "aurora", "estrelas", "listras", "bolhas", "noite")
+# o app inteiro: letra, cantos e balões (os nomes são os de lib/aparencia.ts)
+FONTS = ("padrao", "titulo", "arredondada", "classica", "codigo")
+RADII = ("padrao", "reto", "redondo")
+MAX_BLUR = 24
 
 
-def theme_data(style: str, tint: str, density: str = "padrao", accent: str = "", wall_server: str = "", wall_dm: str = "") -> dict:
+def _light(hex_color: str) -> float:
+    """Luminância relativa (0 = preto, 1 = branco), a mesma conta do app (lib/aparencia.ts: luminance)."""
+    def ch(v: int) -> float:
+        c = v / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    n = int(hex_color[1:], 16)
+    return 0.2126 * ch(n >> 16 & 255) + 0.7152 * ch(n >> 8 & 255) + 0.0722 * ch(n & 255)
+
+
+def app_look(bg: str = "", panel: str = "", chat: str = "", font: str = "padrao", radius: str = "padrao", bubbles: bool = False, image: str = "", blur: int = 8) -> dict:
+    """A parte do tema que muda o app inteiro. Cor vazia = a de sempre; imagem é o id de um arquivo de fundo."""
+    for c in (bg, panel, chat):
+        if c and not HEX.match(c):
+            raise err(400, "Cor do tema inválida.")
+        if c and _light(c) > 0.32:
+            raise err(400, "Escolha uma cor escura para o fundo: o texto do app é claro.")
+    if font not in FONTS:
+        raise err(400, "Letra inválida.")
+    if radius not in RADII:
+        raise err(400, "Cantos inválidos.")
+    if image and not image.isdigit():
+        raise err(400, "Imagem de fundo inválida.")
+    return {
+        "bg": bg.lower(),
+        "panel": panel.lower(),
+        "chat": chat.lower(),
+        "font": font,
+        "radius": radius,
+        "bubbles": bool(bubbles),
+        "image": image,
+        "blur": max(0, min(MAX_BLUR, int(blur))),
+    }
+
+
+def theme_data(style: str, tint: str, density: str = "padrao", accent: str = "", wall_server: str = "", wall_dm: str = "", **look: Any) -> dict:
     if style not in ("estilizado", "normal"):
         raise err(400, "Estilo inválido.")
     if tint not in ("servidor", "perfil") and not HEX.match(tint):
@@ -59,6 +98,7 @@ def theme_data(style: str, tint: str, density: str = "padrao", accent: str = "",
         "accent": accent.lower(),
         "wall_server": wall_server,
         "wall_dm": wall_dm,
+        **app_look(**look),
     }
 
 
@@ -203,6 +243,20 @@ class ThemeIn(BaseModel):
     accent: str = ""
     wall_server: str = ""
     wall_dm: str = ""
+    bg: str = ""
+    panel: str = ""
+    chat: str = ""
+    font: str = "padrao"
+    radius: str = "padrao"
+    bubbles: bool = False
+    image: str = ""
+    blur: int = 8
+
+
+@router.post("/store/themes/imagem")
+async def theme_image(file: UploadFile, me: Auth = CurrentUser) -> dict:
+    """Imagem de fundo para um tema: sobe antes de publicar, e o tema guarda só o id."""
+    return await save_upload(file, "theme_bg", me.id)
 
 
 @router.post("/store/themes")
@@ -211,7 +265,15 @@ async def publish_theme(body: ThemeIn, me: Auth = CurrentUser) -> dict:
     name = clean_name(body.name, 32)
     if len(name) < 2:
         raise err(400, "Dê um nome para o tema.")
-    data = theme_data(body.style, body.tint, body.density, body.accent, body.wall_server, body.wall_dm)
+    data = theme_data(
+        body.style, body.tint, body.density, body.accent, body.wall_server, body.wall_dm,
+        bg=body.bg, panel=body.panel, chat=body.chat, font=body.font, radius=body.radius, bubbles=body.bubbles, image=body.image, blur=body.blur,
+    )
+    # a imagem tem de ser um fundo de tema que a própria pessoa subiu (nada de apontar para o arquivo de outro)
+    if data["image"] and not await pool().fetchval(
+        "SELECT 1 FROM files WHERE id = $1 AND owner_id = $2 AND kind = 'theme_bg'", int(data["image"]), me.id
+    ):
+        raise err(400, "Suba a imagem de fundo de novo.")
     iid = new_id()
     await pool().execute(
         "INSERT INTO store_items (id, user_id, kind, name, description, data) VALUES ($1,$2,'theme',$3,$4,$5::jsonb)",

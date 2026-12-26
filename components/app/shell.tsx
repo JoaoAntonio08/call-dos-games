@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { useRoute, useUI } from "@/lib/ui";
 import { accentVars } from "@/lib/theme";
-import { lighter, tintColor, useLook } from "@/lib/aparencia";
+import { FONTS, lighter, paletteVars, themeImageUrl, tintColor, useLook } from "@/lib/aparencia";
 import { ServerRail } from "./rail";
 import { HomeSidebar, ServerSidebar } from "./sidebars";
 import { UserBar, VoiceBar } from "./user-bar";
@@ -132,6 +132,40 @@ export function Shell() {
     }
   }, [density, accent]);
 
+  // o app inteiro: cores de fundo, barra lateral e chat, letra, cantos, balões e imagem de fundo
+  const bg = useLook((s) => s.bg);
+  const panel = useLook((s) => s.panel);
+  const chatBg = useLook((s) => s.chat);
+  const font = useLook((s) => s.font);
+  const radius = useLook((s) => s.radius);
+  const bubbles = useLook((s) => s.bubbles);
+  const image = useLook((s) => themeImageUrl(s.image));
+  const blur = useLook((s) => s.blur);
+  useEffect(() => {
+    const vars = paletteVars({ bg, panel, chat: chatBg });
+    const root = document.documentElement.style;
+    for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
+    return () => {
+      for (const k of Object.keys(vars)) root.removeProperty(k);
+    };
+  }, [bg, panel, chatBg]);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (font === "padrao") {
+      delete root.dataset.font;
+      root.style.removeProperty("--app-font");
+    } else {
+      root.dataset.font = font;
+      root.style.setProperty("--app-font", FONTS[font].css);
+    }
+    if (radius === "padrao") delete root.dataset.radius;
+    else root.dataset.radius = radius;
+    if (bubbles) root.dataset.bubbles = "1";
+    else delete root.dataset.bubbles;
+    if (image) root.dataset.themeImg = "1";
+    else delete root.dataset.themeImg;
+  }, [font, radius, bubbles, image]);
+
   // título da aba
   useEffect(() => {
     document.title = channel
@@ -162,13 +196,14 @@ export function Shell() {
   const focus = focusOn && channel?.type === "voice";
 
   return (
-    <div className="flex h-svh overflow-hidden bg-cocoa-1">
+    <div className="shell-root flex h-svh overflow-hidden bg-cocoa-1">
+      {image && <div className="theme-image" aria-hidden style={{ backgroundImage: `url("${image}")`, filter: blur ? `blur(${blur}px)` : undefined }} />}
       {/* navegação: fixa no desktop, gaveta no celular */}
       <div
         className={`fixed inset-y-0 left-0 z-40 flex transition-transform duration-200 md:static md:translate-x-0 ${navOpen ? "translate-x-0" : "-translate-x-full"} ${focus ? "md:hidden" : ""}`}
       >
         <ServerRail />
-        <div className="flex w-[248px] flex-col bg-cocoa-2">
+        <div className="shell-side flex w-[248px] flex-col bg-cocoa-2">
           <ScreenGuard resetKey={screenKey}>
             {server ? <ServerSidebar server={server} activeId={channel?.id ?? null} page={page} /> : <HomeSidebar activeDm={dm?.id ?? null} />}
             {server && <GuideAuto server={server} />}
@@ -183,7 +218,7 @@ export function Shell() {
       </div>
       {navOpen && <div className="fixed inset-0 z-30 bg-cocoa-0/60 md:hidden" onClick={() => useUI.setState({ navOpen: false })} />}
 
-      <main className="flex min-w-0 flex-1 flex-col bg-cocoa-3">
+      <main className="shell-main flex min-w-0 flex-1 flex-col bg-cocoa-3">
         <UpdateBanner />
         {!connected && (
           <div className="bg-honey/90 px-4 py-1.5 text-center text-[12.5px] font-semibold text-cocoa-0">Reconectando ao servidor da turma…</div>
