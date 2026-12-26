@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown, ArrowUp, Ban, BadgeCheck, Bell, Bot, Compass, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
-  Link2, Loader2, Lock, LogOut, MailPlus, Mic, Monitor, Music2, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
+  Link2, Loader2, Lock, LogOut, PartyPopper, MailPlus, Mic, Monitor, Music2, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
@@ -65,7 +65,7 @@ import { saveDevice, savedDevices } from "@/lib/use-call";
 import { pickSavedDevice } from "@/lib/devices";
 import { shareLink } from "@/lib/share";
 import { MicTest } from "@/components/room/mic-test";
-import { EventPrefsSection } from "./efeitos";
+import { EventPrefsSection, ServerEventsEditor } from "./efeitos";
 
 export function Modals() {
   const modal = useUI((s) => s.modal);
@@ -2228,6 +2228,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
           ["membros", "Membros", Users],
           ["cargos", "Cargos", BadgeCheck],
           ["guia", "Guia do servidor", Compass],
+          ["eventos", "Eventos", PartyPopper],
           ["convites", "Convites", MailPlus],
           ["acesso", "Acesso", DoorOpen],
           group("Apps"),
@@ -2261,6 +2262,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
       {tab === "modelo" && <DiscordTemplateTab server={server} />}
       {tab === "membros" && <MembersTable server={server} owner={role === "owner"} />}
       {tab === "guia" && <GuideEditor server={server} />}
+      {tab === "eventos" && <ServerEventsEditor server={server} />}
       {tab === "convites" && <InvitesTab server={server} />}
       {tab === "acesso" && <AccessTab server={server} />}
       {tab === "seguranca" && <SecurityTab server={server} />}

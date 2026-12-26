@@ -1,0 +1,228 @@
+"""Eventos temáticos dos servidores e aniversários da turma.
+
+- O dono (ou admin) monta eventos do servidor com a mesma biblioteca de efeitos do app (lib/efeitos.ts).
+- Aniversário: cada pessoa conta o dia e o mês (sem ano) e escolhe, por servidor, se a turma pode saber.
+  No dia, o servidor mostra "Hoje é aniversário de X" e o próprio sistema dá parabéns num canal aberto.
+- Aniversário do servidor: no dia em que ele foi criado, a partir do primeiro ano.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from ..core import Auth, CurrentUser, err, new_id, parse_id, pool, sid
+from .servers import announce_server, require_admin, require_member
+
+router = APIRouter()
+log = logging.getLogger("cdg.eventos")
+
+BRT = timezone(timedelta(hours=-3))
+# os nomes são os de lib/efeitos.ts: EFFECTS
+EFFECTS = ("cores", "faixa", "nome", "po", "faiscas", "confete", "neve", "coracoes", "nevoa", "brasas")
+MAX_EVENTS = 6
+MAX_DAYS = 31
+HEX = re.compile(r"^#[0-9a-f]{6}$", re.I)
+DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SYSTEM_BOT_ID = 1  # autor das mensagens do próprio Call dos Games (não é uma conta)
+SYSTEM_NAME = "Call dos Games"
+POST_FROM_HOUR = 9  # parabéns a partir das 9h de Brasília, para não chegar de madrugada
+
+
+def today_br(now: datetime | None = None) -> date:
+    return (now or datetime.now(timezone.utc)).astimezone(BRT).date()
+
+
+def clean_events(raw: list[Any]) -> list[dict]:
+    """Confere os eventos que o dono mandou. Recusa em vez de consertar, para ele ver o que está errado."""
+    if not isinstance(raw, list) or len(raw) > MAX_EVENTS:
+        raise err(400, f"Até {MAX_EVENTS} eventos por servidor.")
+    out = []
+    for e in raw:
+        if not isinstance(e, dict):
+            raise err(400, "Evento inválido.")
+        name = re.sub(r"\s+", " ", str(e.get("name") or "")).strip()[:40]
+        if len(name) < 2:
+            raise err(400, "Dê um nome para o evento.")
+        start, end = str(e.get("start") or ""), str(e.get("end") or "")
+        try:
+            d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
+        except ValueError:
+            raise err(400, f"Datas inválidas em {name}.")
+        if not (DAY.match(start) and DAY.match(end)) or d1 < d0 or (d1 - d0).days >= MAX_DAYS:
+            raise err(400, f"{name}: o fim vem depois do início, e o evento dura até {MAX_DAYS} dias.")
+        accent, tint = str(e.get("accent") or ""), str(e.get("tint") or "")
+        if not (HEX.match(accent) and HEX.match(tint)):
+            raise err(400, f"{name}: escolha as duas cores.")
+        effects = [x for x in dict.fromkeys(e.get("effects") or []) if isinstance(x, str)]
+        if any(x not in EFFECTS for x in effects):
+            raise err(400, f"{name}: efeito desconhecido.")
+        eid = str(e.get("id") or "")
+        out.append({
+            "id": eid if re.fullmatch(r"[a-z0-9]{1,24}", eid) else format(new_id(), "x"),
+            "name": name,
+            "tagline": re.sub(r"\s+", " ", str(e.get("tagline") or "")).strip()[:80],
+            "start": start,
+            "end": end,
+            "accent": accent.lower(),
+            "tint": tint.lower(),
+            "effects": effects,
+        })
+    return out
+
+
+def parse_events(raw: Any) -> list[dict]:
+    try:
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        return []
+    return data if isinstance(data, list) else []
+
+
+async def birthdays_today(server_id: int, today: date | None = None) -> list[dict]:
+    """Quem faz aniversário hoje e deixou este servidor saber."""
+    mmdd = (today or today_br()).strftime("%m-%d")
+    rows = await pool().fetch(
+        """SELECT u.id, u.display_name FROM birthday_share b JOIN users u ON u.id = b.user_id
+           JOIN members m ON m.server_id = b.server_id AND m.user_id = b.user_id
+           WHERE b.server_id = $1 AND u.birthday = $2 ORDER BY u.display_name""",
+        server_id, mmdd,
+    )
+    return [{"id": sid(r["id"]), "display_name": r["display_name"]} for r in rows]
+
+
+async def server_extras(s: Any) -> dict:
+    """O que server_full mostra a mais: eventos, chaves e aniversariantes de hoje."""
+    on = bool(s.get("birthdays_on", True))
+    return {
+        "theme_events": parse_events(s.get("theme_events")),
+        "birthdays_on": on,
+        "anniversary_on": bool(s.get("anniversary_on", True)),
+        "birthdays_today": await birthdays_today(s["id"]) if on else [],
+    }
+
+
+class EventsIn(BaseModel):
+    events: list[dict]
+    birthdays_on: bool = True
+    anniversary_on: bool = True
+
+
+@router.put("/servers/{server_id}/eventos")
+async def put_events(server_id: str, body: EventsIn, me: Auth = CurrentUser) -> dict:
+    s = parse_id(server_id)
+    await require_admin(s, me.id)
+    events = clean_events(body.events)
+    await pool().execute(
+        "UPDATE servers SET theme_events = $2, birthdays_on = $3, anniversary_on = $4 WHERE id = $1",
+        s, json.dumps(events), body.birthdays_on, body.anniversary_on,
+    )
+    await announce_server(s)
+    return {"events": events, "birthdays_on": body.birthdays_on, "anniversary_on": body.anniversary_on}
+
+
+class BirthdayIn(BaseModel):
+    day: int = 0
+    month: int = 0
+    share: bool = False
+
+
+def clean_birthday(day: int, month: int) -> str:
+    """'MM-DD' ou '' (tirar). 29/02 vale: nos anos sem ele, ninguém é esquecido porque o dia simplesmente não chega."""
+    if day == 0 and month == 0:
+        return ""
+    try:
+        date(2024, month, day)  # ano bissexto: aceita 29/02
+    except (ValueError, TypeError):
+        raise err(400, "Data de aniversário inválida.")
+    return f"{month:02d}-{day:02d}"
+
+
+@router.get("/servers/{server_id}/aniversario")
+async def my_birthday(server_id: str, me: Auth = CurrentUser) -> dict:
+    s = parse_id(server_id)
+    await require_member(s, me.id)
+    bday = await pool().fetchval("SELECT birthday FROM users WHERE id = $1", me.id) or ""
+    share = bool(await pool().fetchval("SELECT 1 FROM birthday_share WHERE server_id = $1 AND user_id = $2", s, me.id))
+    return {"birthday": bday, "share": share}
+
+
+@router.put("/servers/{server_id}/aniversario")
+async def set_birthday(server_id: str, body: BirthdayIn, me: Auth = CurrentUser) -> dict:
+    """Guarda o dia e o mês (vale para a conta) e se ESTE servidor pode saber."""
+    s = parse_id(server_id)
+    await require_member(s, me.id)
+    bday = clean_birthday(body.day, body.month)
+    async with pool().acquire() as con, con.transaction():
+        await con.execute("UPDATE users SET birthday = $2 WHERE id = $1", me.id, bday)
+        if body.share and bday:
+            await con.execute("INSERT INTO birthday_share (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, me.id)
+        else:
+            await con.execute("DELETE FROM birthday_share WHERE server_id = $1 AND user_id = $2", s, me.id)
+    await announce_server(s)
+    return {"birthday": bday, "share": bool(body.share and bday)}
+
+
+async def _open_text_channel(server_id: int) -> int | None:
+    """Onde o parabéns vai: o primeiro canal de texto que todo mundo vê."""
+    return await pool().fetchval(
+        """SELECT id FROM channels WHERE server_id = $1 AND type = 'text' AND cardinality(view_roles) = 0
+           ORDER BY position, id LIMIT 1""",
+        server_id,
+    )
+
+
+def congrats_text(names: list[str]) -> str:
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " e " + names[-1]
+    return f"🎂 Hoje é aniversário de **{who}**! A turma toda deseja parabéns. 🎉"
+
+
+async def post_birthdays(now: datetime | None = None) -> int:
+    """Parabéns do sistema, uma vez por ano por pessoa e servidor. Devolve quantas mensagens saíram."""
+    from .messages import post_webhook_message
+
+    now = now or datetime.now(timezone.utc)
+    if now.astimezone(BRT).hour < POST_FROM_HOUR:
+        return 0
+    today = today_br(now)
+    rows = await pool().fetch(
+        """SELECT b.server_id, u.id AS user_id, u.display_name FROM birthday_share b
+           JOIN users u ON u.id = b.user_id JOIN servers s ON s.id = b.server_id
+           JOIN members m ON m.server_id = b.server_id AND m.user_id = b.user_id
+           WHERE s.birthdays_on AND u.birthday = $1""",
+        today.strftime("%m-%d"),
+    )
+    by_server: dict[int, list[tuple[int, str]]] = {}
+    for r in rows:
+        by_server.setdefault(r["server_id"], []).append((r["user_id"], r["display_name"]))
+    sent = 0
+    for server_id, people in by_server.items():
+        fresh = []
+        for uid, name in people:
+            # marca antes de mandar: se cair no meio, ninguém recebe parabéns duas vezes
+            if await pool().fetchval(
+                "INSERT INTO birthday_posts (server_id, user_id, year) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING true",
+                server_id, uid, today.year,
+            ):
+                fresh.append(name)
+        cid = await _open_text_channel(server_id) if fresh else None
+        if cid:
+            await post_webhook_message(cid, SYSTEM_BOT_ID, SYSTEM_NAME, congrats_text(fresh))
+            sent += 1
+    return sent
+
+
+async def birthday_loop() -> None:
+    while True:
+        try:
+            await post_birthdays()
+        except Exception as e:  # noqa: BLE001
+            log.warning("aniversários: não deu para dar parabéns (%s)", type(e).__name__)
+        await asyncio.sleep(600)

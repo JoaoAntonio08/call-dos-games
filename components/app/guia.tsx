@@ -205,6 +205,8 @@ export function GuideView({ server }: { server: Server }) {
             </section>
           )}
 
+          {visible && server.birthdays_on !== false && <BirthdaySection server={server} />}
+
           {visible && (
             <section className="mt-8">
               <h3 className="font-display text-[22px]">Conferir canais</h3>
@@ -245,8 +247,26 @@ export function GuideModal({ server }: { server: Server }) {
   const guide: Guide = server.guide ?? { enabled: false, intro: "", questions: [] };
   const roles = rolesById(server);
   const hasCats = (server.categories ?? []).length > 0;
-  // passo 0: oi; 1..n: perguntas; n+1: conferir canais
-  const last = guide.questions.length + (hasCats ? 1 : 0);
+  // passo 0: oi; 1..n: perguntas; depois o aniversário (se o servidor usa) e conferir canais
+  const askBday = server.birthdays_on !== false;
+  const bdayStep = askBday ? guide.questions.length + 1 : -1;
+  const catsStep = hasCats ? guide.questions.length + (askBday ? 1 : 0) + 1 : -1;
+  const last = guide.questions.length + (askBday ? 1 : 0) + (hasCats ? 1 : 0);
+  const [bday, setBday] = useState<{ day: number; month: number; share: boolean; loaded: boolean; had: boolean }>({ day: 0, month: 0, share: true, loaded: false, had: false });
+  useEffect(() => {
+    if (!askBday) return;
+    let alive = true;
+    api<{ birthday: string; share: boolean }>(`/servers/${server.id}/aniversario`)
+      .then((r) => {
+        if (!alive) return;
+        const [m, d] = r.birthday ? r.birthday.split("-").map(Number) : [0, 0];
+        setBday({ day: d, month: m, share: r.birthday ? r.share : true, loaded: true, had: !!r.birthday });
+      })
+      .catch(() => alive && setBday((b) => ({ ...b, loaded: true })));
+    return () => {
+      alive = false;
+    };
+  }, [askBday, server.id]);
   const [step, setStep] = useState(0);
   const [picks, setPicks] = useState(() => new Set(mine.picks));
   const [hidden, setHidden] = useState(() => new Set(mine.hidden_categories));
@@ -261,6 +281,10 @@ export function GuideModal({ server }: { server: Server }) {
     try {
       await saveAnswers(server.id, picks);
       if (hasCats) await saveHidden(server.id, hidden);
+      // aniversário: só manda se a pessoa preencheu (ou se já tinha e mudou algo)
+      if (askBday && bday.loaded && ((bday.day && bday.month) || bday.had)) {
+        await api(`/servers/${server.id}/aniversario`, { method: "PUT", json: { day: bday.day, month: bday.month, share: bday.share } });
+      }
       closeModal();
       toast("Tudo certo! Seus cargos já estão aí.");
     } catch (e) {
@@ -295,7 +319,8 @@ export function GuideModal({ server }: { server: Server }) {
             </>
           )}
           {q && <QuestionPicker q={q} picks={picks} roles={roles} onChange={setPicks} />}
-          {hasCats && step === last && (
+          {step === bdayStep && <BirthdayStep value={bday} onChange={(p) => setBday((b) => ({ ...b, ...p }))} serverName={server.name} />}
+          {step === catsStep && (
             <>
               <h2 className="text-[15.5px] font-semibold">Conferir canais</h2>
               <p className="mb-3 mt-0.5 text-[12.5px] text-oat/45">Desligue o que não te interessa. Some só para você.</p>
@@ -333,6 +358,102 @@ export function GuideModal({ server }: { server: Server }) {
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** Na página do guia: o aniversário fica para mudar quando quiser (quem já fez o guia não vê a janela de novo). */
+function BirthdaySection({ server }: { server: Server }) {
+  const [v, setV] = useState<{ day: number; month: number; share: boolean } | null>(null);
+  const [saved, setSaved] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    api<{ birthday: string; share: boolean }>(`/servers/${server.id}/aniversario`)
+      .then((r) => {
+        if (!alive) return;
+        const [m, d] = r.birthday ? r.birthday.split("-").map(Number) : [0, 0];
+        const next = { day: d, month: m, share: r.birthday ? r.share : true };
+        setV(next);
+        setSaved(JSON.stringify(next));
+      })
+      .catch(() => alive && setV({ day: 0, month: 0, share: true }));
+    return () => {
+      alive = false;
+    };
+  }, [server.id]);
+  if (!v) return null;
+  const incomplete = (v.day > 0) !== (v.month > 0);
+  return (
+    <section className="mt-8">
+      <div className="rounded-[18px] bg-cocoa-2 p-5">
+        <BirthdayStep value={v} onChange={(p) => setV({ ...v, ...p })} serverName={server.name} />
+        <FormError>{error}</FormError>
+        <button
+          type="button"
+          disabled={busy || incomplete || JSON.stringify(v) === saved}
+          onClick={async () => {
+            setBusy(true);
+            setError("");
+            try {
+              await api(`/servers/${server.id}/aniversario`, { method: "PUT", json: v });
+              setSaved(JSON.stringify(v));
+              toast(v.day ? "Aniversário guardado." : "Aniversário tirado.");
+            } catch (e) {
+              setError(errorText(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="btn-ember mt-4 h-10 px-5 text-[14px]"
+        >
+          {busy ? "Salvando…" : "Salvar aniversário"}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+/** Passo do aniversário no guia: opcional, só dia e mês, e a pessoa decide se a turma pode saber. */
+function BirthdayStep({ value, onChange, serverName }: { value: { day: number; month: number; share: boolean }; onChange: (p: Partial<{ day: number; month: number; share: boolean }>) => void; serverName: string }) {
+  const days = value.month ? new Date(2024, value.month, 0).getDate() : 31;
+  return (
+    <>
+      <h2 className="text-[15.5px] font-semibold">🎂 Quando é o seu aniversário?</h2>
+      <p className="mb-3 mt-0.5 text-[12.5px] text-oat/45">Opcional. Só o dia e o mês, sem o ano. No dia, a turma vê e o Call dos Games dá parabéns.</p>
+      <div className="flex gap-2">
+        <select value={value.day} onChange={(e) => onChange({ day: Number(e.target.value) })} className="field h-10 w-[88px]!" aria-label="Dia">
+          <option value={0}>Dia</option>
+          {Array.from({ length: days }, (_, i) => (
+            <option key={i + 1} value={i + 1}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+        <select value={value.month} onChange={(e) => onChange({ month: Number(e.target.value), day: Math.min(value.day, new Date(2024, Number(e.target.value), 0).getDate() || 31) })} className="field h-10 flex-1" aria-label="Mês">
+          <option value={0}>Mês</option>
+          {MONTHS.map((m, i) => (
+            <option key={m} value={i + 1}>
+              {m}
+            </option>
+          ))}
+        </select>
+        {(value.day > 0 || value.month > 0) && (
+          <button type="button" onClick={() => onChange({ day: 0, month: 0 })} className="btn-quiet h-10 px-3 text-[13px]">
+            Limpar
+          </button>
+        )}
+      </div>
+      <label className="mt-3 flex items-center justify-between gap-4 rounded-[10px] bg-cocoa-3 px-3 py-2.5">
+        <span className="text-[13.5px]">
+          Pode contar para a turma de <b>{serverName}</b>
+          <span className="block text-[12px] text-oat/45">Sem isso, ninguém aqui fica sabendo. Dá para mudar depois refazendo o guia.</span>
+        </span>
+        <Toggle checked={value.share} onChange={(x) => onChange({ share: x })} label="Pode contar para a turma" />
+      </label>
+    </>
   );
 }
 

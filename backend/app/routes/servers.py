@@ -170,6 +170,7 @@ async def server_full(server_id: int) -> dict:
         "created_at": s["created_at"].isoformat(),
         "banner_color": s["banner_color"],
         "traits": _json_list(s["traits"]),
+        **(await _event_extras(s)),
         "games": list(s["games"] or []),
         "system_channel": sid(s["system_channel"]) if s["system_channel"] else None,
         "sys_welcome": s["sys_welcome"],
@@ -285,6 +286,12 @@ class ServerPatch(BaseModel):
 AFK_CHOICES = {1, 5, 15, 30, 60}
 # atalhos do topo da lateral (o site tem a mesma lista em components/app/sidebars.tsx)
 PAGE_KEYS = ("guia", "hall", "lista", "noites", "retro", "fantasy")
+
+
+async def _event_extras(s: Any) -> dict:
+    from .eventos_servidor import server_extras  # noqa: PLC0415 — o módulo importa este
+
+    return await server_extras(dict(s))
 
 
 def _json_list(raw: Any) -> list:

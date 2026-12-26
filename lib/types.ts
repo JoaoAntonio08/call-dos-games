@@ -195,6 +195,12 @@ export interface Server {
   /** atalhos do topo da lateral: ordem escolhida e os que o servidor escondeu */
   page_order?: string[];
   pages_hidden?: string[];
+  /** eventos temáticos que o dono montou (components/app/eventos-servidor.tsx) */
+  theme_events?: ServerThemeEvent[];
+  birthdays_on?: boolean;
+  anniversary_on?: boolean;
+  /** quem faz aniversário hoje e deixou este servidor saber */
+  birthdays_today?: { id: string; display_name: string }[];
   /** convites pausados: ninguém entra por link */
   invites_paused?: boolean;
   /** regras que quem entra precisa aceitar */
@@ -520,4 +526,16 @@ export interface Achievements {
   secrets_total?: number;
   /** vêm da conta (ex.: Pioneiro da turma); a pessoa escolhe se mostra */
   specials?: SecretAchievement[];
+}
+
+/** Evento temático de um servidor (o servidor confere tudo: backend/app/routes/eventos_servidor.py). */
+export interface ServerThemeEvent {
+  id: string;
+  name: string;
+  tagline: string;
+  start: string;
+  end: string;
+  accent: `#${string}`;
+  tint: `#${string}`;
+  effects: string[];
 }

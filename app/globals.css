@@ -1910,3 +1910,17 @@ html[data-event-name] .msg-author {
   }
 }
 
+/* aniversariante do dia: nome dourado no chat */
+.bday-name {
+  background: linear-gradient(90deg, #fde68a, #d4a017 45%, #fff3c4 70%, #d4a017);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  animation: holo-pan 5s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bday-name {
+    animation: none;
+  }
+}
