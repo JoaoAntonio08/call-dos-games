@@ -8,7 +8,7 @@ import { useTicker } from "./media";
 
 /* ---------------- carregamento único da IFrame API ---------------- */
 
-type YTNamespace = {
+export type YTNamespace = {
   Player: new (
     el: HTMLElement,
     opts: {

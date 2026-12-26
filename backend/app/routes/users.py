@@ -64,6 +64,10 @@ class MeIn(BaseModel):
     pronouns: str | None = None
     name_color: str | None = None
     theme: list[str] | None = None
+    theme_style: str | None = None
+    # link do YouTube ("" tira); o início vem do próprio link (?t=) ou de theme_song_start
+    theme_song: str | None = None
+    theme_song_start: int | None = None
     badges: list[str] | None = None
     # enfeites de conquista: {"name": "rgb", "plate": "founder", ...}; vazio tira
     flair: dict[str, str] | None = None
@@ -75,6 +79,7 @@ BADGES = {
     "boss", "sono", "carry", "noob", "cozinha", "cinema", "leitura", "pet",
 }
 MAX_BADGES = 4
+THEME_STYLES = ("", "cheio", "imagem", "transparente")
 
 
 @router.get("/usernames/check")
@@ -121,6 +126,24 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
         if len(body.theme) not in (0, 2) or not all(HEX_RE.match(c) for c in body.theme):
             raise err(400, "O tema precisa de duas cores.")
         sets["theme"] = [c.lower() for c in body.theme]
+    if body.theme_style is not None:
+        if body.theme_style not in THEME_STYLES:
+            raise err(400, "Estilo de cartão inválido.")
+        sets["theme_style"] = body.theme_style
+    if body.theme_song is not None:
+        if not body.theme_song.strip():
+            sets.update(theme_song="", theme_song_start=0, theme_song_title="")
+        else:
+            from .extras import parse_youtube, youtube_info  # noqa: PLC0415
+
+            got = parse_youtube(body.theme_song)
+            if not got:
+                raise err(400, "Cole um link do YouTube.")
+            vid, start = got
+            title, _author = await youtube_info(vid)
+            sets.update(theme_song=vid, theme_song_start=start, theme_song_title=title[:120])
+    if body.theme_song_start is not None:
+        sets["theme_song_start"] = max(0, min(body.theme_song_start, 6 * 3600))
     if body.badges is not None:
         picked = list(dict.fromkeys(body.badges))
         if len(picked) > MAX_BADGES or any(b not in BADGES for b in picked):

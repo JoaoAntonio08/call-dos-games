@@ -42,6 +42,8 @@ export interface VoicePrefs {
   mutedHint: boolean;
   /** deixa o canal de ausentes de lado só para você (o servidor continua movendo os outros) */
   stayWhenAway: boolean;
+  /** toca o tema musical de quem tiver, ao abrir o perfil da pessoa */
+  profileSongs: boolean;
 }
 
 const DEFAULT_PREFS: VoicePrefs = {
@@ -56,6 +58,7 @@ const DEFAULT_PREFS: VoicePrefs = {
   laughOk: false,
   mutedHint: true,
   stayWhenAway: false,
+  profileSongs: true,
 };
 
 function loadPrefs(): VoicePrefs {
