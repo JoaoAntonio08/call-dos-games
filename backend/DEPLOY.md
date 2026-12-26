@@ -153,6 +153,17 @@ O botão do Google aparece sozinho quando o ID está preenchido. A "chave secret
 
 Sem configurar e-mail, a recuperação fica desativada: tokens de redefinição nunca devem aparecer no journal. Para enviar por e-mail, crie uma conta em <https://resend.com>, verifique o domínio e preencha `RESEND_API_KEY` e `EMAIL_FROM`.
 
+### Avisos de call e minijogo com o app fechado (opcional)
+
+Quando alguém entra numa call vazia ou começa um minijogo, a turma recebe um aviso (no máximo um por call a cada 10 minutos, nunca para quem já está na call). Com o app aberto isso já funciona. Para chegar também com o app fechado (navegador do PC, Chrome no celular e o app de Android), gere a chave uma vez:
+
+```bash
+cd /opt/calldosgames/app/backend
+sudo -u calldosgames .venv/bin/python -m app.webpush
+```
+
+Copie só a linha `VAPID_PRIVATE_KEY=...` para o `backend/.env` (e, se quiser, `VAPID_SUBJECT=mailto:voce@exemplo.com`) e reinicie a API. Guarde a chave: trocar depois obriga todo mundo a ligar os avisos de novo. Cada pessoa liga em **Configurações → Notificações → Com o app fechado**.
+
 ## 11. GIFs, Steam e música pelo nome (opcional)
 
 - **GIFs no chat:** crie uma conta em <https://developers.giphy.com>, clique em **Create an API Key** (tipo *API*), e coloque a chave em `GIPHY_API_KEY`.

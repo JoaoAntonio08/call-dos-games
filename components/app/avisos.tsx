@@ -4,10 +4,11 @@ import { AutoStatusSettings } from "./auto-status";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { create } from "zustand";
-import { AtSign, Bell, MessageCircle, Play, X } from "lucide-react";
-import { markRead, nameInChannel, useStore } from "@/lib/store";
+import { AtSign, Bell, MessageCircle, Play, Volume2, X } from "lucide-react";
+import { api, errorText } from "@/lib/api";
+import { clientKind, markRead, nameInChannel, useStore } from "@/lib/store";
 import { toast, useRoute } from "@/lib/ui";
-import type { Media, Message } from "@/lib/types";
+import type { Media, Message, User } from "@/lib/types";
 import { Avatar, Toggle } from "./bits";
 
 /* ------------------------------------------------------------------ */
@@ -17,7 +18,7 @@ import { Avatar, Toggle } from "./bits";
 /** O que fazer quando chega uma mensagem de um tipo. */
 export type AlertMode = "ambos" | "som" | "popup" | "nada";
 export type SoundId = "gota" | "cristal" | "bolha" | "arcade" | "sininho" | "classico";
-type Kind = "dm" | "mention" | "server";
+type Kind = "dm" | "mention" | "server" | "call";
 
 interface Silence {
   /** legado: as versões antigas tinham só liga/desliga */
@@ -27,6 +28,8 @@ interface Silence {
   dm: AlertMode;
   mention: AlertMode;
   server: AlertMode;
+  /** alguém abriu uma call vazia ou começou um minijogo */
+  call: AlertMode;
   dmSound: SoundId;
   serverSound: SoundId;
   /** 0 a 1 */
@@ -42,6 +45,7 @@ const DEFAULTS: Silence = {
   dm: "ambos",
   mention: "ambos",
   server: "ambos",
+  call: "ambos",
   dmSound: "cristal",
   serverSound: "gota",
   volume: 0.6,
@@ -55,7 +59,7 @@ function load(): Silence {
     const s = { ...DEFAULTS, ...saved };
     // quem tinha desligado os avisos na versão antiga continua sem aviso
     if (saved.enabled === false && !saved.dm) s.dm = s.mention = s.server = "nada";
-    for (const k of ["dm", "mention", "server"] as const) if (!MODES.includes(s[k])) s[k] = DEFAULTS[k];
+    for (const k of ["dm", "mention", "server", "call"] as const) if (!MODES.includes(s[k])) s[k] = DEFAULTS[k];
     if (!(s.dmSound in SOUNDS)) s.dmSound = DEFAULTS.dmSound;
     if (!(s.serverSound in SOUNDS)) s.serverSound = DEFAULTS.serverSound;
     s.volume = Math.max(0, Math.min(1, Number(s.volume) || 0));
@@ -172,6 +176,8 @@ interface Popup {
   accent: string;
   /** quantas mensagens juntou (mesmo canal em seguida) */
   count: number;
+  /** nome da foto quando o título não é o nome da pessoa (aviso de call) */
+  person?: string;
 }
 const usePopups = create<{ list: Popup[] }>(() => ({ list: [] }));
 let popupSeq = 0;
@@ -185,8 +191,8 @@ function pushPopup(p: Omit<Popup, "id" | "count">) {
 }
 const closePopup = (id: number) => usePopups.setState((s) => ({ list: s.list.filter((x) => x.id !== id) }));
 
-const KIND_LABEL: Record<Kind, string> = { dm: "Mensagem direta", mention: "Te mencionou", server: "Servidor" };
-const KIND_ICON = { dm: MessageCircle, mention: AtSign, server: Bell };
+const KIND_LABEL: Record<Kind, string> = { dm: "Mensagem direta", mention: "Te mencionou", server: "Servidor", call: "Call" };
+const KIND_ICON = { dm: MessageCircle, mention: AtSign, server: Bell, call: Volume2 };
 const LIFE = 6500;
 
 function PopupCard({ p, onOpen }: { p: Popup; onOpen: (p: Popup) => void }) {
@@ -214,7 +220,7 @@ function PopupCard({ p, onOpen }: { p: Popup; onOpen: (p: Popup) => void }) {
         />
         <button type="button" onClick={() => onOpen(p)} className="relative flex w-full gap-3 p-3.5 pr-9 text-left">
           <span className="relative">
-            <Avatar name={p.title} avatar={p.avatar} accent={p.accent} size={42} />
+            <Avatar name={p.person ?? p.title} avatar={p.avatar} accent={p.accent} size={42} />
             <span className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full bg-ember text-white ring-2 ring-cocoa-1">
               <Icon className="size-3" />
             </span>
@@ -331,6 +337,53 @@ export function MessageAlerts() {
     return () => window.removeEventListener("cdg:message", on);
   }, [router]);
 
+  // alguém abriu uma call ou começou um minijogo (o servidor já tirou quem está na call e quem não vê o canal)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<CallAlert>).detail;
+      const sil = useSilence.getState();
+      if (isMuted(sil, d.server_id, d.channel_id) || sil.call === "nada") return;
+      if (useStore.getState().me?.status === "dnd") return;
+      const title = d.kind === "game" ? `${d.by.display_name} começou ${d.game}` : `${d.by.display_name} entrou na call`;
+      const where = `🔊 ${d.channel_name} · ${d.server_name}`;
+      const body = d.kind === "game" ? "Chega mais, ainda dá para entrar na partida." : "A call estava vazia. Bora?";
+      const path = `/app/s/${d.server_id}/${d.channel_id}`;
+      if (soundOk(sil.call)) playAlert(sil.serverSound, sil.volume);
+      if (!popupOk(sil.call)) return;
+      const visible = document.hasFocus() && !document.hidden;
+      try {
+        if (!visible && sil.osPopup && "Notification" in window && Notification.permission === "granted") {
+          const n = new Notification(title, { body: `${where}. ${body}`, tag: `call-${d.channel_id}`, silent: true });
+          n.onclick = () => {
+            window.focus();
+            router.push(path);
+            n.close();
+          };
+          return;
+        }
+      } catch {
+        /* sem notificação do sistema: cai no pop-up do app */
+      }
+      pushPopup({ kind: "call", channelId: `call-${d.channel_id}`, title, where, body, path, avatar: d.by.avatar ?? null, accent: d.by.accent || "#5865f2", person: d.by.display_name });
+    };
+    window.addEventListener("cdg:call-alert", on);
+    return () => window.removeEventListener("cdg:call-alert", on);
+  }, [router]);
+
+  // com o app fechado vale o que o aparelho mandou: mudou silêncio ou o aviso de call, manda de novo
+  useEffect(() => {
+    let t: number | undefined;
+    const unsub = useSilence.subscribe((s, prev) => {
+      if (s.servers === prev.servers && s.channels === prev.channels && s.call === prev.call) return;
+      window.clearTimeout(t);
+      t = window.setTimeout(() => void syncPush(), 800);
+    });
+    return () => {
+      unsub();
+      window.clearTimeout(t);
+    };
+  }, []);
+
   // abriu a conversa: o aviso dela some
   useEffect(() => {
     const id = route.kind === "dm" ? route.id : route.kind === "server" ? route.channelId : null;
@@ -398,6 +451,7 @@ const ROWS: { kind: Kind; title: string; hint: string }[] = [
   { kind: "dm", title: "Mensagens diretas", hint: "Quando alguém te chama no privado." },
   { kind: "mention", title: "Menções", hint: "Quando alguém escreve @seunome ou @todos num servidor." },
   { kind: "server", title: "Mensagens dos servidores", hint: "Qualquer mensagem nova nos canais que não estão silenciados." },
+  { kind: "call", title: "Calls e minijogos", hint: "Quando alguém entra numa call vazia ou começa um minijogo. No máximo um aviso por call a cada 10 minutos." },
 ];
 
 export function NotificationsTab() {
@@ -505,6 +559,8 @@ export function NotificationsTab() {
         </button>
       </section>
 
+      <PushSection />
+
       <section>
         <p className="label mb-2 text-oat/55">Silenciados</p>
         <p className="mb-3 text-[12.5px] text-oat/45">Clique com o botão direito num servidor ou canal para silenciar: sem aviso e sem bolinha de não lida.</p>
@@ -532,5 +588,128 @@ export function NotificationsTab() {
         )}
       </section>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ avisos com o app fechado (Web Push) */
+
+interface CallAlert {
+  kind: "call" | "game";
+  server_id: string;
+  server_name: string;
+  channel_id: string;
+  channel_name: string;
+  game: string;
+  by: User;
+}
+
+/** O navegador dá conta? (o app de PC e o de Android avisam enquanto estão abertos ou na bandeja) */
+export function pushSupported() {
+  return typeof window !== "undefined" && clientKind() !== "desktop" && !(window as unknown as { cdgAndroid?: unknown }).cdgAndroid && "serviceWorker" in navigator && "PushManager" in window;
+}
+
+async function currentSub() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+async function sendSub(sub: PushSubscription) {
+  const j = sub.toJSON();
+  const sil = useSilence.getState();
+  await api("/push/inscrever", {
+    json: { endpoint: sub.endpoint, p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "", calls: sil.call !== "nada", muted_servers: sil.servers, muted_channels: sil.channels },
+  });
+}
+
+async function syncPush() {
+  try {
+    const sub = await currentSub();
+    if (sub) await sendSub(sub);
+  } catch {
+    /* tenta de novo na próxima mudança */
+  }
+}
+
+function fromB64u(s: string) {
+  const raw = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+/** "Avisos com o app fechado": liga o service worker e inscreve este navegador. */
+export function PushSection() {
+  const [state, setState] = useState<"carregando" | "sem-suporte" | "sem-chave" | "ligado" | "desligado">("carregando");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!pushSupported()) return alive && setState("sem-suporte");
+      const { key } = await api<{ key: string | null }>("/push/chave").catch(() => ({ key: null }));
+      if (!key) return alive && setState("sem-chave");
+      const sub = await currentSub().catch(() => null);
+      if (alive) setState(sub ? "ligado" : "desligado");
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  async function turnOn() {
+    setBusy(true);
+    try {
+      const { key } = await api<{ key: string | null }>("/push/chave");
+      if (!key) return setState("sem-chave");
+      if ((await Notification.requestPermission()) !== "granted") {
+        toast("O navegador não deixou mandar notificações. Libere no cadeado da barra de endereço.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(key) }));
+      await sendSub(sub);
+      setState("ligado");
+      toast("Pronto: este aparelho avisa mesmo com o app fechado.");
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function turnOff() {
+    setBusy(true);
+    try {
+      const sub = await currentSub();
+      if (sub) {
+        await api("/push/cancelar", { json: { endpoint: sub.endpoint } }).catch(() => {});
+        await sub.unsubscribe();
+      }
+      setState("desligado");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="mb-8">
+      <p className="label mb-3 text-oat/55">Com o app fechado</p>
+      {state === "sem-suporte" ? (
+        <p className="text-[13px] text-oat/50">
+          {clientKind() === "desktop"
+            ? "No app do PC os avisos chegam enquanto ele está aberto ou na bandeja (perto do relógio). Com a opção de continuar em segundo plano ligada, fechar pelo X deixa ele lá."
+            : "Este aparelho não recebe avisos com o app fechado. No celular, abra o Call dos Games no Chrome (ou instale pela tela inicial) e ligue aqui."}
+        </p>
+      ) : state === "sem-chave" ? (
+        <p className="text-[13px] text-oat/50">O servidor ainda não tem a chave dos avisos com o app fechado. Quem hospeda o Call dos Games precisa configurar (VAPID).</p>
+      ) : (
+        <label className="flex items-center justify-between gap-4 py-1">
+          <span>
+            <span className="block text-[14.5px] font-medium">Avisar mesmo com o app fechado</span>
+            <span className="block text-[12.5px] text-oat/45">Calls que abrem e minijogos que começam, neste navegador ou celular. Respeita os silêncios e o Não perturbe.</span>
+          </span>
+          <Toggle checked={state === "ligado"} disabled={busy || state === "carregando"} onChange={(v) => void (v ? turnOn() : turnOff())} label="Avisar mesmo com o app fechado" />
+        </label>
+      )}
+    </section>
   );
 }

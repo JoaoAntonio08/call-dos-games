@@ -305,6 +305,8 @@ class Hub:
             await self._announce_voice(old)
             self.user_voice.pop(user_id, None)
         if channel_id is not None:
+            # primeira pessoa numa call vazia: avisa a turma (com limite; quem cuida é avisos_call)
+            opened = old != channel_id and not self.voice.get(channel_id)
             mods = await self._mods(channel_id, user_id)
             prev = self.voice.setdefault(channel_id, {}).get(user_id, {})
             self.voice[channel_id][user_id] = {
@@ -328,6 +330,10 @@ class Hub:
             }
             self.user_voice[user_id] = channel_id
             await self._announce_voice(channel_id)
+            if opened:
+                from .routes import avisos_call  # noqa: PLC0415 — aqui para não dar ciclo
+
+                avisos_call.schedule("call", channel_id, user_id)
 
     async def _mods(self, channel_id: int, user_id: int) -> dict[str, Any]:
         from .routes.voz import mods_of  # noqa: PLC0415

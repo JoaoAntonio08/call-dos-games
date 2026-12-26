@@ -934,3 +934,16 @@ CREATE TABLE IF NOT EXISTS member_guide (
 -- atalhos do topo da lateral (guia, hall, lista, noites, retro, fantasy): ordem e quais o servidor escondeu
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS page_order TEXT[] NOT NULL DEFAULT '{}';
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS pages_hidden TEXT[] NOT NULL DEFAULT '{}';
+
+-- avisos com o app fechado (Web Push): uma linha por navegador/aparelho. Os silêncios vêm do aparelho (são locais)
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint       TEXT PRIMARY KEY,
+    user_id        BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    p256dh         TEXT NOT NULL,
+    auth           TEXT NOT NULL,
+    calls          BOOLEAN NOT NULL DEFAULT true,
+    muted_servers  BIGINT[] NOT NULL DEFAULT '{}',
+    muted_channels BIGINT[] NOT NULL DEFAULT '{}',
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions (user_id);
