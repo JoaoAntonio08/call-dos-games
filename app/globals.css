@@ -1846,3 +1846,67 @@ html[data-theme-img] .shell-main {
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Eventos temáticos (components/app/efeitos.tsx). Sem evento ligado,  */
+/* nada disto se aplica.                                               */
+/* ------------------------------------------------------------------ */
+
+.fx-canvas,
+.fx-ambient {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+.fx-canvas {
+  z-index: 75;
+}
+.fx-ambient {
+  z-index: 6;
+}
+
+/* as cores do evento passam na frente das do tema enquanto ele vale */
+html[data-event] {
+  --color-ember: var(--event-accent) !important;
+  --color-ember-2: var(--event-second) !important;
+  --glass-tint: var(--event-tint) !important;
+}
+
+html[data-event-name] .msg-author {
+  background: linear-gradient(90deg, var(--color-oat) 0%, var(--event-accent, var(--color-ember)) 45%, var(--event-second, var(--color-oat)) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.event-banner {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ea) 55%, var(--color-cocoa-1)), color-mix(in srgb, var(--et) 40%, var(--color-cocoa-1)));
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ea) 50%, transparent);
+}
+
+/* a cópia da mensagem apagada some da esquerda para a direita enquanto os grãos voam */
+.fx-dust {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent var(--fx-cut, 0%), #000 calc(var(--fx-cut, 0%) + 18%));
+  mask-image: linear-gradient(90deg, transparent 0%, transparent var(--fx-cut, 0%), #000 calc(var(--fx-cut, 0%) + 18%));
+  animation: fx-dust 1.25s cubic-bezier(0.4, 0, 0.6, 1) forwards;
+}
+@property --fx-cut {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@keyframes fx-dust {
+  0% {
+    --fx-cut: -20%;
+    filter: none;
+    transform: none;
+  }
+  100% {
+    --fx-cut: 105%;
+    filter: blur(1.5px) grayscale(0.6);
+    transform: translate(10px, -4px);
+  }
+}
+

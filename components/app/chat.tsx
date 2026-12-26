@@ -519,7 +519,7 @@ const MessageItem = memo(function MessageItem({
               <button
                 type="button"
                 onClick={(e) => author && !author.bot && openProfile(author.id, e.currentTarget, serverId)}
-                className={`truncate text-[15px] font-semibold hover:underline ${authorLook.className}`}
+                className={`msg-author truncate text-[15px] font-semibold hover:underline ${authorLook.className}`}
                 style={authorLook.style}
               >
                 {name}
@@ -935,6 +935,8 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
     const toSend = files;
     if (toSend.length) setBusy(true);
     const reply = replyTo;
+    // a caixa de texto de onde saem as faíscas do evento (se tiver um ligado)
+    window.dispatchEvent(new CustomEvent("cdg:sent", { detail: (document.activeElement as HTMLElement | null)?.getBoundingClientRect() ?? null }));
     setText("");
     setReplyTo(null);
     setFiles([]);

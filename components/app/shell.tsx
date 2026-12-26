@@ -11,6 +11,8 @@ import { useStore } from "@/lib/store";
 import { useRoute, useUI } from "@/lib/ui";
 import { accentVars } from "@/lib/theme";
 import { FONTS, lighter, paletteVars, themeImageUrl, tintColor, useLook } from "@/lib/aparencia";
+import type { ThemedEvent } from "@/lib/efeitos";
+import { EventBanner, EventLayer } from "./efeitos";
 import { ServerRail } from "./rail";
 import { HomeSidebar, ServerSidebar } from "./sidebars";
 import { UserBar, VoiceBar } from "./user-bar";
@@ -38,6 +40,9 @@ import { UnlockCelebration } from "./flair";
 import { ScreenGuard } from "./screen-guard";
 import { WhatsNew } from "./whats-new";
 import { AskHost } from "./bits";
+
+// eventos temáticos valendo agora (os do app e o do servidor aberto entram aqui nos próximos passos)
+const NO_EVENTS: ThemedEvent[] = [];
 
 export function Shell() {
   const route = useRoute();
@@ -219,6 +224,7 @@ export function Shell() {
       {navOpen && <div className="fixed inset-0 z-30 bg-cocoa-0/60 md:hidden" onClick={() => useUI.setState({ navOpen: false })} />}
 
       <main className="shell-main flex min-w-0 flex-1 flex-col bg-cocoa-3">
+        <EventBanner />
         <UpdateBanner />
         {!connected && (
           <div className="bg-honey/90 px-4 py-1.5 text-center text-[12.5px] font-semibold text-cocoa-0">Reconectando ao servidor da turma…</div>
@@ -251,6 +257,7 @@ export function Shell() {
         <ProfilePopover />
         <UserMenu />
         <HypeAlert />
+        <EventLayer events={NO_EVENTS} />
         <GameInviteAlert />
         <StreamInviteAlert />
         <ControleHost />
