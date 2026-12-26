@@ -33,6 +33,38 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "3.1.0",
+    date: "2026-12-26",
+    title: "Cada servidor com a sua cara",
+    summary: "Servidores com categorias, guia de boas-vindas e atalhos do seu jeito. Perfil com tema musical, temas da loja que mudam o app inteiro, conquistas secretas de verdade e eventos temáticos, com aniversário da turma e tudo.",
+    scene: "servidor",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Categorias de canais", text: "Separe os canais em seções, como Boas-vindas, Conversa e Calls. Quem administra arrasta para arrumar; cada um recolhe as categorias só para si." },
+          { title: "Guia do servidor", text: "Perguntas que dão cargos (cor favorita, que avisos quer receber, de onde você é) e um Conferir canais para esconder o que não te interessa. Quem chega vê o guia em passos. Tem um modelo pronto para começar." },
+          { title: "Atalhos do topo do seu jeito", text: "Não usa o Fantasy? Esconda. Quem administra escolhe a ordem e o que aparece no topo da lateral." },
+          { title: "Avisos de call e de minijogo", text: "Quando a turma abre uma call ou começa um minijogo, aparece um aviso com o botão de entrar. Com a opção ligada, o aviso chega até com o app fechado, no PC e no celular." },
+          { title: "Perfil com tema musical", text: "O cartão do perfil pode ficar inteiro na cor, com a imagem no fundo ou transparente. E dá para pôr uma música que toca quando alguém abre o seu perfil (quem não quiser ouvir desliga)." },
+          { title: "Temas que mudam o app inteiro", text: "Os temas da loja agora trocam as cores do app, a imagem de fundo, os cantos, a fonte e os balões das mensagens. Não gostou? Volte ao tema anterior com um clique." },
+          { title: "Conquistas secretas", text: "Novas secretas que dão trabalho de achar, um momento especial quando você encontra e um selo holográfico para usar ao lado do nome." },
+          { title: "Eventos temáticos", text: "Em datas especiais o app muda de cara: Natal com neve, Virada com contagem, Carnaval, noite de terror e outros. Cada pessoa pode desligar em Aparência, ou deixar só as cores." },
+          { title: "Eventos do servidor e aniversários", text: "O dono monta eventos do servidor com cores e efeitos. Conte o seu aniversário no guia (só dia e mês, e só se quiser) e, no dia, a turma vê o seu nome dourado e o Call dos Games dá parabéns." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Perfil travando", text: "Mexer nas cores do perfil não trava mais o app." },
+          { title: "Música caindo", text: "Pular duas músicas seguidas não para mais o rádio, e ele dura bem mais antes de dar uma pausa." },
+          { title: "Capa dos jogos da Steam", text: "Jogos novos voltaram a mostrar capa ou ícone." },
+          { title: "Ausentes", text: "Nova opção em Voz e vídeo para nunca ser movido para o canal de ausentes." },
+        ],
+      },
+    ],
+  },
+  {
     version: "3.0.3",
     date: "2026-12-18",
     title: "Desenha e ri",
@@ -791,7 +823,7 @@ export interface Download {
 
 export const DOWNLOADS: Download[] = [
   { id: "windows", label: "Windows", version: "2.2.0", file: "Call-dos-Games-Windows-2.2.0.exe", note: "Instalador. Depois de instalado, o app se atualiza sozinho." },
-  { id: "android", label: "Android", version: "1.2.0", file: "Call-dos-Games-Android-1.2.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
+  { id: "android", label: "Android", version: "1.3.0", file: "Call-dos-Games-Android-1.3.0.apk", note: "No celular, permita instalar apps desta fonte quando ele pedir." },
   { id: "linux", label: "Linux (AppImage)", version: "2.2.0", file: "Call-dos-Games-Linux-2.2.0.AppImage", note: "Funciona na maioria das distros: dê permissão de execução e abra. Ainda não se atualiza sozinho." },
   { id: "linux-deb", label: "Linux (.deb)", version: "2.2.0", file: "Call-dos-Games-Linux-2.2.0.deb", note: "Para Ubuntu, Debian e derivados. Ainda não se atualiza sozinho." },
 ].map((d) => ({ ...d, url: LATEST_DOWNLOAD + d.file })) as Download[];

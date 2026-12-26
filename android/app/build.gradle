@@ -3,7 +3,7 @@ plugins {
 }
 
 // versão do app: ao mudar, suba também o versionCode e atualize public/apps/versao.json no site
-def VERSAO = "1.2.0"
+def VERSAO = "1.3.0"
 
 // A chave fica em android/keystore/ (fora do git). Sem ela não dá para atualizar o app: guarde backup!
 def ks = new Properties()
@@ -19,7 +19,7 @@ android {
         applicationId "com.calldosgames.app"
         minSdk 24
         targetSdk 35
-        versionCode 4
+        versionCode 5
         versionName VERSAO
         // o site lê a versão do endereço de abertura para avisar quando tiver uma nova
         manifestPlaceholders = [versao: VERSAO]
