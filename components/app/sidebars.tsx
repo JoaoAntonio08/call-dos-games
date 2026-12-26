@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellOff, CalendarDays, ChevronDown, ChevronRight, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
+import { BellOff, CalendarDays, Compass, EyeOff, ChevronDown, ChevronRight, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, useUI, type ServerPage } from "@/lib/ui";
@@ -14,6 +14,7 @@ import { AnimImg, Avatar, Popover, useAnchor } from "./bits";
 import { canModerate, dragProps, moveToChannel, useDropTarget } from "./user-menu";
 import { isMuted, toggleChannelMute, useSilence } from "./avisos";
 import { openContextMenu } from "./context-menu";
+import { useMine } from "./guia";
 import { ActivityIcon, activityLine } from "./friends";
 
 /* ------------------------------------------------------------------ */
@@ -178,6 +179,7 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
         <div className="mt-3 space-y-px">
+          {(server.guide?.enabled || admin) && <PageRow href={`/app/s/${server.id}/guia`} active={page === "guia"} icon={<Compass />} label="Guia do servidor" />}
           <PageRow href={`/app/s/${server.id}/hall`} active={page === "hall"} icon={<Trophy />} label="Hall da Fama" />
           <PageRow href={`/app/s/${server.id}/lista`} active={page === "lista"} icon={<TvMinimalPlay />} label="Onde paramos" />
           <PageRow href={`/app/s/${server.id}/noites`} active={page === "noites"} icon={<PartyPopper />} label="Noite da turma" />
@@ -270,6 +272,11 @@ function ChannelSections({ server, admin, activeId, reads }: { server: Server; a
   const [over, setOver] = useState<string | null>(null);
   const cats = [...(server.categories ?? [])].sort(byPosition);
   const known = new Set(cats.map((c) => c.id));
+  // categorias que eu escondi no guia ("Conferir canais"); a do canal aberto continua aparecendo
+  const mine = useMine(server.id);
+  const hidden = new Set(mine?.hidden_categories ?? []);
+  const activeCat = server.channels.find((c) => c.id === activeId)?.category_id;
+  const hiddenCount = cats.filter((c) => hidden.has(c.id) && c.id !== activeCat).length;
   const channels = [...server.channels].sort(byPosition);
   const sections: Section[] = [
     { cat: null, items: channels.filter((c) => !c.category_id || !known.has(c.category_id)) },
@@ -449,6 +456,7 @@ function ChannelSections({ server, admin, activeId, reads }: { server: Server; a
       )}
       {rest.map(({ cat, items }) => {
         if (!cat) return null;
+        if (hidden.has(cat.id) && cat.id !== activeCat) return null;
         // categoria vazia só aparece para quem arruma (os outros não teriam o que ver)
         if (!items.length && !admin) return null;
         const shut = collapsed.includes(cat.id);
@@ -508,6 +516,11 @@ function ChannelSections({ server, admin, activeId, reads }: { server: Server; a
           </div>
         );
       })}
+      {hiddenCount > 0 && (
+        <Link href={`/app/s/${server.id}/guia`} className="mt-4 flex items-center gap-2 rounded-[8px] px-2 py-1.5 text-[12.5px] text-oat/40 hover:bg-cocoa-3 hover:text-oat/75">
+          <EyeOff className="size-3.5" /> {hiddenCount === 1 ? "1 categoria escondida" : `${hiddenCount} categorias escondidas`} · Conferir canais
+        </Link>
+      )}
     </>
   );
 }

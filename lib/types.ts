@@ -80,6 +80,31 @@ export interface Category {
 
 export type Perm = "musica" | "dj" | "comandos" | "hype" | "apelidos" | "moderar_voz" | "uso" | "fixar";
 
+export interface GuideOption {
+  id: string;
+  label: string;
+  emoji: string;
+  role_ids: string[];
+}
+export interface GuideQuestion {
+  id: string;
+  title: string;
+  multi: boolean;
+  required: boolean;
+  options: GuideOption[];
+}
+export interface Guide {
+  enabled: boolean;
+  intro: string;
+  questions: GuideQuestion[];
+}
+/** o que eu respondi no guia e as categorias que escondi */
+export interface GuideMine {
+  picks: string[];
+  hidden_categories: string[];
+  done: boolean;
+}
+
 export interface Role {
   id: string;
   name: string;
@@ -163,6 +188,8 @@ export interface Server {
   my_perms?: Perm[];
   /** frases de boas-vindas próprias, com {nome}; vazio = as padrão */
   welcome_lines: string[];
+  /** guia do servidor (perguntas de "Canais e cargos") */
+  guide?: Guide;
   /** convites pausados: ninguém entra por link */
   invites_paused?: boolean;
   /** regras que quem entra precisa aceitar */

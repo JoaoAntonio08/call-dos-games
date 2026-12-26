@@ -918,3 +918,15 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_style TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_song TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_song_start INT NOT NULL DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_song_title TEXT NOT NULL DEFAULT '';
+
+-- guia do servidor: perguntas cujas respostas dão cargos ({"enabled", "intro", "questions": [...]})
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS guide JSONB NOT NULL DEFAULT '{}';
+-- o que cada pessoa respondeu no guia e as categorias que ela escondeu só para si
+CREATE TABLE IF NOT EXISTS member_guide (
+    server_id         BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id           BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    picks             TEXT[] NOT NULL DEFAULT '{}',
+    hidden_categories BIGINT[] NOT NULL DEFAULT '{}',
+    done_at           TIMESTAMPTZ,
+    PRIMARY KEY (server_id, user_id)
+);
