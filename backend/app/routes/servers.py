@@ -134,6 +134,12 @@ async def roles_of(server_id: int) -> list[dict]:
     ]
 
 
+def _guide_public(s: Any) -> dict:
+    from .guia import parse_guide  # noqa: PLC0415
+
+    return parse_guide(s.get("guide") if hasattr(s, "get") else None)
+
+
 async def server_full(server_id: int) -> dict:
     """O servidor inteiro, com todos os canais. Antes de mandar para alguém, passe por for_viewer."""
     s = await pool().fetchrow(
@@ -156,6 +162,7 @@ async def server_full(server_id: int) -> dict:
         "hype_cooldown": s["hype_cooldown"],
         "everyone_perms": list(s["everyone_perms"] or []),
         "welcome_lines": list(s["welcome_lines"] or []),
+        "guide": _guide_public(s),
         "invites_paused": s["invites_paused"],
         "rules": list(s["rules"] or []),
         "created_at": s["created_at"].isoformat(),

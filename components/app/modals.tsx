@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Ban, BadgeCheck, Bell, Bot, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
+  Ban, BadgeCheck, Bell, Bot, Compass, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
   Link2, Loader2, Lock, LogOut, MailPlus, Mic, Monitor, Music2, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
@@ -18,6 +18,7 @@ import { BadgeIcon, BadgeRow, Plate } from "./badges";
 import { ProfileEffect, RarityTag, RewardPreview } from "./flair";
 import { ShortcutsTab } from "./shortcuts";
 import { ThemeSong } from "./profile";
+import { GuideEditor, GuideModal } from "./guia";
 import { LojaTab } from "./loja";
 import { AnimImg, Avatar, CloseButton, FormError, Modal, Section, ServerIcon, Toggle, Tip } from "./bits";
 import { keyName } from "./user-bar";
@@ -58,6 +59,8 @@ export function Modals() {
       return servers[modal.serverId] ? <CreateChannel server={servers[modal.serverId]} type={modal.type} categoryId={modal.categoryId} /> : null;
     case "category":
       return servers[modal.serverId] ? <CategoryForm server={servers[modal.serverId]} categoryId={modal.categoryId} /> : null;
+    case "guide":
+      return servers[modal.serverId] ? <GuideModal server={servers[modal.serverId]} /> : null;
     case "settings":
       return <UserSettings tab={modal.tab} />;
     case "server-settings":
@@ -2017,6 +2020,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
           group("Pessoas"),
           ["membros", "Membros", Users],
           ["cargos", "Cargos", BadgeCheck],
+          ["guia", "Guia do servidor", Compass],
           ["convites", "Convites", MailPlus],
           ["acesso", "Acesso", DoorOpen],
           group("Apps"),
@@ -2049,6 +2053,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
       {tab === "canais" && <ChannelsTab server={server} />}
       {tab === "modelo" && <DiscordTemplateTab server={server} />}
       {tab === "membros" && <MembersTable server={server} owner={role === "owner"} />}
+      {tab === "guia" && <GuideEditor server={server} />}
       {tab === "convites" && <InvitesTab server={server} />}
       {tab === "acesso" && <AccessTab server={server} />}
       {tab === "seguranca" && <SecurityTab server={server} />}

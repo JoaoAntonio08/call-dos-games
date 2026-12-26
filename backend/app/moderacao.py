@@ -25,6 +25,7 @@ ACTIONS: dict[str, str] = {
     "category_update": "Renomeou categoria",
     "category_delete": "Apagou categoria",
     "channel_layout": "Reorganizou os canais",
+    "guide_update": "Mexeu no guia do servidor",
     "role_create": "Criou cargo",
     "role_update": "Mudou cargo",
     "role_delete": "Apagou cargo",
