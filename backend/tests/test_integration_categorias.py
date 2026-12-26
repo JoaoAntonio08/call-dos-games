@@ -67,3 +67,34 @@ async def test_categories_and_layout():
             full = (await client.get(f"/servers/{s}", headers=ha)).json()
             assert [c["id"] for c in full["categories"]] == [boas]
             assert len(full["channels"]) == len(ids) and all(c["category_id"] is None for c in full["channels"])
+
+
+@pytest.mark.asyncio
+async def test_top_shortcuts_order_and_hidden():
+    from app import core
+    from app.main import app
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            tag = core.new_id()
+            sessions = []
+            for n in (1, 2):
+                r = await client.post("/auth/register", json={
+                    "email": f"atalho-{tag}-{n}@example.invalid", "username": f"at{tag % 10**8}{n}",
+                    "display_name": f"Pessoa {n}", "password": "correct horse battery staple",
+                })
+                sessions.append(r.json())
+            ha, hb = ({"Authorization": f"Bearer {s['token']}"} for s in sessions)
+            s = (await client.post("/servers", headers=ha, json={"name": "Turma"})).json()["id"]
+            code = (await client.post(f"/servers/{s}/invites", headers=ha, json={})).json()["code"]
+            await client.post(f"/invites/{code}/join", headers=hb)
+            full = (await client.get(f"/servers/{s}", headers=ha)).json()
+            assert full["page_order"] == [] and full["pages_hidden"] == []
+
+            body = {"page_order": ["guia", "fantasy", "hall"], "pages_hidden": ["noites", "noites"]}
+            assert (await client.patch(f"/servers/{s}", headers=hb, json=body)).status_code == 403
+            assert (await client.patch(f"/servers/{s}", headers=ha, json={"pages_hidden": ["cassino"]})).status_code == 400
+            assert (await client.patch(f"/servers/{s}", headers=ha, json=body)).status_code == 200
+            full = (await client.get(f"/servers/{s}", headers=hb)).json()
+            assert full["page_order"] == ["guia", "fantasy", "hall"] and full["pages_hidden"] == ["noites"]

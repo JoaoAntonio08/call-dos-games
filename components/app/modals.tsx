@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Ban, BadgeCheck, Bell, Bot, Compass, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
+  ArrowDown, ArrowUp, Ban, BadgeCheck, Bell, Bot, Compass, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
   Link2, Loader2, Lock, LogOut, MailPlus, Mic, Monitor, Music2, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
@@ -19,6 +19,7 @@ import { ProfileEffect, RarityTag, RewardPreview } from "./flair";
 import { ShortcutsTab } from "./shortcuts";
 import { ThemeSong } from "./profile";
 import { GuideEditor, GuideModal } from "./guia";
+import { orderedPages, savePages } from "./sidebars";
 import { LojaTab } from "./loja";
 import { AnimImg, Avatar, CloseButton, FormError, Modal, Section, ServerIcon, Toggle, Tip } from "./bits";
 import { keyName } from "./user-bar";
@@ -2709,9 +2710,47 @@ function EmojisTab({ server, admin }: { server: Server; admin: boolean }) {
   );
 }
 
+/** Atalhos do topo da lateral: mostrar ou esconder e mudar a ordem (também dá arrastando na lateral). */
+function PagesSection({ server }: { server: Server }) {
+  const pages = orderedPages(server);
+  const hidden = server.pages_hidden ?? [];
+  const keys = pages.map((p) => p.key);
+  const swapAt = (i: number, j: number) => {
+    const next = [...keys];
+    [next[i], next[j]] = [next[j], next[i]];
+    void savePages(server, next, hidden);
+  };
+  return (
+    <Section title="Atalhos do topo" hint="O que aparece acima dos canais. Escondido, some para todo mundo. Na lateral dá para arrastar e usar o botão direito.">
+      <ul className="divide-y divide-oat/[0.06] overflow-hidden rounded-[14px] bg-cocoa-0/60">
+        {pages.map((p, i) => {
+          const on = !hidden.includes(p.key);
+          return (
+            <li key={p.key} className="flex items-center gap-3 px-3 py-2">
+              <span className={`flex min-w-0 flex-1 items-center gap-2 text-[14.5px] [&_svg]:size-[18px] [&_svg]:text-oat/45 ${on ? "" : "text-oat/40"}`}>
+                {p.icon}
+                {p.label}
+                {p.key === "guia" && !server.guide?.enabled && <span className="text-[12px] text-oat/35">(só aparece com o guia ligado)</span>}
+              </span>
+              <button type="button" disabled={i === 0} onClick={() => swapAt(i, i - 1)} aria-label={`Subir ${p.label}`} className="press grid size-8 place-items-center rounded-md text-oat/50 hover:bg-cocoa-4 disabled:opacity-30">
+                <ArrowUp className="size-4" />
+              </button>
+              <button type="button" disabled={i === pages.length - 1} onClick={() => swapAt(i, i + 1)} aria-label={`Descer ${p.label}`} className="press grid size-8 place-items-center rounded-md text-oat/50 hover:bg-cocoa-4 disabled:opacity-30">
+                <ArrowDown className="size-4" />
+              </button>
+              <Toggle checked={on} onChange={(v) => void savePages(server, keys, v ? hidden.filter((k) => k !== p.key) : [...hidden, p.key])} label={`Mostrar ${p.label}`} />
+            </li>
+          );
+        })}
+      </ul>
+    </Section>
+  );
+}
+
 function ChannelsTab({ server }: { server: Server }) {
   return (
     <div className="max-w-xl">
+      <PagesSection server={server} />
       <H>Canais</H>
       <div className="space-y-2">
         {server.channels.map((c) => (

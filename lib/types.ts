@@ -190,6 +190,9 @@ export interface Server {
   welcome_lines: string[];
   /** guia do servidor (perguntas de "Canais e cargos") */
   guide?: Guide;
+  /** atalhos do topo da lateral: ordem escolhida e os que o servidor escondeu */
+  page_order?: string[];
+  pages_hidden?: string[];
   /** convites pausados: ninguém entra por link */
   invites_paused?: boolean;
   /** regras que quem entra precisa aceitar */
