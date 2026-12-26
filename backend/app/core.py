@@ -224,6 +224,7 @@ def media(file_id: int | None, animated: bool | None) -> dict[str, Any] | None:
 USER_COLUMNS = """
     u.id, u.username, u.display_name, u.bio, u.accent, u.status, u.custom_status, u.pronouns, u.created_at,
     u.name_color, u.theme, u.badges, u.flair, u.server_tag,
+    u.theme_style, u.theme_song, u.theme_song_start, u.theme_song_title,
     u.avatar_id, av.animated AS avatar_animated,
     u.banner_id, bn.animated AS banner_animated,
     u.join_sound_id
@@ -251,6 +252,12 @@ def user_out(r: asyncpg.Record | dict, presence: str | None = None) -> dict[str,
         "join_sound": file_url(r["join_sound_id"]),
         "name_color": r["name_color"],
         "theme": list(r["theme"] or []),
+        "theme_style": r.get("theme_style") or "",
+        "theme_song": (
+            {"video_id": r["theme_song"], "start": r.get("theme_song_start") or 0, "title": r.get("theme_song_title") or ""}
+            if r.get("theme_song")
+            else None
+        ),
         "badges": list(r["badges"] or []),
         "flair": _flair(r),
         "tag": _tag(r),

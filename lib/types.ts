@@ -25,6 +25,10 @@ export interface User {
   name_color: string;
   /** tema do cartão: [cima, baixo] ou [] */
   theme: string[];
+  /** como o tema cobre o cartão: "" (degradê de sempre), "cheio", "imagem" (banner no cartão todo) ou "transparente" */
+  theme_style?: "" | "cheio" | "imagem" | "transparente";
+  /** tema musical: trecho do YouTube que toca quando alguém abre o cartão */
+  theme_song?: { video_id: string; start: number; title: string } | null;
   badges: string[];
   /** enfeites de conquista que a pessoa escolheu mostrar */
   flair?: Flair;

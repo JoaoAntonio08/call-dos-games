@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Ban, BadgeCheck, Bell, Bot, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
-  Link2, Loader2, Lock, LogOut, MailPlus, Mic, Monitor, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
+  Link2, Loader2, Lock, LogOut, MailPlus, Mic, Monitor, Music2, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
@@ -12,11 +12,12 @@ import { logout, useStore } from "@/lib/store";
 import { ask, closeModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
 import { withServerLook, type AchievementTrack, type Achievements, type Flair, type Me, type Rarity, type SecretAchievement, type Server } from "@/lib/types";
-import { BADGES, bannerClass, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass, themeBgOf } from "@/lib/badges";
+import { BADGES, bannerClass, cardLookOf, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass } from "@/lib/badges";
 import { MemberRow } from "./members";
 import { BadgeIcon, BadgeRow, Plate } from "./badges";
 import { ProfileEffect, RarityTag, RewardPreview } from "./flair";
 import { ShortcutsTab } from "./shortcuts";
+import { ThemeSong } from "./profile";
 import { LojaTab } from "./loja";
 import { AnimImg, Avatar, CloseButton, FormError, Modal, Section, ServerIcon, Toggle, Tip } from "./bits";
 import { keyName } from "./user-bar";
@@ -1253,6 +1254,7 @@ function ProfileTab() {
   const [f, setF] = useState({ display_name: me.display_name, pronouns: me.pronouns, bio: me.bio, custom_status: me.custom_status });
   const [busy, setBusy] = useState<string | null>(null);
   const dirty = f.display_name !== me.display_name || f.pronouns !== me.pronouns || f.bio !== me.bio || f.custom_status !== me.custom_status;
+  const look = cardLookOf(me);
 
   async function media(kind: "avatar" | "banner" | "join-sound", file: File | null) {
     setBusy(kind);
@@ -1366,6 +1368,34 @@ function ProfileTab() {
             ))}
           </div>
         </Section>
+        <Section title="Estilo do cartão" hint="Como o tema e o banner cobrem o seu cartão de perfil.">
+          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Estilo do cartão">
+            {(
+              [
+                ["", "Padrão", "Banner em cima, degradê embaixo."],
+                ["cheio", "Cartão inteiro na cor", "Cor forte no cartão todo."],
+                ["imagem", "Imagem no cartão inteiro", "O banner vira o fundo; a cor faz a vinheta."],
+                ["transparente", "Transparente", "Só a imagem, com o texto por cima."],
+              ] as const
+            ).map(([id, label, hint]) => (
+              <button
+                key={id || "padrao"}
+                type="button"
+                role="radio"
+                aria-checked={(me.theme_style ?? "") === id}
+                onClick={() => void save({ theme_style: id })}
+                className={`press rounded-[12px] border-2 p-3 text-left ${(me.theme_style ?? "") === id ? "border-ember bg-ember/10" : "border-transparent bg-cocoa-0 hover:bg-cocoa-4"}`}
+              >
+                <span className="block text-[14px] font-semibold">{label}</span>
+                <span className="block text-[12.5px] text-oat/50">{hint}</span>
+              </button>
+            ))}
+          </div>
+          {(me.theme_style === "imagem" || me.theme_style === "transparente") && !me.banner && (
+            <p className="mt-2 text-[12.5px] text-oat/50">Sem banner, o cartão fica inteiro na cor. Troque o banner lá em cima para ver a imagem.</p>
+          )}
+        </Section>
+        <ThemeSongField />
         <Section title="Cor do nome" hint="A cor do seu nome no chat e na lista de membros.">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -1440,18 +1470,25 @@ function ProfileTab() {
       {/* prévia ao vivo do cartão */}
       <div className="lg:sticky lg:top-0 lg:self-start">
         <p className="label mb-3 text-oat/40">Prévia</p>
-        <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: me.theme[0] ?? "var(--color-cocoa-0)", background: themeBgOf(me) }}>
+        <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: look.ring ?? "var(--color-cocoa-0)", background: look.bg }}>
+          {look.fullImage && me.banner && (
+            <>
+              <AnimImg media={me.banner} alt="" className="absolute inset-0 size-full object-cover" play />
+              <span className="absolute inset-0" style={{ background: look.overlay }} />
+            </>
+          )}
           <ProfileEffect id={me.flair?.effect} />
-          <div className={`relative h-[100px] ${bannerClass(me)}`} style={{ background: themeBgOf(me) ? "transparent" : `color-mix(in srgb, ${me.accent} 65%, #18191c)` }}>
-            {me.banner && <AnimImg media={me.banner} alt="" className="size-full object-cover" play />}
+          <div className={`relative h-[100px] ${look.fullImage ? "" : bannerClass(me)}`} style={{ background: look.fullImage ? "transparent" : look.bannerBg }}>
+            {me.banner && !look.fullImage && !look.hideBanner && <AnimImg media={me.banner} alt="" className="size-full object-cover" play />}
+            {me.theme_song && <ThemeSong key={me.theme_song.video_id + me.theme_song.start} song={me.theme_song} autoplay={false} />}
           </div>
           <div className="px-4 pb-4">
-            <span className={`-mt-10 inline-block rounded-full p-1.5 ${ringClass(me)}`} style={{ background: me.theme[0] ?? "var(--color-cocoa-0)" }}>
+            <span className={`-mt-10 inline-block rounded-full p-1.5 ${ringClass(me)}`} style={{ background: look.ring ?? "var(--color-cocoa-0)" }}>
               <Avatar name={f.display_name || me.display_name} avatar={me.avatar} accent={me.accent} size={72} status={me.status} play deco={me.flair?.deco} />
             </span>
             <BadgeRow user={me} className="mt-1" />
             <Plate id={me.flair?.plate} className="mt-2" />
-            <div className={`mt-2 rounded-[14px] p-3 ${me.theme.length ? "bg-black/40" : "bg-cocoa-2"}`}>
+            <div className={`relative mt-2 rounded-[14px] p-3 ${look.panel}`}>
               <p className={`font-display text-[22px] font-semibold leading-tight ${nameStyle(me).className}`} style={{ ...nameStyle(me).style, color: me.name_color || undefined }}>
                 {f.display_name || " "}
               </p>
@@ -1466,6 +1503,55 @@ function ProfileTab() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Tema musical: link do YouTube; o trecho começa no tempo do link (?t=) ou no que a pessoa escolher. */
+function ThemeSongField() {
+  const me = useStore((s) => s.me)!;
+  const save = useSaveMe();
+  const [link, setLink] = useState("");
+  const [start, setStart] = useState("");
+  const [busy, setBusy] = useState(false);
+  const song = me.theme_song;
+  const toSeconds = (t: string) => {
+    const parts = t.trim().split(":").map(Number);
+    if (!t.trim() || parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+    return parts.reduce((acc, n) => acc * 60 + n, 0);
+  };
+  async function apply() {
+    setBusy(true);
+    const at = toSeconds(start);
+    const ok = await save({ theme_song: link, ...(at !== null ? { theme_song_start: at } : {}) });
+    setBusy(false);
+    if (ok) {
+      setLink("");
+      setStart("");
+      toast("Tema musical salvo. Abra seu perfil para ouvir.");
+    }
+  }
+  const fmt = (n: number) => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+  return (
+    <Section title="Tema musical" hint="Um trecho de até 1 minuto toca quando alguém abre o seu perfil. Quem não quiser ouvir desliga nas configurações de som.">
+      {song && (
+        <div className="mb-2 flex items-center gap-2 rounded-[12px] bg-cocoa-0 px-3 py-2 text-[13.5px]">
+          <Music2 className="size-4 shrink-0 text-ember-2" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{song.title || "Vídeo do YouTube"}</span>
+          <span className="shrink-0 tabular-nums text-oat/45">a partir de {fmt(song.start)}</span>
+          <button type="button" onClick={() => void save({ theme_song: "" })} className="link-u shrink-0 text-[13px] text-oat/60">
+            Tirar
+          </button>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <input className="field min-w-[220px] flex-1" value={link} onChange={(e) => setLink(e.target.value)} placeholder="Link do YouTube" aria-label="Link do YouTube do tema musical" />
+        <input className="field w-[96px]" value={start} onChange={(e) => setStart(e.target.value)} placeholder="1:05" aria-label="Começa em (minuto:segundo)" inputMode="numeric" />
+        <button type="button" disabled={busy || !link.trim()} onClick={() => void apply()} className="btn-ember h-10 px-4 text-[14px]">
+          {busy ? "Salvando…" : song ? "Trocar" : "Salvar"}
+        </button>
+      </div>
+      {start.trim() && toSeconds(start) === null && <p className="mt-1.5 text-[12.5px] text-[#ff8f92]">Use minuto:segundo, tipo 1:05.</p>}
+    </Section>
   );
 }
 
@@ -1842,6 +1928,13 @@ function VoiceTab() {
         <label className="mt-3 flex items-center justify-between gap-4 py-1">
           <span className="text-[14.5px] font-medium">Tocar o som de entrada personalizado de cada um</span>
           <Toggle checked={v.prefs.joinSounds} onChange={(x) => set({ joinSounds: x })} label="Sons de entrada" />
+        </label>
+        <label className="mt-3 flex items-center justify-between gap-4 py-1">
+          <span>
+            <span className="block text-[14.5px] font-medium">Tocar o tema musical dos perfis</span>
+            <span className="text-[12.5px] text-oat/50">Quando você abre o perfil de alguém que escolheu uma música, toca um trecho de até 1 minuto.</span>
+          </span>
+          <Toggle checked={v.prefs.profileSongs} onChange={(x) => set({ profileSongs: x })} label="Tocar o tema musical dos perfis" />
         </label>
       </Section>
       <Section

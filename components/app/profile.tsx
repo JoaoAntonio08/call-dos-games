@@ -1,11 +1,11 @@
 "use client";
 
-import { bannerClass, nameStyle, ringClass, themeBgOf } from "@/lib/badges";
+import { bannerClass, cardLookOf, nameStyle, ringClass } from "@/lib/badges";
 import { BadgeRow, Plate } from "./badges";
 import { ProfileEffect } from "./flair";
 import { SteamCard } from "./integracoes";
-import { useEffect, useState } from "react";
-import { MessageCircle, Pencil, UserCheck, UserPlus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { MessageCircle, Music2, Pause, Pencil, Play, UserCheck, UserPlus } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore, usePresence, useClient } from "@/lib/store";
 import { closeProfile, openModal, toast, useUI } from "@/lib/ui";
@@ -17,6 +17,9 @@ import { AnimImg, Avatar, Popover, statusLabel } from "./bits";
 import { useOpenDm } from "./friends";
 import { InviteToPlay, InviteToStream } from "./hype";
 import { ServerTag } from "./estilo-cargo";
+import { useVoice } from "@/lib/voice";
+import { loadApi } from "@/components/room/youtube-stage";
+import type { YTPlayer } from "@/lib/use-youtube-sync";
 
 type Full = User & {
   relation: Relation;
@@ -58,7 +61,7 @@ export function ProfilePopover() {
   const u = withServerLook(base, member);
   const relation = isMe ? "self" : full?.relation;
   const accent = u.accent || "#5865f2";
-  const themeBg = themeBgOf(u);
+  const look = cardLookOf(u);
 
   async function addFriend() {
     try {
@@ -72,15 +75,23 @@ export function ProfilePopover() {
 
   return (
     <Popover anchor={profile.rect} onClose={closeProfile} side="right" className="w-[320px]">
-      <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: themeBg ? (u.theme[0] ?? "var(--color-cocoa-0)") : "var(--color-cocoa-0)", background: themeBg }}>
+      <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: look.ring ?? "var(--color-cocoa-0)", background: look.bg }}>
+        {/* imagem no cartão inteiro: o banner vira o fundo e a cor do tema faz a vinheta */}
+        {look.fullImage && u.banner && (
+          <>
+            <AnimImg media={u.banner} alt="" className="absolute inset-0 size-full object-cover" play />
+            <span className="absolute inset-0" style={{ background: look.overlay }} />
+          </>
+        )}
         <ProfileEffect id={u.flair?.effect} />
         {/* banner: imagem ou faixa na cor do perfil */}
-        <div className={`relative h-[112px] ${bannerClass(u)}`} style={{ background: themeBg ? "transparent" : `color-mix(in srgb, ${accent} 65%, #18191c)` }}>
-          {u.banner && <AnimImg media={u.banner} alt="" className="size-full object-cover" play />}
+        <div className={`relative h-[112px] ${look.fullImage ? "" : bannerClass(u)}`} style={{ background: look.fullImage ? "transparent" : look.bannerBg }}>
+          {u.banner && !look.fullImage && !look.hideBanner && <AnimImg media={u.banner} alt="" className="size-full object-cover" play />}
+          {u.theme_song && <ThemeSong song={u.theme_song} />}
         </div>
         <div className="relative px-4 pb-4">
           <div className="-mt-11 flex items-end justify-between">
-            <span className={`rounded-full p-1.5 ${ringClass(u)}`} style={{ background: themeBg ? u.theme[0] : "var(--color-cocoa-0)" }}>
+            <span className={`rounded-full p-1.5 ${ringClass(u)}`} style={{ background: look.ring ?? "var(--color-cocoa-0)" }}>
               <Avatar name={u.display_name} avatar={u.avatar} accent={accent} size={80} status={status} client={client} play deco={u.flair?.deco} />
             </span>
             {member && member.role !== "member" && (
@@ -99,7 +110,7 @@ export function ProfilePopover() {
             </div>
           )}
           <Plate id={u.flair?.plate} className="mt-2" />
-          <div className={`mt-2 rounded-[14px] p-3.5 ${themeBg ? "bg-black/40 backdrop-blur-sm" : "bg-cocoa-2"}`}>
+          <div className={`mt-2 rounded-[14px] p-3.5 ${look.panel}`}>
             <p className={`font-display text-[24px] font-semibold leading-tight ${nameStyle(u).className}`} style={{ ...nameStyle(u).style, color: u.name_color || undefined }}>
               {member?.nickname || u.display_name}
             </p>
@@ -173,5 +184,77 @@ export function ProfilePopover() {
         </div>
       </div>
     </Popover>
+  );
+}
+
+/**
+ * Tema musical: um trecho de até 1 minuto do YouTube, tocado só aqui, enquanto o cartão está aberto.
+ * Quem não quer ouvir desliga em Voz e vídeo > Sons; o volume é o mesmo dos sons de entrada.
+ */
+export function ThemeSong({ song, autoplay = true }: { song: { video_id: string; start: number; title: string }; autoplay?: boolean }) {
+  const v = useVoice();
+  const allowed = v.prefs.profileSongs;
+  const volume = useRef(Math.round((v.prefs.joinVolume ?? 0.7) * 100));
+  const host = useRef<HTMLDivElement>(null);
+  const player = useRef<YTPlayer | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [wanted, setWanted] = useState(autoplay && allowed);
+  useEffect(() => {
+    volume.current = Math.round((v.prefs.joinVolume ?? 0.7) * 100);
+  });
+  useEffect(() => {
+    if (!wanted || !host.current) return;
+    let dead = false;
+    let stop: number | undefined;
+    const el = document.createElement("div");
+    host.current.appendChild(el);
+    loadApi()
+      .then((YT) => {
+        if (dead) return;
+        player.current = new YT.Player(el, {
+          width: "1",
+          height: "1",
+          videoId: song.video_id,
+          playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1, start: song.start, end: song.start + 60, origin: window.location.origin },
+          events: {
+            onReady: (e) => {
+              if (dead) return;
+              e.target.setVolume(volume.current);
+              e.target.playVideo();
+            },
+            onStateChange: (e) => {
+              if (dead) return;
+              setPlaying(e.data === 1);
+              if (e.data === 0) setWanted(false);
+            },
+          },
+        });
+        // o YouTube às vezes ignora o "end": corta no minuto de qualquer jeito
+        stop = window.setTimeout(() => setWanted(false), 61_000);
+      })
+      .catch(() => setWanted(false));
+    return () => {
+      dead = true;
+      window.clearTimeout(stop);
+      player.current?.destroy();
+      player.current = null;
+      el.remove();
+      setPlaying(false);
+    };
+  }, [wanted, song.video_id, song.start]);
+  return (
+    <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-24px)] items-center gap-1.5">
+      <div ref={host} className="pointer-events-none absolute size-px overflow-hidden opacity-0" aria-hidden />
+      <button
+        type="button"
+        onClick={() => setWanted((w) => !w)}
+        aria-label={wanted ? "Parar o tema musical" : "Tocar o tema musical"}
+        className="press flex min-w-0 items-center gap-1.5 rounded-full bg-black/45 py-1 pl-1.5 pr-2.5 text-[12px] font-semibold text-white backdrop-blur-md hover:bg-black/60"
+      >
+        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-white/15">{wanted ? <Pause className="size-3" /> : <Play className="size-3" />}</span>
+        <Music2 className={`size-3.5 shrink-0 ${playing ? "animate-pulse" : "opacity-70"}`} aria-hidden />
+        <span className="truncate">{song.title || "Tema musical"}</span>
+      </button>
+    </div>
   );
 }

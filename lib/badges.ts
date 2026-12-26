@@ -44,6 +44,63 @@ export function themeBgOf(u: Pick<User, "theme">) {
   return `linear-gradient(180deg, ${t[0]} 0%, ${t[1]} 100%)`;
 }
 
+/** Como o cartão de perfil se pinta (cartão e prévia usam a mesma conta). */
+export interface CardLook {
+  /** fundo do cartão inteiro */
+  bg?: string;
+  /** banner esticado no cartão todo, com esta camada por cima */
+  fullImage: boolean;
+  overlay?: string;
+  /** a faixa do banner no topo (quando não é o cartão todo) */
+  bannerBg?: string;
+  /** cartão só de cor: a imagem do banner não aparece */
+  hideBanner?: boolean;
+  /** cor do anel em volta da foto */
+  ring?: string;
+  /** caixa do nome e da bio */
+  panel: string;
+}
+
+export function cardLookOf(u: Pick<User, "theme" | "theme_style" | "banner" | "accent">): CardLook {
+  const t = u.theme?.length === 2 ? u.theme : null;
+  const accent = u.accent || "#5865f2";
+  const style = u.theme_style || "";
+  const top = t?.[0] ?? `color-mix(in srgb, ${accent} 70%, #111214)`;
+  const bottom = t?.[1] ?? `color-mix(in srgb, ${accent} 30%, #111214)`;
+  if (u.banner && (style === "imagem" || style === "transparente")) {
+    return {
+      bg: bottom,
+      fullImage: true,
+      // imagem: a cor do tema vira vinheta nas bordas e escurece embaixo; transparente: só um véu para ler o texto
+      overlay:
+        style === "imagem"
+          ? `radial-gradient(130% 85% at 50% 28%, transparent 35%, color-mix(in srgb, ${top} 60%, ${bottom}) 100%), linear-gradient(180deg, transparent 50%, color-mix(in srgb, ${bottom} 80%, transparent) 100%)`
+          : "linear-gradient(180deg, transparent 40%, rgba(0,0,0,.5) 100%)",
+      ring: style === "imagem" ? bottom : "rgba(0,0,0,.45)",
+      panel: style === "imagem" ? "bg-black/30 backdrop-blur-md" : "bg-black/15 backdrop-blur-[2px] [text-shadow:0_1px_3px_rgba(0,0,0,.85)]",
+    };
+  }
+  if (style === "cheio" || ((style === "imagem" || style === "transparente") && !u.banner)) {
+    // cartão inteiro na cor, forte embaixo (como o perfil das contas pagas do Discord)
+    return {
+      bg: `radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, ${top} 80%, white) 0%, transparent 70%), linear-gradient(180deg, ${top} 0%, color-mix(in srgb, ${top} 50%, ${bottom}) 55%, ${bottom} 100%)`,
+      fullImage: false,
+      bannerBg: "transparent",
+      hideBanner: true,
+      ring: top,
+      panel: "bg-black/25",
+    };
+  }
+  const themeBg = themeBgOf(u);
+  return {
+    bg: themeBg,
+    fullImage: false,
+    bannerBg: themeBg ? "transparent" : `color-mix(in srgb, ${accent} 65%, #18191c)`,
+    ring: themeBg ? t![0] : undefined,
+    panel: themeBg ? "bg-black/40 backdrop-blur-sm" : "bg-cocoa-2",
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Enfeites de conquista                                                */
 /* ------------------------------------------------------------------ */

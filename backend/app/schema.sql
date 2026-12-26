@@ -911,3 +911,10 @@ CREATE TABLE IF NOT EXISTS channel_categories (
 CREATE INDEX IF NOT EXISTS channel_categories_server_idx ON channel_categories (server_id);
 -- canal sem categoria fica no topo, como antes; apagar a categoria só solta os canais
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS category_id BIGINT REFERENCES channel_categories(id) ON DELETE SET NULL;
+
+-- cartão de perfil: como o tema cobre o cartão ('' = degradê de sempre, cheio, imagem, transparente)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_style TEXT NOT NULL DEFAULT '';
+-- tema musical: trecho do YouTube que toca (até 60 s) quando alguém abre o cartão
+ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_song TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_song_start INT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_song_title TEXT NOT NULL DEFAULT '';
