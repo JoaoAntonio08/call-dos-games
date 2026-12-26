@@ -489,6 +489,44 @@ const THEMES: [string, string][] = [
   ["#ff7a45", "#2b1310"],
 ];
 
+/** Seletor de cor livre. Enquanto a pessoa arrasta, a cor muda só aqui; grava uma vez quando ela para
+ *  (antes gravava a cada movimento do mouse: dezenas de envios por segundo, e o app travava). */
+function ColorInput({ value, onCommit, className }: { value: string; onCommit: (c: string) => void; className?: string }) {
+  // o rascunho vale enquanto a cor salva ainda é a de quando começou a arrastar; quando a nova chega, some sozinho
+  const [draft, setDraft] = useState<{ color: string; from: string } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const pending = useRef<string | null>(null);
+  const commit = useRef(onCommit);
+  useEffect(() => {
+    commit.current = onCommit;
+  });
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      if (pending.current) commit.current(pending.current);
+    },
+    [],
+  );
+  const shown = draft && draft.from === value ? draft.color : value;
+  return (
+    <input
+      type="color"
+      value={shown}
+      onChange={(e) => {
+        const color = e.target.value;
+        setDraft({ color, from: value });
+        pending.current = color;
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => {
+          pending.current = null;
+          commit.current(color);
+        }, 350);
+      }}
+      className={className}
+    />
+  );
+}
+
 /** Bolinhas de cor + "outra cor" (seletor livre). */
 function Swatches({ value, colors, onPick, round = true }: { value: string; colors: string[]; onPick: (c: string) => void; round?: boolean }) {
   const shape = round ? "rounded-full" : "rounded-[11px]";
@@ -507,7 +545,7 @@ function Swatches({ value, colors, onPick, round = true }: { value: string; colo
       ))}
       <label className={`press relative grid size-9 cursor-pointer place-items-center overflow-hidden ${shape} border-2 border-dashed border-oat/25 text-[11px] text-oat/50`} title="Outra cor">
         +
-        <input type="color" value={value || "#5865f2"} onChange={(e) => onPick(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
+        <ColorInput value={value || "#5865f2"} onCommit={onPick} className="absolute inset-0 cursor-pointer opacity-0" />
       </label>
     </div>
   );
@@ -1223,7 +1261,7 @@ function ProfileTab() {
             ))}
             <label className="press relative grid size-9 cursor-pointer place-items-center overflow-hidden rounded-full border-2 border-dashed border-oat/25 text-[11px] text-oat/50" title="Outra cor">
               +
-              <input type="color" value={me.accent} onChange={(e) => void save({ accent: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
+              <ColorInput value={me.accent} onCommit={(accent) => void save({ accent })} className="absolute inset-0 cursor-pointer opacity-0" />
             </label>
           </div>
         </Section>
@@ -1255,12 +1293,11 @@ function ProfileTab() {
             {(["Cima", "Baixo"] as const).map((label, i) => (
               <label key={label} className="flex items-center gap-2">
                 <span className="relative size-8 overflow-hidden rounded-[9px] border border-oat/15" style={{ background: me.theme[i] ?? THEMES[0][i] }}>
-                  <input
-                    type="color"
+                  <ColorInput
                     value={me.theme[i] ?? THEMES[0][i]}
-                    onChange={(e) => {
+                    onCommit={(color) => {
                       const next = [...(me.theme.length === 2 ? me.theme : THEMES[0])];
-                      next[i] = e.target.value;
+                      next[i] = color;
                       void save({ theme: next });
                     }}
                     className="absolute inset-0 cursor-pointer opacity-0"
@@ -1719,6 +1756,13 @@ function VoiceTab() {
             <span className="text-[12.5px] text-oat/50">Com o microfone desligado na call, o app ouve só aqui no seu aparelho e avisa se você começar a falar.</span>
           </span>
           <Toggle checked={v.prefs.mutedHint} onChange={(x) => set({ mutedHint: x })} label="Avisar quando eu falar mutado" />
+        </label>
+        <label className="mt-3 flex items-center justify-between gap-4 py-1">
+          <span>
+            <span className="block text-[14.5px] font-medium">Nunca me mover para ausentes</span>
+            <span className="text-[12.5px] text-oat/50">Mesmo parado na call (ouvindo música, vendo uma tela), você fica onde está. Vale só para você, neste aparelho.</span>
+          </span>
+          <Toggle checked={v.prefs.stayWhenAway} onChange={(x) => set({ stayWhenAway: x })} label="Nunca me mover para ausentes" />
         </label>
         <MicTest className="mt-4" noiseSuppression={v.prefs.noiseSuppression} />
       </Section>

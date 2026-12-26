@@ -92,7 +92,10 @@ function leaderOf(room: Room, s: YtState): string {
   return ids.includes(s.by) ? s.by : [...ids].sort()[0];
 }
 
-export function useYouTubeSync(room: Room | null, flash: (m: string) => void, onEnded?: () => boolean, isDj = false) {
+/** Fim da música ou "pular": true = o próximo já entrou; uma Promise = foi pedir a próxima (ao rádio) e responde depois. */
+type OnEnded = () => boolean | Promise<boolean>;
+
+export function useYouTubeSync(room: Room | null, flash: (m: string) => void, onEnded?: OnEnded, isDj = false) {
   const onEndedRef = useRef(onEnded);
   useEffect(() => {
     onEndedRef.current = onEnded;
@@ -200,10 +203,16 @@ export function useYouTubeSync(room: Room | null, flash: (m: string) => void, on
       if (force || who === owner || votesRef.current.ids.size * 2 > total) {
         if (!force && who !== owner) flash("A turma votou e a música foi pulada");
         else if (who !== room.localParticipant.identity) flash(`${whoName} pulou a música`);
-        if (!onEndedRef.current?.()) {
+        const stopAll = () => {
           set(null);
           send({ t: "stop", byName: whoName });
-        }
+        };
+        const next = onEndedRef.current?.();
+        // fila vazia: o rádio vai buscar a próxima; a que foi pulada segue até ela chegar (antes a música só parava)
+        if (next instanceof Promise) void next.then((ok) => {
+            if (!ok && stateRef.current?.videoId === s.videoId) stopAll();
+          });
+        else if (!next) stopAll();
       }
     },
     [flash, room, send, set],
@@ -321,9 +330,13 @@ export function useYouTubeSync(room: Room | null, flash: (m: string) => void, on
       const s = stateRef.current;
       if (!s || !me || !room) return;
       if (ps === YT_STATE.ENDED && s.playing && leaderOf(room, s) === me.identity) {
-        // tem fila? o próximo vídeo entra no lugar
-        if (onEndedRef.current?.()) return;
-        commit({ playing: false, time: playerRef.current?.getDuration() ?? s.time });
+        // tem fila? o próximo vídeo entra no lugar (ou o rádio vai buscar um)
+        const end = () => commit({ playing: false, time: playerRef.current?.getDuration() ?? s.time });
+        const next = onEndedRef.current?.();
+        if (next instanceof Promise) void next.then((ok) => {
+            if (!ok && stateRef.current?.videoId === s.videoId) end();
+          });
+        else if (!next) end();
       }
     },
     [commit, me, room],

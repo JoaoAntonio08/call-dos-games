@@ -15,6 +15,7 @@ import html
 import logging
 import random
 import re
+import time
 import unicodedata
 from collections import Counter, deque
 
@@ -59,6 +60,24 @@ _NOT_A_SONG = re.compile(
 _SEARCH_MINUS = " -cover -react -reação -tutorial -aula -riffs -karaoke -melhores"
 _PT = re.compile(r"[ãõçâêôáéíóú]|\b(você|voce|não|nao|meu|minha|pra|amor|de|do|da)\b", re.I)
 MAX_SECONDS = 600
+SEARCH_TTL = 6 * 3600  # a mesma busca ("mais do artista X") vale por 6 h: cada busca nova custa ~101 da cota diária
+
+_searches: dict[tuple[str, int, str], tuple[float, list[tuple[str, str, str]]]] = {}
+# a cota do YouTube acabou: até quando não adianta tentar (ela volta à meia-noite do Pacífico)
+quota_out_until = 0.0
+
+
+def quota_out() -> bool:
+    return time.time() < quota_out_until
+
+
+def _mark_quota_out() -> None:
+    global quota_out_until
+    now = time.time()
+    # meia-noite do Pacífico ≈ 08:00 UTC; mais uma hora de folga para o horário de verão
+    day = 86400
+    quota_out_until = now - now % day + 9 * 3600 + (day if now % day >= 9 * 3600 else 0)
+    log.warning("rádio: a cota do YouTube de hoje acabou; volta a buscar depois das 09:00 UTC")
 _ARTIST_NOISE = re.compile(r"\s*(?:-\s*topic|vevo|official|oficial|tv|channel|canal|music)\s*$", re.I)
 _TITLE_NOISE = re.compile(
     r"\((?:[^)]*(?:official|oficial|clipe|video|vídeo|audio|áudio|lyric|letra|visualizer|ao vivo|live)[^)]*)\)|\[[^\]]*\]", re.I
@@ -167,7 +186,13 @@ async def _durations(ids: list[str]) -> dict[str, int]:
 
 
 async def _search(q: str, n: int = 15, lang: str = "") -> list[tuple[str, str, str]]:
-    """Músicas (não mixes) para a busca: (id, título, canal). Custa ~101 unidades da cota."""
+    """Músicas (não mixes) para a busca: (id, título, canal). Custa ~101 unidades da cota (guardada por 6 h)."""
+    key = (q.lower(), n, lang)
+    hit = _searches.get(key)
+    if hit and time.time() - hit[0] < SEARCH_TTL:
+        return hit[1]
+    if quota_out():
+        return []
     try:
         params = {
             "part": "snippet", "type": "video", "videoCategoryId": "10", "videoEmbeddable": "true",
@@ -177,6 +202,9 @@ async def _search(q: str, n: int = 15, lang: str = "") -> list[tuple[str, str, s
             params["relevanceLanguage"] = lang
         async with httpx.AsyncClient(timeout=6) as c:
             r = await c.get(youtube_base() + "/youtube/v3/search", params=params)
+        if r.status_code == 403 and "quota" in r.text.lower():
+            _mark_quota_out()
+            return []
         if r.status_code != 200:
             return []
         out = []
@@ -189,6 +217,10 @@ async def _search(q: str, n: int = 15, lang: str = "") -> list[tuple[str, str, s
         lengths = await _durations([v for v, _, _ in out])
         if lengths:  # sem a duração (erro), fica com o que tem
             out = [r for r in out if 60 <= lengths.get(r[0], 0) <= MAX_SECONDS]
+        if out:
+            if len(_searches) > 500:
+                _searches.clear()
+            _searches[key] = (time.time(), out)
         return out
     except Exception:
         return []

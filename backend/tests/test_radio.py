@@ -8,6 +8,8 @@ import pytest
 
 from app.routes import radio
 
+REAL_SEARCH = radio._search  # o fixture troca por um falso; os testes da cota usam o de verdade
+
 CALL = 77
 
 
@@ -254,3 +256,55 @@ async def test_song_ending_asks_the_radio_again(monkeypatch):
     body = musica.NowPlayingIn(channel_id=str(CALL), video_id="aaaaaaaaaa1", playing=True)
     await musica.now_playing(body, me)
     assert asked == [CALL], "voltar a tocar a mesma não pesquisa de novo"
+
+
+class FakeYouTube:
+    """Faz o papel do httpx.AsyncClient: conta as buscas e responde 200 ou 403 de cota."""
+
+    calls = 0
+    quota = False
+
+    def __init__(self, *a, **k):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def get(self, url, params=None):
+        if "/search" in url:
+            FakeYouTube.calls += 1
+            if FakeYouTube.quota:
+                return SimpleNamespace(status_code=403, text='{"error":{"errors":[{"reason":"quotaExceeded"}]}}', json=lambda: {})
+            items = [{"id": {"videoId": "bbbbbbbbbb1"}, "snippet": {"title": "Música boa", "channelTitle": "Artista"}}]
+            return SimpleNamespace(status_code=200, text="", json=lambda: {"items": items})
+        return SimpleNamespace(status_code=200, text="", json=lambda: {"items": [{"id": "bbbbbbbbbb1", "contentDetails": {"duration": "PT3M"}}]})
+
+
+@pytest.fixture
+def youtube(monkeypatch):
+    FakeYouTube.calls, FakeYouTube.quota = 0, False
+    radio._searches.clear()
+    monkeypatch.setattr(radio, "quota_out_until", 0.0)
+    monkeypatch.setattr(radio.httpx, "AsyncClient", FakeYouTube)
+    return FakeYouTube
+
+
+@pytest.mark.asyncio
+async def test_same_search_is_reused_instead_of_spending_quota(youtube):
+    first = await REAL_SEARCH("Artista")
+    again = await REAL_SEARCH("artista")
+    assert first == again == [("bbbbbbbbbb1", "Música boa", "Artista")]
+    assert youtube.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_quota_exceeded_stops_searching_until_it_resets(youtube):
+    youtube.quota = True
+    assert await REAL_SEARCH("Outro") == []
+    assert radio.quota_out()
+    youtube.quota = False
+    assert await REAL_SEARCH("Mais outro") == []  # nem tenta: a cota só volta no dia seguinte
+    assert youtube.calls == 1
