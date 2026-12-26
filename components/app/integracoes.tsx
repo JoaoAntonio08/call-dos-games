@@ -126,7 +126,7 @@ export function SteamCard({ userId }: { userId: string }) {
         <ul className="space-y-1">
           {steam.recent.slice(0, 4).map((g) => (
             <li key={g.appid} className="flex items-center gap-2.5 text-[12.5px]">
-              <img src={g.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-[23px] w-[62px] shrink-0 rounded-[4px] bg-cocoa-3 object-cover" />
+              <GameArt image={g.image} icon={g.icon} />
               <span className="min-w-0 flex-1 truncate">{g.name}</span>
               <span className="shrink-0 tabular-nums text-oat/45">{g.hours_2weeks}h</span>
             </li>
@@ -516,5 +516,24 @@ function BridgeRow({ channel, channelId, info, onChange, voice }: { channel: str
         </div>
       )}
     </div>
+  );
+}
+
+/** Capa do jogo da Steam. Se a capa não existir (jogos novos), mostra o ícone do jogo; sem ícone, um controle. */
+function GameArt({ image, icon }: { image: string; icon?: string }) {
+  const [step, setStep] = useState(0);
+  const box = "h-[23px] w-[62px] shrink-0 rounded-[4px] bg-cocoa-3";
+  if (step === 0)
+    return <img src={image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setStep(icon ? 1 : 2)} className={`${box} object-cover`} />;
+  if (step === 1 && icon)
+    return (
+      <span className={`${box} grid place-items-center`}>
+        <img src={icon} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setStep(2)} className="size-[19px] rounded-[3px]" />
+      </span>
+    );
+  return (
+    <span className={`${box} grid place-items-center text-oat/35`}>
+      <Gamepad2 className="size-3.5" aria-hidden />
+    </span>
   );
 }

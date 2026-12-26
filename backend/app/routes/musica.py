@@ -7,6 +7,7 @@ os outros votam para pular.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import httpx
@@ -73,6 +74,29 @@ async def _can_control_music(channel_id: int, user_id: int) -> bool:
         return False
     who = await perms_member(channel["server_id"], user_id)
     return bool(who and who.can("dj"))
+
+
+class RadioNextIn(BaseModel):
+    channel_id: str
+
+
+@router.post("/voice/radio/next")
+async def radio_next(body: RadioNextIn, me: Auth = CurrentUser) -> dict:
+    """Pularam (ou a música acabou) e a fila está vazia: o rádio escolhe a próxima agora, e o app já toca.
+    Antes, pular duas seguidas parava a música: a segunda chegava antes de o rádio terminar a escolha."""
+    from .extras import queue_out  # noqa: PLC0415
+
+    cid = parse_id(body.channel_id)
+    if hub.user_voice.get(me.id) != cid:
+        raise err(403, "Você não está nesta call.")
+    for _ in range(40):  # uma escolha já em andamento: espera ela (até ~8 s)
+        if cid not in radio._busy:
+            break
+        await asyncio.sleep(0.2)
+    await radio.fill_if_empty(cid)
+    items = await queue_out(cid)
+    reason = "" if items else ("off" if cid in radio.off else "cota" if radio.quota_out() else "nada")
+    return {"items": items, "reason": reason}
 
 
 @router.post("/voice/music")

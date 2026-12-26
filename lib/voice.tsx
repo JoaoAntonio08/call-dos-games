@@ -40,6 +40,8 @@ export interface VoicePrefs {
   laughOk: boolean;
   /** avisa "você está mutado" quando você fala com o microfone desligado */
   mutedHint: boolean;
+  /** deixa o canal de ausentes de lado só para você (o servidor continua movendo os outros) */
+  stayWhenAway: boolean;
 }
 
 const DEFAULT_PREFS: VoicePrefs = {
@@ -53,6 +55,7 @@ const DEFAULT_PREFS: VoicePrefs = {
   clipBuffer: true,
   laughOk: false,
   mutedHint: true,
+  stayWhenAway: false,
 };
 
 function loadPrefs(): VoicePrefs {
@@ -239,7 +242,7 @@ export function musicIdle(s: { playing: boolean; time: number } | null, p: { get
 export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const call = useCall();
   // fim do vídeo: se tiver fila, o próximo entra sozinho (a função de verdade é definida mais abaixo)
-  const endedRef = useRef<() => boolean>(() => false);
+  const endedRef = useRef<() => boolean | Promise<boolean>>(() => false);
   const onEnded = useCallback(() => endedRef.current(), []);
   const me = useStore((s) => s.me);
   const [channelId, setChannelId] = useState<string | null>(null);
@@ -601,7 +604,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       if (!cid) return;
       const server = Object.values(useStore.getState().servers).find((x) => x.channels.some((c) => c.id === cid));
       const afk = server?.afk_channel;
-      if (!server || !afk || afk === cid || !server.channels.some((c) => c.id === afk)) return;
+      if (prefsRef.current.stayWhenAway || !server || !afk || afk === cid || !server.channels.some((c) => c.id === afk)) return;
       // mostrando tela/câmera ou no meio de um sussurro: nunca tira a pessoa da call
       if (sharingRef.current || whispering()) {
         lastActive.current = Date.now();
@@ -841,10 +844,21 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   );
   useEffect(() => {
     endedRef.current = () => {
-      const next = channelId ? useStore.getState().queue[channelId]?.[0] : undefined;
-      if (!next) return false;
-      void playQueued(next);
-      return true;
+      if (!channelId) return false;
+      const next = useStore.getState().queue[channelId]?.[0];
+      if (next) {
+        void playQueued(next);
+        return true;
+      }
+      // fila vazia (pularam duas seguidas, ou a escolha do rádio falhou): pede a próxima ao rádio e espera
+      const cid = channelId;
+      return api<{ items: QueueItem[]; reason: string }>("/voice/radio/next", { method: "POST", json: { channel_id: cid } })
+        .then(({ items, reason }) => {
+          setQueue(cid, items);
+          if (reason === "cota") toast("📻 O rádio parou: a cota de buscas do YouTube de hoje acabou. Links do YouTube continuam tocando.");
+          return items[0] && channelRef.current === cid ? playQueued(items[0]) : false;
+        })
+        .catch(() => false);
     };
   }, [channelId, playQueued]);
 

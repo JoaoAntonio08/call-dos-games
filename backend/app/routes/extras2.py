@@ -359,6 +359,13 @@ async def steam_profile(user_id: int) -> dict | None:
                 "hours_2weeks": round((g.get("playtime_2weeks") or 0) / 60, 1),
                 "hours_total": round((g.get("playtime_forever") or 0) / 60),
                 "image": f"https://cdn.cloudflare.steamstatic.com/steam/apps/{int(g.get('appid') or 0)}/capsule_184x69.jpg",
+                # jogos novos não têm mais a capa nesse endereço (a Steam passou a usar um caminho com hash);
+                # o ícone do jogo vem na própria resposta e sempre existe, então fica de reserva
+                "icon": (
+                    f"https://media.steampowered.com/steamcommunity/public/images/apps/{int(g.get('appid') or 0)}/{g['img_icon_url']}.jpg"
+                    if re.fullmatch(r"[0-9a-f]{40}", str(g.get("img_icon_url") or ""))
+                    else ""
+                ),
             }
             for g in games
         ],

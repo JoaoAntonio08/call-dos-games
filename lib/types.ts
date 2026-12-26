@@ -340,7 +340,7 @@ export interface SteamProfile {
   url: string;
   public: boolean;
   playing: Game | null;
-  recent: { appid: string; name: string; hours_2weeks: number; hours_total: number; image: string }[];
+  recent: { appid: string; name: string; hours_2weeks: number; hours_total: number; image: string; icon?: string }[];
 }
 
 /** Alguém que está na call do Discord ligada a um canal de voz daqui. */
