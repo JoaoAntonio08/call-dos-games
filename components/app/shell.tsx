@@ -5,13 +5,13 @@ import { PersistentPlayer } from "./music-player";
 import { ShortcutsHost } from "./shortcuts";
 import { MessageAlerts } from "./avisos";
 import { ContextMenuHost } from "./context-menu";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { useRoute, useUI } from "@/lib/ui";
 import { accentVars } from "@/lib/theme";
 import { FONTS, lighter, paletteVars, themeImageUrl, tintColor, useLook } from "@/lib/aparencia";
-import type { ThemedEvent } from "@/lib/efeitos";
+import { appEventsFor } from "@/lib/eventos-app";
 import { EventBanner, EventLayer } from "./efeitos";
 import { ServerRail } from "./rail";
 import { HomeSidebar, ServerSidebar } from "./sidebars";
@@ -41,8 +41,6 @@ import { ScreenGuard } from "./screen-guard";
 import { WhatsNew } from "./whats-new";
 import { AskHost } from "./bits";
 
-// eventos temáticos valendo agora (os do app e o do servidor aberto entram aqui nos próximos passos)
-const NO_EVENTS: ThemedEvent[] = [];
 
 export function Shell() {
   const route = useRoute();
@@ -171,6 +169,14 @@ export function Shell() {
     else delete root.dataset.themeImg;
   }, [font, radius, bubbles, image]);
 
+  // eventos temáticos do app (pela data de Brasília; refaz a lista uma vez por hora)
+  const [hour, setHour] = useState(() => Math.floor(Date.now() / 3600000));
+  useEffect(() => {
+    const t = window.setInterval(() => setHour(Math.floor(Date.now() / 3600000)), 60000);
+    return () => window.clearInterval(t);
+  }, []);
+  const appEvents = useMemo(() => appEventsFor(hour * 3600000), [hour]);
+
   // título da aba
   useEffect(() => {
     document.title = channel
@@ -257,7 +263,7 @@ export function Shell() {
         <ProfilePopover />
         <UserMenu />
         <HypeAlert />
-        <EventLayer events={NO_EVENTS} />
+        <EventLayer events={appEvents} />
         <GameInviteAlert />
         <StreamInviteAlert />
         <ControleHost />
