@@ -1412,7 +1412,18 @@ async def start_game(channel_id: str, body: StartIn, me: Auth = CurrentUser) -> 
         g.prep = asyncio.create_task(_prepare(g))
     else:
         await push(g)
+    from .routes import avisos_call  # noqa: PLC0415
+
+    avisos_call.schedule("game", cid, me.id, GAME_TITLES.get(body.kind, "um jogo"))
     return {"ok": True}
+
+
+# nomes como aparecem no app (components/app/minigames.tsx, GAME_TITLES)
+GAME_TITLES = {
+    "impostor": "Impostor", "forca": "Forca", "quina": "Quina", "musica": "Adivinhe a música", "mundo": "Onde foi isso?",
+    "telepatia": "Telepatia", "sempiedade": "Sem Piedade", "stop": "Stop", "truco": "Truco", "poker": "Poker",
+    "rabisco": "Rabisco sem Fio", "soquenao": "Só Que Não",
+}
 
 
 async def _create_game(cid: int, body: "StartIn", me: Auth) -> Game:
