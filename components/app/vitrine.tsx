@@ -30,7 +30,7 @@ export function ServerPreviewCard({ server, draft }: { server: Server; draft?: P
         {server.banner && <AnimImg media={server.banner} alt="" className="absolute inset-0 size-full object-cover" play />}
       </div>
       <div className="px-4 pb-4">
-        <div className="-mt-8 inline-block rounded-[20px] bg-cocoa-1 p-1">
+        <div className="relative -mt-8 inline-block rounded-[20px] bg-cocoa-1 p-1">
           <ServerIcon name={name} icon={server.icon} accent={server.accent} size={60} className="group" />
         </div>
         <p className="mt-1.5 truncate font-display text-[22px] leading-tight">{name || "Sem nome"}</p>
