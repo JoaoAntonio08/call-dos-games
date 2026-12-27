@@ -164,22 +164,34 @@ body::after {
 }
 
 /* campo de texto */
-.field {
-  width: 100%;
-  border-radius: 12px;
-  background: var(--color-cocoa-0);
-  border: 1px solid transparent;
-  padding: 0.7rem 0.85rem;
-  font-size: 15px;
-  color: var(--color-oat);
+/* em "components": as classes de cada tela (pl-9, w-28, py-1...) ganham daqui */
+@layer components {
+  .field {
+    width: 100%;
+    border-radius: 12px;
+    background: var(--color-cocoa-0);
+    border: 1px solid transparent;
+    padding: 0.7rem 0.85rem;
+    font-size: 15px;
+    color: var(--color-oat);
+    outline: none;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .field::placeholder {
+    color: color-mix(in srgb, var(--color-oat) 32%, transparent);
+  }
+  .field:focus {
+    border-color: color-mix(in srgb, var(--color-ember) 70%, transparent);
+  }
+  .field.lista-botao {
+    height: 47px;
+    padding-block: 0;
+  }
+}
+
+/* o foco do campo é a borda (fora da camada para ganhar do :focus-visible geral) */
+.field:focus-visible {
   outline: none;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-.field::placeholder {
-  color: color-mix(in srgb, var(--color-oat) 32%, transparent);
-}
-.field:focus {
-  border-color: color-mix(in srgb, var(--color-ember) 70%, transparent);
 }
 
 /* range: trilho fino preenchido por --fill */
@@ -229,6 +241,96 @@ input[type="range"].range::-moz-range-thumb {
   border-radius: 99px;
   background: var(--color-oat);
   border: 3px solid var(--color-ember);
+}
+
+input[type="range"].range.matiz::-webkit-slider-runnable-track {
+  height: 10px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+input[type="range"].range.matiz::-webkit-slider-thumb {
+  margin-top: -2px;
+}
+input[type="range"].range.matiz::-moz-range-track {
+  height: 10px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+input[type="range"].range.matiz::-moz-range-progress {
+  background: transparent;
+}
+input[type="range"].range:focus-visible {
+  outline: none;
+}
+input[type="range"].range:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-ember) 35%, transparent);
+}
+input[type="range"].range:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-ember) 35%, transparent);
+}
+input[type="range"].range:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* lista própria (components/app/lista.tsx) */
+.lista-seta {
+  transition: transform 0.15s ease;
+}
+.lista-botao[data-popup-open] .lista-seta {
+  transform: rotate(180deg);
+}
+.field.lista-botao[data-popup-open] {
+  border-color: color-mix(in srgb, var(--color-ember) 70%, transparent);
+}
+.lista-popup {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.07), 0 14px 34px rgb(0 0 0 / 0.45);
+  transform-origin: var(--transform-origin);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+.lista-popup[data-starting-style],
+.lista-popup[data-ending-style] {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lista-seta,
+  .lista-popup {
+    transition: none;
+  }
+}
+
+/* caixa de marcar e número: sem o desenho padrão do navegador */
+input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1.5px solid color-mix(in srgb, var(--color-oat) 35%, transparent);
+  background: transparent center / 13px no-repeat;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+input[type="checkbox"]:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-oat) 60%, transparent);
+}
+input[type="checkbox"]:checked {
+  border-color: var(--color-ember);
+  background-color: var(--color-ember);
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'><path d='M3.5 8.5l3 3 6-7'/></svg>");
+}
+input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 /* ponto "ao vivo" */

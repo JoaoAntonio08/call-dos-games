@@ -8,6 +8,7 @@ import { FONTS, WALLS, cleanTheme, saveUndo, themeImageUrl, tintColor, useLook, 
 import type { Sticker } from "@/lib/types";
 import { ask, toast } from "@/lib/ui";
 import { FormError } from "./bits";
+import { Lista } from "@/components/app/lista";
 
 type Item = {
   id: string;
@@ -73,10 +74,10 @@ export function LojaTab() {
           <Search className="size-4 text-oat/40" />
           <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={40} placeholder="Procurar pelo nome" className="min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-oat/35" aria-label="Procurar na loja" />
         </label>
-        <select value={sort} onChange={(e) => setSort(e.target.value as "popular" | "new")} className="h-9 rounded-[10px] bg-cocoa-3 px-2 text-[14px] text-oat outline-none" aria-label="Ordem">
+        <Lista value={sort} onChange={(e) => setSort(e.target.value as "popular" | "new")} className="h-9 rounded-[10px] bg-cocoa-3 px-2 text-[14px] text-oat outline-none" aria-label="Ordem">
           <option value="popular">Mais usados</option>
           <option value="new">Mais novos</option>
-        </select>
+        </Lista>
         <button type="button" onClick={() => setPublishing((v) => !v)} className="btn-ember h-9 px-3.5 text-[14px]">
           {publishing ? "Fechar" : kind === "pack" ? "Publicar coleção" : "Publicar tema"}
         </button>

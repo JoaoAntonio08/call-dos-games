@@ -14,6 +14,7 @@ import { ask, toast } from "@/lib/ui";
 import type { Member, Server } from "@/lib/types";
 import { Avatar, Section, Toggle } from "./bits";
 import { MemberRoles } from "./cargos";
+import { Lista } from "@/components/app/lista";
 
 type Rule = { on: boolean; alert: boolean; timeout: boolean };
 type AutoMod = {
@@ -151,13 +152,13 @@ export function AutoModTab({ server }: { server: Server }) {
                   {key === "mentions" && (
                     <label className="flex items-center gap-2 text-[13.5px] text-oat/70">
                       Bloquear com mais de
-                      <select value={draft.mentions.limit} onChange={(e) => setRule("mentions", { limit: Number(e.target.value) })} className="rounded-[8px] bg-cocoa-0 px-2 py-1 text-[13px] outline-none">
+                      <Lista value={draft.mentions.limit} onChange={(e) => setRule("mentions", { limit: Number(e.target.value) })} className="rounded-[8px] bg-cocoa-0 px-2 py-1 text-[13px] outline-none">
                         {[2, 3, 5, 8, 10, 15, 20].map((n) => (
                           <option key={n} value={n}>
                             {n}
                           </option>
                         ))}
-                      </select>
+                      </Lista>
                       menções
                     </label>
                   )}
@@ -200,14 +201,14 @@ export function AutoModTab({ server }: { server: Server }) {
       </div>
 
       <Section title="Para onde vão os alertas" hint="O AutoMod avisa aqui quem foi bloqueado e por qual regra. A mensagem e o canal ficam no registro de auditoria, que só admins veem.">
-        <select value={draft.alert_channel ?? ""} onChange={(e) => setDraft({ ...draft, alert_channel: e.target.value || null })} className="field h-10 text-[14px]">
+        <Lista value={draft.alert_channel ?? ""} onChange={(e) => setDraft({ ...draft, alert_channel: e.target.value || null })} className="field h-10 text-[14px]">
           <option value="">Nenhum canal (só bloqueia)</option>
           {texts.map((c) => (
             <option key={c.id} value={c.id}>
               #{c.name}
             </option>
           ))}
-        </select>
+        </Lista>
       </Section>
       <Section title="Tempo do castigo" hint="Quem cai numa regra com castigo fica sem escrever no servidor por esse tempo.">
         <div className="flex flex-wrap gap-1.5">
@@ -319,25 +320,25 @@ export function AuditTab({ server }: { server: Server }) {
         <h2 className="mr-auto font-display text-[30px] leading-tight">Registro de auditoria</h2>
         <label className="text-[12px] font-semibold text-oat/50">
           Filtrar por usuário
-          <select value={actor} onChange={(e) => setActor(e.target.value)} className="mt-1 block h-9 w-44 rounded-[10px] bg-cocoa-0 px-2 text-[13.5px] font-normal text-oat outline-none">
+          <Lista value={actor} onChange={(e) => setActor(e.target.value)} className="mt-1 block h-9 w-44 rounded-[10px] bg-cocoa-0 px-2 text-[13.5px] font-normal text-oat outline-none">
             <option value="">Todos os usuários</option>
             {admins.map((m) => (
               <option key={m.user.id} value={m.user.id}>
                 {m.user.display_name}
               </option>
             ))}
-          </select>
+          </Lista>
         </label>
         <label className="text-[12px] font-semibold text-oat/50">
           Filtrar por ação
-          <select value={action} onChange={(e) => setAction(e.target.value)} className="mt-1 block h-9 w-48 rounded-[10px] bg-cocoa-0 px-2 text-[13.5px] font-normal text-oat outline-none">
+          <Lista value={action} onChange={(e) => setAction(e.target.value)} className="mt-1 block h-9 w-48 rounded-[10px] bg-cocoa-0 px-2 text-[13.5px] font-normal text-oat outline-none">
             <option value="">Todas as ações</option>
             {actions.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.label}
               </option>
             ))}
-          </select>
+          </Lista>
         </label>
       </div>
       {!entries ? (
@@ -530,7 +531,7 @@ function MemberLine({ server, m, owner, self }: { server: Server; m: Member; own
       <span className="hidden text-[12.5px] text-oat/60 sm:block">{m.user.created_at ? shortDate(m.user.created_at) : "—"}</span>
       <span className="flex items-center justify-end gap-1">
         {owner && m.role !== "owner" && (
-          <select
+          <Lista
             value={m.role}
             aria-label={`Função de ${m.user.display_name}`}
             onChange={async (e) => {
@@ -543,11 +544,11 @@ function MemberLine({ server, m, owner, self }: { server: Server; m: Member; own
             <option value="member">Membro</option>
             <option value="admin">Admin</option>
             <option value="owner">Passar a posse</option>
-          </select>
+          </Lista>
         )}
         {canPunish && (
           <>
-            <select
+            <Lista
               value=""
               aria-label={`Castigo para ${m.user.display_name}`}
               title="Castigo: fica sem escrever por um tempo"
@@ -566,7 +567,7 @@ function MemberLine({ server, m, owner, self }: { server: Server; m: Member; own
                   {minutesLabel(n)}
                 </option>
               ))}
-            </select>
+            </Lista>
             <button
               type="button"
               onClick={async () => {

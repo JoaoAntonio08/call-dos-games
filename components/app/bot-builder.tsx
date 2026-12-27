@@ -7,6 +7,8 @@ import { ask, toast } from "@/lib/ui";
 import type { Server } from "@/lib/types";
 import { FormError, Section, Toggle } from "./bits";
 import { RolePicker } from "./cargos";
+import { Lista } from "@/components/app/lista";
+import { Quando } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ */
 /* Criar bot sem código: escolhe o que ele faz e configura cada parte  */
@@ -258,7 +260,7 @@ function BotEditor({
                   )}
                   {c.key === "jogos" && (
                     <Field label="Avisar jogos grátis da Steam sozinho em">
-                      <select
+                      <Lista
                         value={cfg.aviso ?? ""}
                         onChange={(e) => setMod(c.key, { aviso: e.target.value || null })}
                         className="h-9 w-full rounded-[8px] bg-cocoa-0 px-2 text-[13.5px] outline-none"
@@ -270,7 +272,7 @@ function BotEditor({
                             #{t.name}
                           </option>
                         ))}
-                      </select>
+                      </Lista>
                     </Field>
                   )}
                   {c.key === "boas_vindas" && (
@@ -336,14 +338,14 @@ function BotEditor({
                         return (
                           <div key={i} className="space-y-1.5 rounded-[10px] bg-cocoa-2 p-2">
                             <div className="flex flex-wrap items-center gap-2">
-                              <select value={it.channel} onChange={(e) => upd({ channel: e.target.value })} className="h-9 rounded-[8px] bg-cocoa-0 px-2 text-[13px] outline-none" aria-label="Canal">
+                              <Lista value={it.channel} onChange={(e) => upd({ channel: e.target.value })} className="h-9 rounded-[8px] bg-cocoa-0 px-2 text-[13px] outline-none" aria-label="Canal">
                                 {text.map((t) => (
                                   <option key={t.id} value={t.id}>
                                     #{t.name}
                                   </option>
                                 ))}
-                              </select>
-                              <input type="time" value={it.time} onChange={(e) => upd({ time: e.target.value })} className="h-9 rounded-[8px] bg-cocoa-0 px-2 text-[13px] outline-none" aria-label="Horário" />
+                              </Lista>
+                              <Quando type="time" value={it.time} onChange={(e) => upd({ time: e.target.value })} className="h-9 rounded-[8px] bg-cocoa-0 px-2 text-[13px] outline-none" aria-label="Horário" />
                               <span className="flex gap-1">
                                 {DAYS.map((d, n) => {
                                   const on = it.days.includes(n);
@@ -445,13 +447,13 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function ChannelSelect({ label, channels, value, onChange }: { label: string; channels: { id: string; name: string }[]; value: string; onChange: (v: string) => void }) {
   return (
     <Field label={label}>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-full rounded-[8px] bg-cocoa-0 px-2 text-[13.5px] outline-none">
+      <Lista value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-full rounded-[8px] bg-cocoa-0 px-2 text-[13.5px] outline-none">
         {channels.map((c) => (
           <option key={c.id} value={c.id}>
             #{c.name}
           </option>
         ))}
-      </select>
+      </Lista>
     </Field>
   );
 }

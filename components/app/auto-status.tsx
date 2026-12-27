@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { gateway, useStore } from "@/lib/store";
 import { Section, Toggle } from "./bits";
 import { onDetectedGame } from "./jogo-app";
+import { Lista } from "@/components/app/lista";
 
 type Prefs = { idle: number; dnd: boolean };
 const KEY = "cdg:status-auto";
@@ -132,14 +133,14 @@ export function AutoStatusSettings() {
     <Section title="Status automático" hint="Só muda quem está como Disponível. Em call você não fica Ausente.">
       <div className="flex items-center justify-between gap-3 py-1.5">
         <span className="text-[14.5px]">Ficar Ausente depois de</span>
-        <select className="field h-9 w-auto py-1 text-[14px]" value={p.idle} onChange={(e) => set({ idle: Number(e.target.value) })} aria-label="Ficar Ausente depois de">
+        <Lista className="field h-9 !w-auto shrink-0 text-[14px]" value={p.idle} onChange={(e) => set({ idle: Number(e.target.value) })} aria-label="Ficar Ausente depois de">
           <option value={0}>Nunca</option>
           {[5, 10, 15, 30, 60].map((m) => (
             <option key={m} value={m}>
               {m === 60 ? "1 hora" : `${m} minutos`}
             </option>
           ))}
-        </select>
+        </Lista>
       </div>
       <div className="flex items-center justify-between gap-3 py-1.5">
         <span className="text-[14.5px]">

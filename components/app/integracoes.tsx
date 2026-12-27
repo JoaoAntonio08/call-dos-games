@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
 import type { Server, SteamProfile } from "@/lib/types";
 import { FormError, Section, Tip } from "./bits";
+import { Lista } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* Steam: ligar a conta (configurações) e cartão no perfil             */
@@ -246,7 +247,7 @@ export function BotsTab({ server }: { server: Server }) {
       </p>
       <label className="mb-4 block text-[13px] text-oat/60">
         Canal
-        <select
+        <Lista
           value={channelId}
           onChange={(e) => {
             setChannelId(e.target.value);
@@ -259,7 +260,7 @@ export function BotsTab({ server }: { server: Server }) {
               #{c.name}
             </option>
           ))}
-        </select>
+        </Lista>
       </label>
       <form
         className="flex flex-wrap gap-2 rounded-[14px] bg-cocoa-3 p-4"

@@ -10,6 +10,8 @@ import { toast } from "@/lib/ui";
 import { dayOf, stampOf } from "@/lib/format";
 import type { Attachment, Message, Server, User } from "@/lib/types";
 import { Avatar, Modal, Toggle } from "./bits";
+import { Lista } from "@/components/app/lista";
+import { Quando } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ */
 /* pular até uma mensagem (carrega as antigas até achar)                */
@@ -460,7 +462,7 @@ export function ScheduleDialog({ channelId, text, onClose, onScheduled }: { chan
         <button type="button" onClick={() => pick("amanha")} className={chipCls}>
           Amanhã 9h
         </button>
-        <input type="datetime-local" className="field h-9 min-w-0 flex-1 py-1 text-[13.5px]" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Quando enviar" />
+        <Quando type="datetime-local" required className="field h-9 min-w-[190px] flex-1 text-[13.5px]" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Quando enviar" />
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" onClick={onClose} className="btn-quiet h-10 px-4 text-[14px]">
@@ -711,21 +713,21 @@ export function SearchPanel({ channelId, server, people, onClose }: { channelId:
       </div>
       {more && (
         <div className="mt-2 grid grid-cols-2 gap-1.5">
-          <select className="field col-span-2 h-10 py-1 text-[13.5px]" value={author} onChange={(e) => setAuthor(e.target.value)} aria-label="De quem">
+          <Lista className="field col-span-2 h-10 py-1 text-[13.5px]" value={author} onChange={(e) => setAuthor(e.target.value)} aria-label="De quem">
             <option value="">De qualquer pessoa</option>
             {members.map((m) => (
               <option key={m.id} value={m.id}>
                 De {m.name}
               </option>
             ))}
-          </select>
+          </Lista>
           <label className="text-[12px] text-oat/50">
             Depois de
-            <input type="date" className="field mt-0.5 h-10 w-full py-1 text-[13.5px]" value={after} onChange={(e) => setAfter(e.target.value)} />
+            <Quando type="date" aria-label="Depois de" className="field mt-0.5 h-10 w-full text-[13.5px]" value={after} onChange={(e) => setAfter(e.target.value)} />
           </label>
           <label className="text-[12px] text-oat/50">
             Até
-            <input type="date" className="field mt-0.5 h-10 w-full py-1 text-[13.5px]" value={before} onChange={(e) => setBefore(e.target.value)} />
+            <Quando type="date" aria-label="Até" className="field mt-0.5 h-10 w-full text-[13.5px]" value={before} onChange={(e) => setBefore(e.target.value)} />
           </label>
         </div>
       )}

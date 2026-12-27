@@ -8,6 +8,7 @@ import { useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
 import type { User } from "@/lib/types";
 import { Avatar, FormError, Section, Toggle } from "./bits";
+import { Lista } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* Uso de transmissão: quem gasta quanto, limite automático e restrição */
@@ -275,7 +276,7 @@ export function UsageTab({ serverId, title = "Uso de transmissão" }: { serverId
                   aria-label="Limite em GB"
                 />
                 <span className="text-[14px]">GB</span>
-                <select
+                <Lista
                   value={limit.period}
                   onChange={(e) => void saveLimit({ ...limit, period: e.target.value as Limit["period"] })}
                   className="h-9 rounded-[8px] bg-cocoa-0 px-2 text-[14px] outline-none"
@@ -283,7 +284,7 @@ export function UsageTab({ serverId, title = "Uso de transmissão" }: { serverId
                 >
                   <option value="dia">por dia</option>
                   <option value="mes">por mês</option>
-                </select>
+                </Lista>
               </div>
             </Section>
           )}

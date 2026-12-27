@@ -13,6 +13,7 @@ import { TrucoView } from "./jogos/truco";
 import { PokerView } from "./jogos/poker";
 import { RabiscoView } from "./jogos/rabisco";
 import { SoQueNaoView } from "./jogos/so-que-nao";
+import { Barra, Lista } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* Minigames da call. Quem decide tudo é o servidor: aqui só chega a    */
@@ -1187,7 +1188,7 @@ function MundoView({ channelId, g, me, name }: { channelId: string; g: GameView;
             {withYear && (
               <label className="flex flex-1 items-center gap-2 text-[13.5px]">
                 Ano
-                <input type="range" min={1850} max={thisYear} value={year} onChange={(e) => setYear(Number(e.target.value))} className="flex-1 accent-ember" />
+                <Barra min={1850} max={thisYear} value={year} onChange={(e) => setYear(Number(e.target.value))} className="flex-1 text-oat" />
                 <b className="w-12 tabular-nums">{year}</b>
               </label>
             )}
@@ -1474,14 +1475,14 @@ function TelepatiaView({ channelId, g, me, name }: { channelId: string; g: GameV
               className="min-w-0 flex-1 rounded-[12px] bg-cocoa-3 px-3 py-2 outline-none"
               autoFocus
             />
-            <select value={n} onChange={(e) => setN(e.target.value)} className="rounded-[12px] bg-cocoa-3 px-2 py-2 outline-none" aria-label="Quantas palavras">
+            <Lista value={n} onChange={(e) => setN(e.target.value)} className="rounded-[12px] bg-cocoa-3 px-2 py-2 outline-none" aria-label="Quantas palavras">
               {["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"].map((x) => (
                 <option key={x} value={x}>
                   {x}
                 </option>
               ))}
               <option value="inf">∞</option>
-            </select>
+            </Lista>
             <button type="submit" className={`${btn} bg-ember text-white`}>
               Dar dica
             </button>

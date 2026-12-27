@@ -43,6 +43,8 @@ import { FormError, Popover } from "../bits";
 import { Crest, Pitch, type SlotData, type SlotWhere } from "./campo";
 import { BonusChips, ConfigPanel, RankingPanel, lineupSlots } from "./liga";
 import { MarketList } from "./mercado";
+import { Lista } from "@/components/app/lista";
+import { Cor } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ */
 /* Fantasy: o fantasy de futebol do servidor (liga = servidor).          */
@@ -100,13 +102,13 @@ export function FantasyView({ server }: { server: Server }) {
         <Crown className="hidden size-5 text-[#ffd24a] md:block" />
         <h1 className="font-semibold">Fantasy</h1>
         {league && league.comps.length > 1 && comp && (
-          <select value={comp} onChange={(e) => pickComp(e.target.value)} className="ml-1 rounded-[8px] bg-cocoa-3 px-2 py-1 text-[13px] font-semibold">
+          <Lista value={comp} onChange={(e) => pickComp(e.target.value)} className="ml-1 rounded-[8px] bg-cocoa-3 px-2 py-1 text-[13px] font-semibold">
             {league.comps.map((c) => (
               <option key={c.code} value={c.code}>
                 {c.name}
               </option>
             ))}
-          </select>
+          </Lista>
         )}
         {league && league.comps.length === 1 && <span className="ml-1 truncate text-[13px] text-oat/45">{league.comps[0].name}</span>}
       </header>
@@ -772,11 +774,11 @@ function CrestEditor({ server, comp, crest, name, onSaved, size = 30 }: { server
               <div className="grid flex-1 gap-2 text-[13px]">
                 <label className="flex items-center justify-between gap-2">
                   Cor principal
-                  <input type="color" value={c.color} onChange={(e) => setC({ ...c, color: e.target.value })} className="h-7 w-10 cursor-pointer rounded bg-transparent" />
+                  <Cor value={c.color} onChange={(e) => setC({ ...c, color: e.target.value })} className="h-7 w-10 rounded-[8px]" aria-label="Cor principal" />
                 </label>
                 <label className="flex items-center justify-between gap-2">
                   Faixa
-                  <input type="color" value={c.alt_color} onChange={(e) => setC({ ...c, alt_color: e.target.value })} className="h-7 w-10 cursor-pointer rounded bg-transparent" />
+                  <Cor value={c.alt_color} onChange={(e) => setC({ ...c, alt_color: e.target.value })} className="h-7 w-10 rounded-[8px]" aria-label="Faixa" />
                 </label>
               </div>
             </div>
