@@ -14,12 +14,21 @@ import { MESES, addDays, addMonths, hexToHsv, hsvToHex, monthGrid, parseDay, par
 type Change = (e: { target: { value: string } }) => unknown;
 
 function Janela({ open, setOpen, trigger, label, children }: { open: boolean; setOpen: (o: boolean) => void; trigger: ReactNode; label: string; children: ReactNode }) {
+  const popup = useRef<HTMLDivElement>(null);
+  // no celular a janelinha pode cobrir o campo: no espaço que sobra em cima ou embaixo ela não cabe
+  const phone = open && window.innerWidth < 640;
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       {trigger}
       <Popover.Portal data-lista="" className="relative z-[95]">
-        <Popover.Positioner sideOffset={6} align="start" collisionPadding={8} className="outline-none">
-          <Popover.Popup aria-label={label} className="lista-popup glass-float max-h-[var(--available-height)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-[14px] bg-cocoa-2 p-3 text-oat outline-none">
+        <Popover.Positioner sideOffset={6} align="start" collisionPadding={8} collisionAvoidance={phone ? { side: "shift", align: "shift" } : undefined} className="outline-none">
+          <Popover.Popup
+            ref={popup}
+            aria-label={label}
+            // o teclado começa no dia marcado; sem calendário, no primeiro campo
+            initialFocus={() => popup.current?.querySelector<HTMLElement>('[data-dia][tabindex="0"]') ?? true}
+            className="lista-popup glass-float max-h-[calc(100dvh-16px)] sm:max-h-[var(--available-height)] max-w-[calc(100vw-16px)] overflow-y-auto rounded-[14px] bg-cocoa-2 p-3 text-oat outline-none"
+          >
             {children}
           </Popover.Popup>
         </Popover.Positioner>
@@ -114,12 +123,12 @@ function Relogio({ value, onPick, onDone }: { value: string; onPick: (t: string)
   const cols = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // abre já na hora marcada (só rola as colunas, nunca a página)
-    cols.current?.querySelectorAll<HTMLElement>("[aria-pressed=true]").forEach((b) => (b.parentElement!.scrollTop = b.offsetTop - 60));
+    cols.current?.querySelectorAll<HTMLElement>("[aria-pressed=true]").forEach((b) => (b.parentElement!.scrollTop = b.offsetTop - 42));
   }, []);
   const minutes = Array.from({ length: 12 }, (_, i) => two(i * 5));
   if (min && !minutes.includes(min)) minutes.push(min);
   const col = (items: string[], cur: string, label: string, make: (x: string) => string) => (
-    <div className="relative h-[180px] flex-1 overflow-y-auto overscroll-contain" role="group" aria-label={label}>
+    <div className="relative h-[116px] flex-1 sm:h-[180px] overflow-y-auto overscroll-contain" role="group" aria-label={label}>
       {items.map((x) => (
         <button
           key={x}
@@ -137,7 +146,7 @@ function Relogio({ value, onPick, onDone }: { value: string; onPick: (t: string)
     </div>
   );
   return (
-    <div className="flex w-[124px] flex-col gap-2">
+    <div className="flex w-[252px] flex-col gap-2 sm:w-[124px]">
       <input
         className="field h-9 px-2 py-0 text-center text-[14px] tabular-nums"
         value={text ?? value}
