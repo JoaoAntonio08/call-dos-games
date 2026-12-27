@@ -34,7 +34,7 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 export const RELEASES: Release[] = [
   {
     version: "3.1.0",
-    date: "2026-12-26",
+    date: "2026-12-27",
     title: "Cada servidor com a sua cara",
     summary: "Servidores com categorias, guia de boas-vindas e atalhos do seu jeito. Perfil com tema musical, temas da loja que mudam o app inteiro, conquistas secretas de verdade e eventos temáticos, com aniversário da turma e tudo.",
     scene: "servidor",
@@ -60,6 +60,7 @@ export const RELEASES: Release[] = [
           { title: "Música caindo", text: "Pular duas músicas seguidas não para mais o rádio, e ele dura bem mais antes de dar uma pausa." },
           { title: "Capa dos jogos da Steam", text: "Jogos novos voltaram a mostrar capa ou ícone." },
           { title: "Ausentes", text: "Nova opção em Voz e vídeo para nunca ser movido para o canal de ausentes." },
+          { title: "Privacidade e segurança", text: "Revisão geral: canais privados, moderação, sessões e mensagens agendadas ficaram mais protegidos." },
         ],
       },
     ],
