@@ -17,8 +17,8 @@ from google.oauth2 import id_token as google_id_token
 from pydantic import BaseModel, Field
 
 from ..core import (
-    Auth, CurrentUser, check_password, create_session, err, fetch_user, hash_password, new_id, pool,
-    random_token, settings, sha256, user_out,
+    SESSION_DAYS, Auth, CurrentUser, check_password, create_session, err, fetch_user, hash_password, new_id, parse_id,
+    pool, random_token, settings, sha256, sid, user_out,
 )
 
 router = APIRouter(prefix="/auth")
@@ -301,5 +301,55 @@ async def change_password(body: PasswordIn, me: Auth = CurrentUser) -> dict:
     if current_hash and not check_password(current_hash, body.current):
         raise err(400, "Senha atual incorreta.")
     await pool().execute("UPDATE users SET password_hash = $1 WHERE id = $2", hash_password(body.new), me.id)
-    await pool().execute("DELETE FROM sessions WHERE user_id = $1 AND id <> $2", me.id, me.session_id)
+    await end_other_sessions(me)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ aparelhos conectados
+async def end_other_sessions(me: Auth) -> int:
+    """Encerra as outras sessões e fecha na hora as conexões delas."""
+    from ..realtime import hub  # noqa: PLC0415 (evita import circular)
+
+    gone = await pool().fetch("DELETE FROM sessions WHERE user_id = $1 AND id <> $2 RETURNING id", me.id, me.session_id)
+    # avisos de antes de saberem de qual aparelho são: o aparelho daqui se inscreve de novo ao abrir
+    await pool().execute("DELETE FROM push_subscriptions WHERE user_id = $1 AND session_id IS NULL", me.id)
+    await hub.drop_revoked_sessions()
+    return len(gone)
+
+
+@router.get("/sessions")
+async def list_sessions(me: Auth = CurrentUser) -> list[dict]:
+    from ..realtime import hub  # noqa: PLC0415
+
+    rows = await pool().fetch(
+        """SELECT id, user_agent, client, created_at, last_seen FROM sessions
+           WHERE user_id = $1 AND created_at > now() - make_interval(days => $2)
+           ORDER BY id = $3 DESC, last_seen DESC LIMIT 100""",
+        me.id, SESSION_DAYS, me.session_id,
+    )
+    online = set(hub.session_of.values())
+    return [
+        {
+            "id": sid(r["id"]), "user_agent": r["user_agent"], "client": r["client"], "current": r["id"] == me.session_id,
+            "online": r["id"] in online, "created_at": r["created_at"].isoformat(), "last_seen": r["last_seen"].isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@router.delete("/sessions")
+async def end_others(me: Auth = CurrentUser) -> dict:
+    return {"ended": await end_other_sessions(me)}
+
+
+@router.delete("/sessions/{session_id}")
+async def end_session(session_id: str, me: Auth = CurrentUser) -> dict:
+    from ..realtime import hub  # noqa: PLC0415
+
+    target = parse_id(session_id)
+    if target == me.session_id:
+        raise err(400, "Este é o aparelho que você está usando. Para sair dele, use Sair.")
+    if not await pool().fetchval("DELETE FROM sessions WHERE id = $1 AND user_id = $2 RETURNING id", target, me.id):
+        raise err(404, "Esse aparelho já não está conectado.")
+    await hub.drop_revoked_sessions()
     return {"ok": True}

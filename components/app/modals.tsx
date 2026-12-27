@@ -65,6 +65,7 @@ import { saveDevice, savedDevices } from "@/lib/use-call";
 import { pickSavedDevice } from "@/lib/devices";
 import { shareLink } from "@/lib/share";
 import { MicTest } from "@/components/room/mic-test";
+import { DevicesSection } from "./aparelhos";
 import { EventPrefsSection, ServerEventsEditor } from "./efeitos";
 import { Lista } from "@/components/app/lista";
 import { Cor } from "@/components/app/seletores";
@@ -1862,6 +1863,7 @@ function AccountTab() {
           {ok && <p className="text-[13.5px] text-moss">{ok}</p>}
         </form>
       </Section>
+      <DevicesSection />
       <Section title="Seus dados" hint="Um arquivo com seu perfil, servidores, amizades, mensagens que você mandou, figurinhas e emojis.">
         <div className="flex flex-wrap items-center gap-3">
           <ExportButton />

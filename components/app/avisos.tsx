@@ -374,6 +374,8 @@ export function MessageAlerts() {
   // com o app fechado vale o que o aparelho mandou: mudou silêncio ou o aviso de call, manda de novo
   useEffect(() => {
     let t: number | undefined;
+    // ao abrir: a inscrição deste navegador passa para a sessão de agora
+    void syncPush();
     const unsub = useSilence.subscribe((s, prev) => {
       if (s.servers === prev.servers && s.channels === prev.channels && s.call === prev.call) return;
       window.clearTimeout(t);
