@@ -47,7 +47,8 @@ async function run() {
 
       await page.goto(new URL("/test-profile-song", site).href);
       const preference = page.getByRole("checkbox", { name: "Tocar temas dos perfis" });
-      const song = page.getByRole("button", { name: /tema musical/ });
+      const song = page.getByRole("region", { name: "Cartão do perfil" }).getByRole("button", { name: /tema musical/ });
+      const preview = page.getByRole("region", { name: "Prévia manual" }).getByRole("button", { name: "Tocar o tema musical" });
       await page.waitForFunction(() => document.querySelector("input[type=checkbox]")?.checked === false);
       assert.equal(await song.count(), 0);
 
@@ -75,8 +76,32 @@ async function run() {
       await page.waitForFunction(() => window.playerCounts.played === 2);
       await page.getByRole("button", { name: "Fechar perfil" }).click();
       await page.waitForFunction(() => window.playerCounts.destroyed === 2);
+      await preference.uncheck();
+      await preview.waitFor();
+      assert.deepEqual(await page.evaluate(() => window.playerCounts), { created: 2, played: 2, destroyed: 2 });
+
+      // A prévia continua disponível quando o autoplay está desligado e só toca após o clique.
+      await page.evaluate(() => {
+        const Player = window.YT.Player;
+        window.YT.Player = class extends Player {
+          constructor(container, opts) {
+            super(container, { ...opts, events: { onReady: (event) => {
+              window.lateReady = () => opts.events.onReady(event);
+            } } });
+          }
+        };
+      });
+      await preview.click();
+      await page.waitForFunction(() => typeof window.lateReady === "function");
+      await page.evaluate(() => window.lateReady());
+      await page.waitForFunction(() => window.playerCounts.played === 3);
+      if (output) await page.screenshot({ path: `${output}/previa-musical-${width}.png` });
+      await page.getByRole("button", { name: "Fechar prévia" }).click();
+      await page.waitForFunction(() => window.playerCounts.destroyed === 3);
+      await page.evaluate(() => window.lateReady());
+      assert.equal(await page.evaluate(() => window.playerCounts.played), 3);
       assert.deepEqual(errors, []);
-      console.log(`${width}px: preferência, callback tardio, autoplay e desmontagem OK`);
+      console.log(`${width}px: autoplay, prévia por clique, desmontagem e callbacks tardios OK`);
       await page.close();
     }
   } finally {

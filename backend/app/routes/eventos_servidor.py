@@ -161,6 +161,7 @@ async def set_birthday(server_id: str, body: BirthdayIn, me: Auth = CurrentUser)
     await require_member(s, me.id)
     bday = clean_birthday(body.day, body.month)
     async with pool().acquire() as con, con.transaction():
+        # Mesma ordem do job: trava a conta antes de alterar o compartilhamento.
         await con.execute("UPDATE users SET birthday = $2 WHERE id = $1", me.id, bday)
         if body.share and bday:
             await con.execute("INSERT INTO birthday_share (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, me.id)
@@ -194,10 +195,10 @@ async def post_birthdays(now: datetime | None = None) -> int:
     today = today_br(now)
     mmdd = today.strftime("%m-%d")
     servers = await pool().fetch(
-        """SELECT DISTINCT b.server_id FROM birthday_share b
+        """SELECT b.server_id, array_agg(b.user_id) AS candidates FROM birthday_share b
            JOIN users u ON u.id = b.user_id JOIN servers s ON s.id = b.server_id
            JOIN members m ON m.server_id = b.server_id AND m.user_id = b.user_id
-           WHERE s.birthdays_on AND u.birthday = $1""",
+           WHERE s.birthdays_on AND u.birthday = $1 GROUP BY b.server_id""",
         mmdd,
     )
     sent = 0
@@ -205,14 +206,21 @@ async def post_birthdays(now: datetime | None = None) -> int:
         server_id = server["server_id"]
         try:
             async with pool().acquire() as con, con.transaction():
-                # Confere preferências e participação atuais antes de reservar a entrega.
+                # Trava as contas antes do compartilhamento, como em set_birthday.
+                # A segunda consulta lê o consentimento depois de qualquer edição que nos fez esperar.
+                users = await con.fetch(
+                    "SELECT id FROM users WHERE id = ANY($1::bigint[]) AND birthday = $2 ORDER BY id FOR SHARE",
+                    server["candidates"], mmdd,
+                )
+                if not users:
+                    continue
                 people = await con.fetch(
                     """SELECT u.id, u.display_name FROM birthday_share b
                        JOIN users u ON u.id = b.user_id JOIN servers s ON s.id = b.server_id
                        JOIN members m ON m.server_id = b.server_id AND m.user_id = b.user_id
-                       WHERE b.server_id = $1 AND s.birthdays_on AND u.birthday = $2
-                       ORDER BY u.id FOR SHARE OF b, u, s, m""",
-                    server_id, mmdd,
+                       WHERE b.server_id = $1 AND s.birthdays_on AND b.user_id = ANY($2::bigint[])
+                       ORDER BY u.id FOR SHARE OF b, s, m""",
+                    server_id, [u["id"] for u in users],
                 )
                 cid = await _open_text_channel(server_id, con=con) if people else None
                 if cid is None:

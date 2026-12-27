@@ -199,7 +199,7 @@ type ThemeSongProps = {
 
 export function ThemeSong(props: ThemeSongProps) {
   const { prefs } = useVoice();
-  if (!prefs.profileSongs) return null;
+  if (!prefs.profileSongs && props.autoplay !== false) return null;
   return <ThemeSongPlayer {...props} joinVolume={prefs.joinVolume ?? 0.7} />;
 }
 
