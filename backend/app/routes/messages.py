@@ -134,6 +134,33 @@ async def emit(channel_id: int, visible_to: int | None, event: str, data: Any) -
         await hub.to_channel(channel_id, event, data)
 
 
+async def persist_webhook_message(
+    con: Any, mid: int, channel_id: int, webhook_id: int, name: str, content: str, *,
+    visible_to: int | None = None, avatar: str = "", ext: str = "",
+    attachments: list | None = None, embeds: list | None = None,
+) -> bool:
+    """Grava com a conexão do chamador para poder participar da transação dele."""
+    expires = datetime.now(timezone.utc) + EPHEMERAL_TTL if visible_to is not None else None
+    created = await con.fetchval(
+        """INSERT INTO messages (id, channel_id, author_id, content, kind, webhook_id, author_name, visible_to, expires_at, author_avatar, author_ext, attachments, embeds)
+           VALUES ($1,$2,NULL,$3,'default',$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO NOTHING RETURNING true""",
+        mid, channel_id, content, webhook_id, name, visible_to, expires, avatar, ext, json.dumps(attachments or []), json.dumps(embeds or []),
+    )
+    if created and visible_to is None:
+        await con.execute("UPDATE channels SET last_message_id = $1 WHERE id = $2", mid, channel_id)
+    return bool(created)
+
+
+async def publish_webhook_message(mid: int, channel_id: int, visible_to: int | None = None, *, created: bool = True) -> dict:
+    """Entrega o evento somente depois do commit da mensagem."""
+    msg = await message_by_id(mid, visible_to or 0)
+    if msg is None:
+        raise RuntimeError("Mensagem do webhook indisponível.")
+    if created:
+        await emit(channel_id, visible_to, "message_create", msg)
+    return msg
+
+
 async def post_webhook_message(
     channel_id: int, webhook_id: int, name: str, content: str, *, visible_to: int | None = None,
     avatar: str = "", ext: str = "", attachments: list | None = None, embeds: list | None = None,
@@ -141,24 +168,11 @@ async def post_webhook_message(
 ) -> dict:
     """Mensagem de bot/webhook. Com message_id reservado antes, mandar de novo não duplica (devolve a que já existe)."""
     mid = message_id or new_id()
-    expires = datetime.now(timezone.utc) + EPHEMERAL_TTL if visible_to is not None else None
-    created = await pool().fetchval(
-        """INSERT INTO messages (id, channel_id, author_id, content, kind, webhook_id, author_name, visible_to, expires_at, author_avatar, author_ext, attachments, embeds)
-           VALUES ($1,$2,NULL,$3,'default',$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (id) DO NOTHING RETURNING true""",
-        mid, channel_id, content, webhook_id, name, visible_to, expires, avatar, ext, json.dumps(attachments or []), json.dumps(embeds or []),
+    created = await persist_webhook_message(
+        pool(), mid, channel_id, webhook_id, name, content, visible_to=visible_to,
+        avatar=avatar, ext=ext, attachments=attachments, embeds=embeds,
     )
-    if not created:
-        old = await message_by_id(mid, visible_to or 0)
-        if old is None:
-            raise RuntimeError("id de mensagem já usado por outra conversa")
-        return old  # já foi entregue numa tentativa anterior
-    if visible_to is None:
-        await pool().execute("UPDATE channels SET last_message_id = $1 WHERE id = $2", mid, channel_id)
-    msg = await message_by_id(mid, visible_to or 0)
-    assert msg
-    await emit(channel_id, visible_to, "message_create", msg)
-    return msg
-
+    return await publish_webhook_message(mid, channel_id, visible_to, created=created)
 
 async def fetch_messages(where: str, *args: Any, viewer: int, limit: int = 50) -> list[dict]:
     rows = await pool().fetch(f"{SELECT_MESSAGES} WHERE {where} ORDER BY m.id DESC LIMIT {int(limit)}", *args)

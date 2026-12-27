@@ -73,3 +73,56 @@ async def test_server_events_and_birthdays():
             # com o aniversário desligado no servidor, some da tela
             await client.put(f"/servers/{s}/eventos", headers=ha, json={**body, "birthdays_on": False})
             assert (await client.get(f"/servers/{s}", headers=ha)).json()["birthdays_today"] == []
+
+
+@pytest.mark.asyncio
+async def test_birthday_retry_after_missing_channel_and_failed_commit(monkeypatch):
+    import asyncio
+
+    from app import core
+    from app.main import app
+    from app.routes import eventos_servidor as ev, messages
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            tag = core.new_id()
+            session = (await client.post("/auth/register", json={
+                "email": f"retry-{tag}@example.invalid", "username": f"bday{tag % 10**8}",
+                "display_name": "Pessoa do retry", "password": "correct horse battery staple",
+            })).json()
+            headers = {"Authorization": f"Bearer {session['token']}"}
+            sid = (await client.post("/servers", headers=headers, json={"name": "Turma retry"})).json()["id"]
+            s = int(sid)
+            when = datetime(2032, 2, 29, 15, tzinfo=timezone.utc)
+            await client.put(f"/servers/{sid}/aniversario", headers=headers, json={"day": 29, "month": 2, "share": True})
+
+            db = core.pool()
+            cid = await ev._open_text_channel(s)
+            assert cid is not None
+            await db.execute("UPDATE channels SET view_roles = ARRAY[1]::bigint[] WHERE server_id = $1", s)
+            assert await ev.post_birthdays(when) == 0
+            assert await db.fetchval("SELECT count(*) FROM birthday_posts WHERE server_id = $1", s) == 0
+            await db.execute("UPDATE channels SET view_roles = '{}' WHERE id = $1", cid)
+
+            persist = messages.persist_webhook_message
+
+            async def fail_after_insert(*args, **kwargs):
+                await persist(*args, **kwargs)
+                raise RuntimeError("falha transitória antes do commit")
+
+            async def publication_count():
+                return await db.fetchval(
+                    "SELECT count(*) FROM messages WHERE channel_id = $1 AND content LIKE '%Pessoa do retry%'", cid
+                )
+
+            with monkeypatch.context() as patch:
+                patch.setattr(messages, "persist_webhook_message", fail_after_insert)
+                assert await ev.post_birthdays(when) == 0
+            assert await publication_count() == 0
+            assert await db.fetchval("SELECT count(*) FROM birthday_posts WHERE server_id = $1", s) == 0
+
+            results = await asyncio.gather(ev.post_birthdays(when), ev.post_birthdays(when))
+            assert sorted(results) == [0, 1]
+            assert await ev.post_birthdays(when) == 0
+            assert await publication_count() == 1
+            assert await db.fetchval("SELECT count(*) FROM birthday_posts WHERE server_id = $1", s) == 1

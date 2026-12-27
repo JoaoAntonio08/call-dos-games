@@ -87,3 +87,24 @@ async def test_guide_flow():
             assert (await client.put(f"/servers/{s}/guia/canais", headers=hb, json={"hidden_categories": [cat]})).json()["hidden_categories"] == [cat]
             assert (await client.get(f"/servers/{s}/guia", headers=hb)).json()["mine"]["hidden_categories"] == [cat]
             assert (await client.get(f"/servers/{s}/guia", headers=ha)).json()["mine"]["hidden_categories"] == []
+
+            # A edição administrativa não pode transformar um cargo vinculado em moderador.
+            rid = red["role_ids"][0]
+            change = {"name": "Nome não aplicado", "perms": ["moderar_voz"]}
+            assert (await client.patch(f"/roles/{rid}", headers=ha, json=change)).status_code == 400
+            roles = (await mine()).json()["roles"]
+            assert next(r for r in roles if r["id"] == rid)["name"] == "Vermelho"
+
+            # Um guia legado pode já conter um cargo cuja permissão mudou.
+            picks_before = (await client.get(f"/servers/{s}/guia", headers=hb)).json()["mine"]
+            roles_before = await roles_of_b()
+            await core.pool().execute("UPDATE roles SET perms = $1 WHERE id = $2", ["moderar_voz"], int(rid))
+            response = await client.post(f"/servers/{s}/guia/respostas", headers=hb, json={"picks": [red["id"]]})
+            assert response.status_code == 400
+            assert await roles_of_b() == roles_before
+            assert (await client.get(f"/servers/{s}/guia", headers=hb)).json()["mine"] == picks_before
+
+            assert (await client.patch(f"/roles/{rid}", headers=ha, json={"perms": ["musica"]})).status_code == 200
+            response = await client.post(f"/servers/{s}/guia/respostas", headers=hb, json={"picks": [red["id"]]})
+            assert response.status_code == 200
+            assert await roles_of_b() == {rid, extra}
