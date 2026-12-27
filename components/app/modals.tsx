@@ -66,6 +66,7 @@ import { pickSavedDevice } from "@/lib/devices";
 import { shareLink } from "@/lib/share";
 import { MicTest } from "@/components/room/mic-test";
 import { EventPrefsSection, ServerEventsEditor } from "./efeitos";
+import { Lista } from "@/components/app/lista";
 
 export function Modals() {
   const modal = useUI((s) => s.modal);
@@ -235,11 +236,11 @@ function Invite({ server }: { server: Server }) {
         <FormError>{error}</FormError>
         <div className="mt-4 flex items-center gap-2 text-[13px] text-oat/55">
           Vale por
-          <select value={String(expires)} onChange={(e) => setExpires(e.target.value === "null" ? null : Number(e.target.value))} className="rounded-[8px] bg-cocoa-0 px-2 py-1 text-oat outline-none">
+          <Lista value={String(expires)} onChange={(e) => setExpires(e.target.value === "null" ? null : Number(e.target.value))} className="rounded-[8px] bg-cocoa-0 px-2 py-1 text-oat outline-none">
             <option value="24">1 dia</option>
             <option value="168">7 dias</option>
             <option value="null">para sempre</option>
-          </select>
+          </Lista>
         </div>
         {code && <ActiveInvites server={server} current={code} />}
       </div>
@@ -364,14 +365,14 @@ function CreateChannel({ server, type: initial, categoryId }: { server: Server; 
         {categories.length > 0 && (
           <label className="mt-4 block">
             <span className="mb-1.5 block text-[13px] font-semibold text-oat/70">Categoria</span>
-            <select className="field h-10 text-[14px]" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <Lista className="field h-10 text-[14px]" value={category} onChange={(e) => setCategory(e.target.value)}>
               <option value="">Sem categoria (no topo)</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
-            </select>
+            </Lista>
           </label>
         )}
         <FormError>{error}</FormError>
@@ -2178,7 +2179,7 @@ function VoiceTab() {
           devices[k].length ? (
             <label key={k} className="mb-3 block">
               <span className="mb-1 block text-[13px] text-oat/60">{label}</span>
-              <select
+              <Lista
                 className="field h-10 !py-0"
                 defaultValue={room?.getActiveDevice(k) ?? pickSavedDevice(savedDevices()[k], devices[k]) ?? ""}
                 onChange={(e) => {
@@ -2191,7 +2192,7 @@ function VoiceTab() {
                     {d.label || `${label} ${i + 1}`}
                   </option>
                 ))}
-              </select>
+              </Lista>
             </label>
           ) : null,
         )}
@@ -2699,14 +2700,14 @@ function ServerEngagement({ server }: { server: Server }) {
     <div className="max-w-xl">
       <H>Engajamento</H>
       <Section title="Mensagens do sistema" hint="Onde o app avisa quem chegou e quem saiu.">
-        <select value={server.system_channel ?? ""} onChange={(e) => void patch({ system_channel: e.target.value })} aria-label="Canal de mensagens do sistema" className="field h-10 text-[14px]">
+        <Lista value={server.system_channel ?? ""} onChange={(e) => void patch({ system_channel: e.target.value })} aria-label="Canal de mensagens do sistema" className="field h-10 text-[14px]">
           <option value="">Primeiro canal de texto{texts[0] ? ` (#${texts[0].name})` : ""}</option>
           {texts.map((c) => (
             <option key={c.id} value={c.id}>
               #{c.name}
             </option>
           ))}
-        </select>
+        </Lista>
         <div className="mt-3 divide-y divide-oat/[0.06] rounded-[14px] bg-cocoa-3 px-4">
           {(
             [
@@ -2727,14 +2728,14 @@ function ServerEngagement({ server }: { server: Server }) {
       </Section>
       <WelcomeLines server={server} onSave={(welcome_lines) => patch({ welcome_lines }).then(() => toast("Boas-vindas salvas."))} />
       <Section title="Canal de ausentes" hint="Quem fica em silêncio e sem mexer no app por esse tempo numa call vai para este canal sozinho.">
-        <select value={server.afk_channel ?? ""} onChange={(e) => void patch({ afk_channel: e.target.value })} aria-label="Canal de ausentes" className="field h-10 text-[14px]">
+        <Lista value={server.afk_channel ?? ""} onChange={(e) => void patch({ afk_channel: e.target.value })} aria-label="Canal de ausentes" className="field h-10 text-[14px]">
           <option value="">Sem canal de ausentes</option>
           {voices.map((c) => (
             <option key={c.id} value={c.id}>
               🔊 {c.name}
             </option>
           ))}
-        </select>
+        </Lista>
         {server.afk_channel && (
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-[13px] text-oat/55">Depois de</span>
@@ -3057,10 +3058,10 @@ function DiscordTemplateTab({ server }: { server: Server }) {
           </div>
           <label className="flex items-center gap-2 text-[13px] text-oat">
             Modo
-            <select className="field" value={mode} onChange={(event) => setMode(event.target.value as "add" | "replace")}>
+            <Lista className="field" value={mode} onChange={(event) => setMode(event.target.value as "add" | "replace")}>
               <option value="add">Adicionar sem duplicar</option>
               <option value="replace">Substituir canais vazios</option>
-            </select>
+            </Lista>
           </label>
           <p className="text-[13px] text-oat/60">{selected.length} selecionados. {mode === "replace" ? `${server.channels.length} canais atuais serão verificados antes da substituição.` : "Canais existentes com o mesmo nome serão preservados."}</p>
           <button type="button" className="btn-ember px-4" disabled={busy || selected.length === 0} onClick={() => void runImport()}>{busy ? "Aguarde…" : "Confirmar importação"}</button>

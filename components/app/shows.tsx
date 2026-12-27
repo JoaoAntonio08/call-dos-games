@@ -7,6 +7,7 @@ import { loadShows, setShows, useStore, useUser } from "@/lib/store";
 import { ask, toast, useUI } from "@/lib/ui";
 import { agoOf } from "@/lib/format";
 import type { Server, Show, ShowKind, ShowStatus, User } from "@/lib/types";
+import { Lista } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* Onde paramos: a lista do que a turma está assistindo/jogando         */
@@ -212,13 +213,13 @@ function AddShow({ serverId }: { serverId: string }) {
         onChange={(e) => setTitle(e.target.value)}
         aria-label="Nome"
       />
-      <select className="field h-11 !w-auto flex-1 !bg-cocoa-0" value={kind} onChange={(e) => setKind(e.target.value as ShowKind)} aria-label="Tipo">
+      <Lista className="field h-11 !w-auto flex-1 !bg-cocoa-0" value={kind} onChange={(e) => setKind(e.target.value as ShowKind)} aria-label="Tipo">
         {KINDS.map((k) => (
           <option key={k.id} value={k.id}>
             {k.label}
           </option>
         ))}
-      </select>
+      </Lista>
       <input
         className="field h-11 !w-32 flex-none !bg-cocoa-0"
         inputMode="numeric"
@@ -336,13 +337,13 @@ function EditShow({ show, serverId, onDone }: { show: Show; serverId: string; on
     <li className="py-4">
       <form onSubmit={submit} className="grid gap-2 rounded-[14px] border border-oat/[0.08] bg-cocoa-2 p-3 sm:grid-cols-6">
         <input className="field h-10 sm:col-span-4" value={f.title} maxLength={120} onChange={(e) => setF({ ...f, title: e.target.value })} aria-label="Nome" />
-        <select className="field h-10 sm:col-span-2" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as ShowKind })} aria-label="Tipo">
+        <Lista className="field h-10 sm:col-span-2" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as ShowKind })} aria-label="Tipo">
           {KINDS.map((k) => (
             <option key={k.id} value={k.id}>
               {k.label}
             </option>
           ))}
-        </select>
+        </Lista>
         <label className="text-[12px] text-oat/50 sm:col-span-2">
           Temporada
           <input className="field mt-1 h-10" inputMode="numeric" value={f.season} onChange={(e) => setF({ ...f, season: num(e.target.value) })} />

@@ -8,6 +8,7 @@ import { BONUSES, FIELD_POS, crestTeam, money, pts, type Bonus, type DuelSide, t
 import type { Server } from "@/lib/types";
 import { Avatar, CloseButton, FormError, Modal, Section, Tip } from "../bits";
 import { Crest, Pitch, type SlotData } from "./campo";
+import { Lista } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* Ranking da liga                                                      */
@@ -65,7 +66,7 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
             <span className="size-1.5 animate-pulse rounded-full bg-[#ff5b5b]" /> parcial ao vivo
           </span>
         )}
-        <select
+        <Lista
           value={data.shown_round ?? ""}
           onChange={(e) => setRound(e.target.value ? Number(e.target.value) : null)}
           className="rounded-[8px] bg-cocoa-0/60 px-2 py-1 text-[13px] ring-1 ring-white/[0.06]"
@@ -77,7 +78,7 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
               {r}
             </option>
           ))}
-        </select>
+        </Lista>
       </div>
       {data.people.length === 0 ? (
         <p className="mt-6 text-[14px] text-oat/45">Ninguém montou o time ainda. Seja o primeiro!</p>
@@ -329,14 +330,14 @@ export function ConfigPanel({ server, league, onSaved }: { server: Server; leagu
         </div>
       </Section>
       <Section title="Resumo da rodada" hint="Quando a rodada fecha, o Fantasy posta neste canal o mito, o lanterna, o capitão que zerou e quem mais subiu. No fim da temporada, o campeão vai para o Hall da Fama.">
-        <select value={channel} onChange={(e) => setChannel(e.target.value)} className="w-full rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] outline-none ring-1 ring-white/[0.06] focus:ring-ember/60">
+        <Lista value={channel} onChange={(e) => setChannel(e.target.value)} className="w-full rounded-[10px] bg-cocoa-0/60 px-3 py-2 text-[14px] outline-none ring-1 ring-white/[0.06] focus:ring-ember/60">
           <option value="">Primeiro canal de texto ({textChannels[0] ? `#${textChannels[0].name}` : "nenhum"})</option>
           {textChannels.map((c) => (
             <option key={c.id} value={c.id}>
               #{c.name}
             </option>
           ))}
-        </select>
+        </Lista>
       </Section>
       <FormError>{error}</FormError>
       <button type="button" onClick={save} disabled={busy} className="press mt-4 rounded-[10px] bg-ember px-5 py-2 text-[14px] font-semibold text-white disabled:opacity-50">

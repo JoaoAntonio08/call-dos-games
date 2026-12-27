@@ -1,0 +1,23 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const files = ["app", "components"].flatMap((dir) =>
+  (readdirSync(join(root, dir), { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx")).map((f) => join(dir, f)),
+);
+
+test("nenhuma lista padrão do navegador: use <Lista>", () => {
+  assert.ok(files.length > 50);
+  assert.deepEqual(files.filter((f) => /<select[\s>]/.test(readFileSync(join(root, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))), []);
+});
+
+test("toda barra de arrastar tem o estilo do app: use <Barra> ou a classe range", () => {
+  const plain = files.flatMap((f) => {
+    const tags = readFileSync(join(root, f), "utf8").match(/<input\b(?:(?!\/>)[\s\S])*?\/>/g) ?? [];
+    return tags.filter((t) => t.includes('type="range"') && !/className=["{`\s]*range\b/.test(t)).map(() => f);
+  });
+  assert.deepEqual(plain, []);
+});

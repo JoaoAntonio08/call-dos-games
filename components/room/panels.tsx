@@ -6,6 +6,7 @@ import { FREE_TIER_GB, RESOLUTIONS, aboveCap, bitrateFor, clampResolution, gbPer
 import { parseYouTube } from "@/lib/use-youtube-sync";
 import { MicTest } from "./mic-test";
 import { VOICE_FX, currentVoiceFx, setVoiceFx, type VoiceFx } from "@/lib/voice-fx";
+import { Lista } from "@/components/app/lista";
 
 /** Folha de papel presa no topo do dock. */
 export function Panel({
@@ -356,7 +357,7 @@ export function DevicesPanel({ room, onClose }: { room: Room; onClose: () => voi
       {kinds.length === 0 && <p className="mt-5 text-[13px] opacity-60">Nenhum dispositivo liberado ainda.</p>}
       {kinds.map((k, i) => (
         <Field key={k} n={String(i + 1).padStart(2, "0")} label={KIND_LABEL[k]}>
-          <select
+          <Lista
             value={active[k]}
             onChange={async (e) => {
               const id = e.target.value;
@@ -371,7 +372,7 @@ export function DevicesPanel({ room, onClose }: { room: Room; onClose: () => voi
                 {d.label || `${KIND_LABEL[k]} ${j + 1}`}
               </option>
             ))}
-          </select>
+          </Lista>
         </Field>
       ))}
       <VoiceFxPicker room={room} />

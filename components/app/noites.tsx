@@ -10,6 +10,7 @@ import { chime, useVoice } from "@/lib/voice";
 import type { Server, User } from "@/lib/types";
 import { Avatar, FormError } from "./bits";
 import { askNotifications } from "./hype";
+import { Lista } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* Noite da turma: evento marcado, lembrete, call pronta e presença     */
@@ -479,54 +480,54 @@ function NoiteForm({ server, noite, onDone }: { server: Server; noite: Noite | n
         </label>
         <label className="block text-[13px] text-oat/60">
           Duração
-          <select className="field mt-1.5" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
+          <Lista className="field mt-1.5" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
             {[60, 90, 120, 180, 240, 300, 360].map((m) => (
               <option key={m} value={m}>
                 {m % 60 ? `${Math.floor(m / 60)}h30` : `${m / 60} ${m === 60 ? "hora" : "horas"}`}
               </option>
             ))}
-          </select>
+          </Lista>
         </label>
         <label className="block text-[13px] text-oat/60">
           Sala de voz
-          <select className="field mt-1.5" value={voice} onChange={(e) => setVoice(e.target.value)} required>
+          <Lista className="field mt-1.5" value={voice} onChange={(e) => setVoice(e.target.value)} required>
             {voices.map((c) => (
               <option key={c.id} value={c.id}>
                 🔊 {c.name}
               </option>
             ))}
-          </select>
+          </Lista>
         </label>
         <label className="block text-[13px] text-oat/60">
           Avisos no canal
-          <select className="field mt-1.5" value={text} onChange={(e) => setText(e.target.value)}>
+          <Lista className="field mt-1.5" value={text} onChange={(e) => setText(e.target.value)}>
             {texts.map((c) => (
               <option key={c.id} value={c.id}>
                 #{c.name}
               </option>
             ))}
-          </select>
+          </Lista>
         </label>
         <label className="block text-[13px] text-oat/60">
           O que vai rolar
-          <select className="field mt-1.5" value={activity} onChange={(e) => setActivity(e.target.value as Noite["activity"])}>
+          <Lista className="field mt-1.5" value={activity} onChange={(e) => setActivity(e.target.value as Noite["activity"])}>
             {(Object.keys(ACTIVITY) as Noite["activity"][]).map((k) => (
               <option key={k} value={k}>
                 {ACTIVITY_ICON[k]} {ACTIVITY[k]}
               </option>
             ))}
-          </select>
+          </Lista>
         </label>
         <label className="block text-[13px] text-oat/60">
           Lembrete
-          <select className="field mt-1.5" value={remind} onChange={(e) => setRemind(Number(e.target.value))}>
+          <Lista className="field mt-1.5" value={remind} onChange={(e) => setRemind(Number(e.target.value))}>
             <option value={0}>Sem lembrete</option>
             <option value={15}>15 min antes</option>
             <option value={30}>30 min antes</option>
             <option value={60}>1 hora antes</option>
             <option value={180}>3 horas antes</option>
             <option value={1440}>1 dia antes</option>
-          </select>
+          </Lista>
         </label>
         {needsMedia && (
           <label className="block text-[13px] text-oat/60 sm:col-span-2">

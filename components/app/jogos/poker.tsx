@@ -4,6 +4,7 @@ import { useState } from "react";
 import { gameAct, type GameView } from "../minigames";
 import { CardBack, CardSlot, Chips, Felt, PlayingCard, SeatBadge, seatAt } from "./mesa";
 import { withNames } from "./sem-piedade";
+import { Barra } from "@/components/app/lista";
 
 /* Poker (Texas Hold'em) com fichas de brincadeira: a mesa, as suas cartas e a barra de apostas. */
 
@@ -154,14 +155,13 @@ export function PokerView({ channelId, g, me, name }: { channelId: string; g: Ga
               </div>
               {maxTo > current && minTo < maxTo && (
                 <div className="mt-2 flex items-center gap-2">
-                  <input
-                    type="range"
+                  <Barra
                     min={minTo}
                     max={maxTo}
                     step={blinds[1] / 2}
                     value={to}
                     onChange={(e) => setTo(clamp(Number(e.target.value)))}
-                    className="min-w-0 flex-1 accent-ember"
+                    className="min-w-0 flex-1 text-oat"
                     aria-label="Valor da aposta"
                   />
                   {[

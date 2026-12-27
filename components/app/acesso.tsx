@@ -13,6 +13,7 @@ import { shareLink } from "@/lib/share";
 import { ask, toast } from "@/lib/ui";
 import type { Server } from "@/lib/types";
 import { Avatar, Section } from "./bits";
+import { Lista } from "@/components/app/lista";
 
 function Title({ children, sub, right }: { children: React.ReactNode; sub?: React.ReactNode; right?: React.ReactNode }) {
   return (
@@ -193,24 +194,24 @@ function NewInvite({ server, onDone }: { server: Server; onDone: () => void }) {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-[12.5px] font-semibold text-oat/60">
           Expira depois de
-          <select value={String(hours)} onChange={(e) => setHours(e.target.value === "null" ? null : Number(e.target.value))} className="field mt-1 h-10 text-[14px] font-normal">
+          <Lista value={String(hours)} onChange={(e) => setHours(e.target.value === "null" ? null : Number(e.target.value))} className="field mt-1 h-10 text-[14px] font-normal">
             <option value="1">1 hora</option>
             <option value="24">1 dia</option>
             <option value="168">7 dias</option>
             <option value="720">30 dias</option>
             <option value="null">Nunca</option>
-          </select>
+          </Lista>
         </label>
         <label className="text-[12.5px] font-semibold text-oat/60">
           Número máximo de usos
-          <select value={String(maxUses)} onChange={(e) => setMaxUses(e.target.value === "null" ? null : Number(e.target.value))} className="field mt-1 h-10 text-[14px] font-normal">
+          <Lista value={String(maxUses)} onChange={(e) => setMaxUses(e.target.value === "null" ? null : Number(e.target.value))} className="field mt-1 h-10 text-[14px] font-normal">
             <option value="null">Sem limite</option>
             {[1, 5, 10, 25, 50, 100].map((n) => (
               <option key={n} value={n}>
                 {n} {n === 1 ? "uso" : "usos"}
               </option>
             ))}
-          </select>
+          </Lista>
         </label>
       </div>
       <p className="mt-4 text-[12.5px] font-semibold text-oat/60">Cargos para quem entrar por este convite</p>

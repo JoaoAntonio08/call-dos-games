@@ -6,6 +6,7 @@ import { api, errorText, upload } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { openModal, toast } from "@/lib/ui";
 import type { Attachment, Gif, Sticker } from "@/lib/types";
+import { Lista } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* coleção de figurinhas (fica em memória enquanto o app está aberto)  */
@@ -336,7 +337,7 @@ function StickerEditor({ s, folders, onClose }: { s: Sticker; folders: string[];
         {newFolder ? (
           <input value={folder} onChange={(e) => setFolder(e.target.value)} maxLength={24} placeholder="Nome da pasta nova" className="field h-9 flex-1 text-[13.5px]" aria-label="Nome da pasta nova" autoFocus />
         ) : (
-          <select
+          <Lista
             value={folder}
             onChange={(e) => {
               if (e.target.value === NEW_FOLDER) {
@@ -354,7 +355,7 @@ function StickerEditor({ s, folders, onClose }: { s: Sticker; folders: string[];
               </option>
             ))}
             <option value={NEW_FOLDER}>+ Pasta nova…</option>
-          </select>
+          </Lista>
         )}
         <button type="submit" className="btn-ember h-9 shrink-0 px-3 text-[13px]">
           Salvar

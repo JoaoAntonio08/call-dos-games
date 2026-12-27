@@ -257,6 +257,8 @@ export function Popover({
   useEffect(() => {
     if (!anchor) return;
     const onDown = (e: MouseEvent) => {
+      // a lista (<Lista>) aberta aqui dentro mora fora do popover: escolher nela não é clicar fora
+      if ((e.target as Element).closest?.("[data-lista]")) return;
       if (ref.current && !ref.current.contains(e.target as Node)) onClose();
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();

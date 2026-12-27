@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, Minus, Plus, Search, X } from "
 import { api, errorText } from "@/lib/api";
 import { POS_NAME, POS_SHORT, SCOUTS, money, pts, type Game, type Market, type Player, type PlayerHistory, type Pos, type Team } from "@/lib/fantasy";
 import { Crest } from "./campo";
+import { Lista } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* Mercado: filtros fixos no topo, lista que rola dentro do painel.     */
@@ -143,7 +144,7 @@ export function MarketList({
               </button>
             )}
           </label>
-          <select
+          <Lista
             value={team}
             onChange={(e) => setTeam(e.target.value ? Number(e.target.value) : "")}
             className="w-[42%] min-w-0 max-w-[190px] rounded-[10px] bg-cocoa-0/60 px-2.5 py-2 text-[13.5px] ring-1 ring-white/[0.06]"
@@ -155,7 +156,7 @@ export function MarketList({
                 {t.name}
               </option>
             ))}
-          </select>
+          </Lista>
         </div>
         {editable && cash !== undefined && (
           <div className="flex items-center justify-between gap-2 text-[12.5px]">
@@ -194,7 +195,7 @@ export function MarketList({
           </button>
         ))}
         {/* no celular, a ordem fica num seletor */}
-        <select
+        <Lista
           value={`${sort.key}:${sort.desc ? "d" : "a"}`}
           onChange={(e) => {
             const [key, d] = e.target.value.split(":");
@@ -209,7 +210,7 @@ export function MarketList({
           <option value="last:d">Última rodada</option>
           <option value="variation:d">Mais valorizou</option>
           <option value="mv:a">Menor mín. p/ valorizar</option>
-        </select>
+        </Lista>
         <span className="hidden sm:block" />
       </div>
 

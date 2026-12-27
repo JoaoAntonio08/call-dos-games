@@ -14,6 +14,7 @@ import { ask, closeModal, openModal, toast, useUI } from "@/lib/ui";
 import { loadGuideMine, SAFE_PERMS, setGuideMine, useGuideMine } from "@/lib/guia";
 import type { Guide, GuideMine, GuideQuestion, Role, Server } from "@/lib/types";
 import { CloseButton, FormError, Modal, Section, ServerIcon, Toggle } from "./bits";
+import { Lista } from "@/components/app/lista";
 
 const EMPTY: GuideMine = { picks: [], hidden_categories: [], done: false };
 
@@ -427,22 +428,22 @@ function BirthdayStep({ value, onChange, serverName }: { value: { day: number; m
       <h2 className="text-[15.5px] font-semibold">🎂 Quando é o seu aniversário?</h2>
       <p className="mb-3 mt-0.5 text-[12.5px] text-oat/45">Opcional. Só o dia e o mês, sem o ano. No dia, a turma vê e o Call dos Games dá parabéns.</p>
       <div className="flex gap-2">
-        <select value={value.day} onChange={(e) => onChange({ day: Number(e.target.value) })} className="field h-10 w-[88px]!" aria-label="Dia">
+        <Lista value={value.day} onChange={(e) => onChange({ day: Number(e.target.value) })} className="field h-10 w-[88px]!" aria-label="Dia">
           <option value={0}>Dia</option>
           {Array.from({ length: days }, (_, i) => (
             <option key={i + 1} value={i + 1}>
               {i + 1}
             </option>
           ))}
-        </select>
-        <select value={value.month} onChange={(e) => onChange({ month: Number(e.target.value), day: Math.min(value.day, new Date(2024, Number(e.target.value), 0).getDate() || 31) })} className="field h-10 flex-1" aria-label="Mês">
+        </Lista>
+        <Lista value={value.month} onChange={(e) => onChange({ month: Number(e.target.value), day: Math.min(value.day, new Date(2024, Number(e.target.value), 0).getDate() || 31) })} className="field h-10 flex-1" aria-label="Mês">
           <option value={0}>Mês</option>
           {MONTHS.map((m, i) => (
             <option key={m} value={i + 1}>
               {m}
             </option>
           ))}
-        </select>
+        </Lista>
         {(value.day > 0 || value.month > 0) && (
           <button type="button" onClick={() => onChange({ day: 0, month: 0 })} className="btn-quiet h-10 px-3 text-[13px]">
             Limpar
@@ -574,7 +575,7 @@ export function GuideEditor({ server }: { server: Server }) {
                           );
                         })}
                         {o.role_ids.length < 5 && (
-                          <select
+                          <Lista
                             className="h-7 rounded-full border border-dashed border-oat/20 bg-transparent px-2.5 text-[12.5px] text-oat/60 hover:border-oat/40"
                             value=""
                             aria-label="Dar cargo"
@@ -586,7 +587,7 @@ export function GuideEditor({ server }: { server: Server }) {
                                 {r.name}
                               </option>
                             ))}
-                          </select>
+                          </Lista>
                         )}
                       </div>
                     </li>

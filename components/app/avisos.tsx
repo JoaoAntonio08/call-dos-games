@@ -10,6 +10,7 @@ import { clientKind, markRead, nameInChannel, useStore } from "@/lib/store";
 import { toast, useRoute } from "@/lib/ui";
 import type { Media, Message, User } from "@/lib/types";
 import { Avatar, Toggle } from "./bits";
+import { Barra } from "@/components/app/lista";
 
 /* ------------------------------------------------------------------ */
 /* Avisos de mensagem: som e pop-up por tipo, silenciar, marcar lida    */
@@ -502,15 +503,14 @@ export function NotificationsTab() {
           <span className="mb-1.5 flex justify-between text-[13px] font-medium text-oat/80">
             Volume <span className="text-oat/45">{Math.round(sil.volume * 100)}%</span>
           </span>
-          <input
-            type="range"
+          <Barra
             min={0}
             max={1}
             step={0.05}
             value={sil.volume}
             onChange={(e) => save({ volume: Number(e.target.value) })}
             onPointerUp={() => playAlert(sil.dmSound, sil.volume)}
-            className="w-full accent-[var(--color-ember)]"
+            className="w-full text-oat"
             aria-label="Volume dos avisos"
           />
         </label>
