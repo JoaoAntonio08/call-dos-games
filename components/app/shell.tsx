@@ -101,17 +101,7 @@ export function Shell() {
     useUI.setState({ navOpen: false });
   }, [route.kind, navSpot]);
 
-  // cor do servidor tinge o app inteiro (inclusive modais e cartões, que abrem fora desta árvore)
   const tint = server?.accent;
-  useEffect(() => {
-    const vars = accentVars(tint) as Record<string, string> | undefined;
-    if (!vars) return;
-    const root = document.documentElement.style;
-    for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
-    return () => {
-      for (const k of Object.keys(vars)) root.removeProperty(k);
-    };
-  }, [tint]);
 
   // aparência: estilizado (vidro tingido) ou normal; a cor do vidro é a escolhida, a do perfil ou a do servidor
   const lookStyle = useLook((s) => s.style);
@@ -124,18 +114,20 @@ export function Shell() {
     root.dataset.look = lookStyle === "estilizado" ? "glass" : "plain";
     root.style.setProperty("--glass-tint", tintColor(lookTint, tint, myAccent));
   }, [lookStyle, lookTint, tint, myAccent]);
-  // densidade e cor de destaque do tema (Aparência); sem destaque, volta a cor padrão do app
   useEffect(() => {
-    const root = document.documentElement;
-    root.dataset.density = density;
-    if (accent) {
-      root.style.setProperty("--color-ember", accent);
-      root.style.setProperty("--color-ember-2", lighter(accent));
-    } else {
-      root.style.removeProperty("--color-ember");
-      root.style.removeProperty("--color-ember-2");
-    }
-  }, [density, accent]);
+    document.documentElement.dataset.density = density;
+  }, [density]);
+  // cor de destaque do app inteiro (inclusive modais e cartões, que abrem fora desta árvore):
+  // a que a pessoa escolheu em Aparência; senão, a do servidor; senão, a padrão
+  useEffect(() => {
+    const vars = (accent ? { "--color-ember": accent, "--color-ember-2": lighter(accent) } : accentVars(tint)) as Record<string, string> | undefined;
+    if (!vars) return;
+    const root = document.documentElement.style;
+    for (const [k, v] of Object.entries(vars)) root.setProperty(k, v);
+    return () => {
+      for (const k of Object.keys(vars)) root.removeProperty(k);
+    };
+  }, [accent, tint]);
 
   // o app inteiro: cores de fundo, barra lateral e chat, letra, cantos, balões e imagem de fundo
   const bg = useLook((s) => s.bg);

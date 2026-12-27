@@ -58,3 +58,7 @@ async def test_app_theme_with_background_image():
             old = (await client.post("/store/themes", headers=hb, json={"name": "Velho", "style": "normal", "tint": "servidor"})).json()
             back = (await client.post(f"/store/{old['id']}/install", headers=ha)).json()["theme"]
             assert back["font"] == "padrao" and back["image"] == "" and back["bubbles"] is False
+            # cabem 40 temas por pessoa (ela já tem 1); o limite de temas não conta as coleções
+            more = [await client.post("/store/themes", headers=hb, json={"name": f"Tema {i}", "style": "normal", "tint": "servidor"}) for i in range(40)]
+            assert [r.status_code for r in more] == [200] * 39 + [400]
+            assert "40 temas" in more[-1].text

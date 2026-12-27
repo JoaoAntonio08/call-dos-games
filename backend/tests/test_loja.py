@@ -169,7 +169,7 @@ async def test_publish_by_picking_stickers_keeps_order_and_skips_others(monkeypa
     db = PublishDb()
     monkeypatch.setattr(loja, "pool", lambda: db)
 
-    async def room(uid):
+    async def room(uid, kind):
         return None
 
     async def item(iid, me_):
@@ -188,7 +188,7 @@ async def test_publish_without_stickers_is_refused(monkeypatch):
     db = PublishDb()
     monkeypatch.setattr(loja, "pool", lambda: db)
 
-    async def room(uid):
+    async def room(uid, kind):
         return None
 
     monkeypatch.setattr(loja, "_room_to_publish", room)
