@@ -244,25 +244,6 @@ async def send_email(to: str, subject: str, html: str) -> None:
         log.warning("e-mail não enviado: %s", type(e).__name__)
 
 
-async def warn_password_changed(user_id: int, created: bool = False) -> None:
-    """Avisa o dono da conta: se não foi ele, dá tempo de reagir."""
-    if not settings.resend_key or not settings.email_from:
-        return
-    row = await pool().fetchrow("SELECT email, display_name FROM users WHERE id = $1", user_id)
-    if not row or not row["email"]:
-        return
-    what = "criada" if created else "trocada"
-    when = datetime.now(timezone(timedelta(hours=-3))).strftime("%d/%m/%Y às %H:%M")
-    site = escape(settings.frontend_url, quote=True)
-    await send_email(
-        row["email"],
-        f"Sua senha foi {what} · Call dos Games",
-        f"<p>Oi, {escape(row['display_name'])}!</p><p>A senha da sua conta foi {what} em {when} (horário de Brasília). "
-        "Os outros aparelhos saíram da conta.</p><p>Se foi você, não precisa fazer nada.</p>"
-        f"<p><b>Se não foi você</b>, abra <a href=\"{site}\">{site}</a>, use \"Esqueci a senha\" e crie outra agora.</p>",
-    )
-
-
 class ForgotIn(BaseModel):
     email: str
 
@@ -317,7 +298,7 @@ async def consume_password_reset(token_hash: str, password_hash: str) -> int | N
 
 
 @router.post("/reset")
-async def reset(body: ResetIn, request: Request, response: Response, later: BackgroundTasks) -> dict:
+async def reset(body: ResetIn, request: Request, response: Response) -> dict:
     validate_password(body.password)
     user_id = await consume_password_reset(sha256(body.token), hash_password(body.password))
     if user_id is None:
@@ -325,7 +306,6 @@ async def reset(body: ResetIn, request: Request, response: Response, later: Back
     from ..realtime import hub  # noqa: PLC0415 (evita import circular)
 
     await hub.drop_revoked_sessions()  # quem estava dentro sai na hora, não no próximo minuto
-    later.add_task(warn_password_changed, user_id)
     return await session_payload(user_id, request, response)
 
 
@@ -335,12 +315,11 @@ class PasswordIn(BaseModel):
 
 
 @router.post("/password")
-async def change_password(body: PasswordIn, later: BackgroundTasks, me: Auth = CurrentUser) -> dict:
+async def change_password(body: PasswordIn, me: Auth = CurrentUser) -> dict:
     validate_password(body.new)
     current_hash = await pool().fetchval("SELECT password_hash FROM users WHERE id = $1", me.id)
     if current_hash and not check_password(current_hash, body.current):
         raise err(400, "Senha atual incorreta.")
-    later.add_task(warn_password_changed, me.id, created=not current_hash)  # só roda se a troca der certo
     await pool().execute("UPDATE users SET password_hash = $1 WHERE id = $2", hash_password(body.new), me.id)
     await pool().execute("DELETE FROM sessions WHERE user_id = $1 AND id <> $2", me.id, me.session_id)
     return {"ok": True}

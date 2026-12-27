@@ -1,4 +1,4 @@
-"""Login que não conta quem tem cadastro, e aviso por e-mail quando a senha muda."""
+"""Login e recuperação de senha que não contam quem tem cadastro."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ async def test_login_and_forgot_do_not_reveal_accounts(monkeypatch):
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             db = core.pool()
-            (h1, normal), (h2, google) = await _people(client, 2)
+            (h1, normal), (_, google) = await _people(client, 2)
             await db.execute("UPDATE users SET password_hash = NULL, google_sub = $2 WHERE id = $1", int(google), f"g-{google}")
             names = {int(r["id"]): r for r in await db.fetch("SELECT id, username, email FROM users WHERE id = ANY($1::bigint[])", [int(normal), int(google)])}
 
@@ -57,20 +57,11 @@ async def test_login_and_forgot_do_not_reveal_accounts(monkeypatch):
             assert [m[0] for m in mails] == [names[int(normal)]["email"]]
             token = re.search(r"#token=([\w-]+)", mails.pop()[2]).group(1)
 
-            # senha atual errada: não troca nem avisa
-            assert (await client.post("/auth/password", headers=h1, json={"current": "errada demais", "new": "senha nova bem longa"})).status_code == 400
-            assert mails == []
-            # trocou nas configurações, pelo link e criou a primeira: avisa nas três
-            assert (await client.post("/auth/password", headers=h1, json={"current": PW, "new": "senha nova bem longa"})).status_code == 200
+            # o link troca a senha uma vez só
             assert (await client.post("/auth/reset", json={"token": token, "password": "mais uma senha longa"})).status_code == 200
-            assert (await client.post("/auth/password", headers=h2, json={"new": "primeira senha longa"})).status_code == 200
-            assert [(m[0], "criada" in m[1]) for m in mails] == [
-                (names[int(normal)]["email"], False), (names[int(normal)]["email"], False), (names[int(google)]["email"], True),
-            ]
-            assert "senha nova bem longa" not in mails[0][2]
-            # link usado não troca de novo nem avisa
+            assert (await client.post("/auth/password", headers=h1, json={"current": PW, "new": "outra senha longa"})).status_code == 401
             assert (await client.post("/auth/reset", json={"token": token, "password": "mais uma senha longa"})).status_code == 400
-            assert len(mails) == 3
+            assert mails == []
 
 
 @pytest.mark.asyncio
