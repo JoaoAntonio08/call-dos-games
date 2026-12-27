@@ -252,26 +252,24 @@ async def check_send(ch: dict, user_id: int, content: str, *, count: bool = True
     if not found:
         return
     rule, what = found
-    detail = f"{RULE_NAMES[rule]}: {what}"
-    await audit(server_id, None, "automod_block", row["display_name"], detail)
+    # o que foi bloqueado e onde fica só na auditoria: dono e admins leem, e eles já veem todos os canais
+    quote = " ".join(content.split())
+    quote = quote if len(quote) <= 160 else quote[:160] + "…"
+    await audit(server_id, None, "automod_block", row["display_name"], f"{RULE_NAMES[rule]}: {what[:60]} · #{ch.get('name') or 'canal'} · “{quote}”")
     if cfg[rule]["timeout"]:
         await timeout_member(server_id, user_id, cfg["timeout_minutes"])
         await audit(server_id, None, "member_timeout", row["display_name"], f"{cfg['timeout_minutes']} min pelo AutoMod")
     if cfg[rule]["alert"] and cfg["alert_channel"]:
         alert = int(cfg["alert_channel"])
         if await pool().fetchval("SELECT 1 FROM channels WHERE id = $1 AND server_id = $2 AND type = 'text'", alert, server_id):
-            from .perms import audience_within  # noqa: PLC0415
             from .routes.messages import post_webhook_message  # noqa: PLC0415  (evita ciclo)
 
             try:
-                if await audience_within(alert, int(ch["id"])):
-                    quote = content if len(content) <= 300 else content[:300] + "…"
-                    text = f"🛡️ Bloqueei uma mensagem de **{row['display_name']}** em <#{sid(ch['id'])}> ({detail}).\n> {quote}"
-                else:
-                    # alguém que lê os alertas não vê esse canal: nem o canal, nem o texto, nem o que a regra pegou
-                    text = (f"🛡️ Bloqueei uma mensagem de **{row['display_name']}** em um canal restrito ({RULE_NAMES[rule]}). "
-                            "Os admins veem o detalhe no registro de auditoria.")
-                await post_webhook_message(alert, 0, "AutoMod", text)
+                # genérico de propósito: o canal de alertas pode ser aberto a mais gente depois, e o histórico vai junto
+                await post_webhook_message(
+                    alert, 0, "AutoMod",
+                    f"🛡️ Bloqueei uma mensagem de **{row['display_name']}** ({RULE_NAMES[rule]}). Os detalhes estão no registro de auditoria.",
+                )
             except Exception as e:  # noqa: BLE001 — sem o alerta, a mensagem continua bloqueada
                 log.warning("alerta do AutoMod não saiu (%s)", type(e).__name__)
     raise err(403, f"O AutoMod deste servidor bloqueou a mensagem ({RULE_NAMES[rule]}).")

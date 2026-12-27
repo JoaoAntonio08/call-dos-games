@@ -199,7 +199,7 @@ export function AutoModTab({ server }: { server: Server }) {
         })}
       </div>
 
-      <Section title="Para onde vão os alertas" hint="O AutoMod escreve aqui o que bloqueou, com quem mandou e a mensagem. Bom ser um canal só da moderação: se alguém daqui não vê o canal de origem, o alerta sai sem o texto.">
+      <Section title="Para onde vão os alertas" hint="O AutoMod avisa aqui quem foi bloqueado e por qual regra. A mensagem e o canal ficam no registro de auditoria, que só admins veem.">
         <select value={draft.alert_channel ?? ""} onChange={(e) => setDraft({ ...draft, alert_channel: e.target.value || null })} className="field h-10 text-[14px]">
           <option value="">Nenhum canal (só bloqueia)</option>
           {texts.map((c) => (
@@ -378,7 +378,7 @@ function AuditRow({ e, server }: { e: AuditEntry; server: Server }) {
       <span className="min-w-0 flex-1 text-[13.5px] leading-snug">
         <b className="font-semibold">{auto ? "AutoMod" : e.actor!.name}</b> <span className="text-oat/60">{e.label.toLowerCase()}</span>
         {e.target && <b className="font-semibold"> {e.target}</b>}
-        {e.detail && <span className="block truncate text-[12.5px] text-oat/45">{e.detail}</span>}
+        {e.detail && <span className="line-clamp-3 break-words text-[12.5px] text-oat/45">{e.detail}</span>}
       </span>
       <time dateTime={e.at} title={new Date(e.at).toLocaleString("pt-BR")} className="shrink-0 text-[12px] text-oat/40">
         {when(e.at)}

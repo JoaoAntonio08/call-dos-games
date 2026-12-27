@@ -76,7 +76,7 @@ async def test_ephemeral_messages_and_champion_stay_with_their_audience(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_automod_alert_only_quotes_for_who_can_see_the_source():
+async def test_automod_alert_is_always_generic_and_details_stay_in_the_audit_log():
     from app import core
     from app.main import app
     from app.moderacao import clean_automod
@@ -85,32 +85,41 @@ async def test_automod_alert_only_quotes_for_who_can_see_the_source():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             db = core.pool()
             people = await _people(client, 3)
-            (ho, _), (hm, uid), (_, ub) = people
+            (ho, _), (hm, uid), (hx, _) = people
             s = await _server(client, people)
-            roles = [(await client.post(f"/servers/{s}/roles", headers=ho, json={"name": n})).json()["id"] for n in ("A", "B")]
-            await client.put(f"/servers/{s}/members/{uid}/roles", headers=ho, json={"roles": roles})
-            # a terceira pessoa só tem B: lê os alertas em "b" e "ab", mas não vê "a"
-            await client.put(f"/servers/{s}/members/{ub}/roles", headers=ho, json={"roles": roles[1:]})
+            role = (await client.post(f"/servers/{s}/roles", headers=ho, json={"name": "A"})).json()["id"]
+            await client.put(f"/servers/{s}/members/{uid}/roles", headers=ho, json={"roles": [role]})
             ids = {}
-            for name, view in {"aberto": [], "a": roles[:1], "b": roles[1:], "ab": roles}.items():
+            for name, view in {"aberto": [], "sigilo": [role], "mods": [role]}.items():
                 ids[name] = (await client.post(f"/servers/{s}/channels", headers=ho, json={"name": name})).json()["id"]
                 await client.patch(f"/channels/{ids[name]}", headers=ho, json={"view_roles": view})
 
-            async def alert(source: str, target: str) -> str:
-                cfg = clean_automod({})
-                cfg["words"].update(on=True, list=["proibida"], timeout=False, alert=True)
-                cfg["alert_channel"] = ids[target]
-                await db.execute("UPDATE servers SET automod = $2 WHERE id = $1", int(s), json.dumps(cfg))
-                r = await client.post(f"/channels/{ids[source]}/messages", headers=hm, json={"content": "plano proibida xyz"})
-                assert r.status_code == 403
-                return await db.fetchval("SELECT content FROM messages WHERE channel_id = $1 ORDER BY id DESC LIMIT 1", int(ids[target]))
+            rules = {
+                "words": ({"list": ["proibida"]}, "plano proibida xyz"),
+                "links": ({}, "plano https://segredo.example/abc"),
+                "mentions": ({"limit": 2}, "plano @ana @bia @caio"),
+            }
+            for source, target in (("aberto", "aberto"), ("aberto", "mods"), ("sigilo", "aberto"), ("sigilo", "mods"), ("sigilo", "sigilo")):
+                for rule, (extra, content) in rules.items():
+                    cfg = clean_automod({})
+                    cfg[rule].update(on=True, timeout=False, alert=True, **extra)
+                    cfg["alert_channel"] = ids[target]
+                    await db.execute("UPDATE servers SET automod = $2 WHERE id = $1", int(s), json.dumps(cfg))
+                    r = await client.post(f"/channels/{ids[source]}/messages", headers=hm, json={"content": content})
+                    assert r.status_code == 403
+                    text = await db.fetchval("SELECT content FROM messages WHERE channel_id = $1 ORDER BY id DESC LIMIT 1", int(ids[target]))
+                    assert "Bloqueei" in text
+                    for leak in ("plano", "proibida", "segredo.example", "@ana", "sigilo", "<#", *ids.values()):
+                        assert leak not in text, (source, target, rule, leak)
+                    entry = (await client.get(f"/servers/{s}/auditoria?action=automod_block", headers=ho)).json()["entries"][0]
+                    assert content in entry["detail"] and f"#{source}" in entry["detail"]
 
-            for source, target in (("aberto", "aberto"), ("aberto", "a"), ("a", "a"), ("ab", "a")):
-                assert "plano" in await alert(source, target), (source, target)
-            for source, target in (("a", "aberto"), ("a", "b"), ("a", "ab")):
-                text = await alert(source, target)
-                assert "plano" not in text and "proibida" not in text and ids[source] not in text, (source, target)
-                assert "canal restrito" in text
+            # abrir o canal de alertas depois não revela nada; a auditoria continua só para admins
+            await client.patch(f"/channels/{ids['mods']}", headers=ho, json={"view_roles": []})
+            history = await client.get(f"/channels/{ids['mods']}/messages", headers=hx)
+            assert history.status_code == 200 and "Bloqueei" in history.text and "plano" not in history.text
+            for h in (hm, hx):
+                assert (await client.get(f"/servers/{s}/auditoria", headers=h)).status_code == 403
 
 
 @pytest.mark.asyncio
