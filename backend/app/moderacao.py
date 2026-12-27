@@ -7,6 +7,7 @@ O AutoMod olha só mensagens de canais de servidor (conversa direta não tem mod
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -14,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .core import err, new_id, pool, sid
+
+log = logging.getLogger("moderacao")
 
 # ------------------------------------------------------------------ registro de auditoria
 ACTIONS: dict[str, str] = {
@@ -257,11 +260,18 @@ async def check_send(ch: dict, user_id: int, content: str, *, count: bool = True
     if cfg[rule]["alert"] and cfg["alert_channel"]:
         alert = int(cfg["alert_channel"])
         if await pool().fetchval("SELECT 1 FROM channels WHERE id = $1 AND server_id = $2 AND type = 'text'", alert, server_id):
+            from .perms import audience_within  # noqa: PLC0415
             from .routes.messages import post_webhook_message  # noqa: PLC0415  (evita ciclo)
 
-            quote = content if len(content) <= 300 else content[:300] + "…"
-            await post_webhook_message(
-                alert, 0, "AutoMod",
-                f"🛡️ Bloqueei uma mensagem de **{row['display_name']}** em <#{sid(ch['id'])}> ({detail}).\n> {quote}",
-            )
+            try:
+                if await audience_within(alert, int(ch["id"])):
+                    quote = content if len(content) <= 300 else content[:300] + "…"
+                    text = f"🛡️ Bloqueei uma mensagem de **{row['display_name']}** em <#{sid(ch['id'])}> ({detail}).\n> {quote}"
+                else:
+                    # alguém que lê os alertas não vê esse canal: nem o canal, nem o texto, nem o que a regra pegou
+                    text = (f"🛡️ Bloqueei uma mensagem de **{row['display_name']}** em um canal restrito ({RULE_NAMES[rule]}). "
+                            "Os admins veem o detalhe no registro de auditoria.")
+                await post_webhook_message(alert, 0, "AutoMod", text)
+            except Exception as e:  # noqa: BLE001 — sem o alerta, a mensagem continua bloqueada
+                log.warning("alerta do AutoMod não saiu (%s)", type(e).__name__)
     raise err(403, f"O AutoMod deste servidor bloqueou a mensagem ({RULE_NAMES[rule]}).")

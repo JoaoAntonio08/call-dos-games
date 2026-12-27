@@ -199,7 +199,7 @@ export function AutoModTab({ server }: { server: Server }) {
         })}
       </div>
 
-      <Section title="Para onde vão os alertas" hint="O AutoMod escreve aqui o que bloqueou, com quem mandou e a mensagem. Bom ser um canal só da moderação.">
+      <Section title="Para onde vão os alertas" hint="O AutoMod escreve aqui o que bloqueou, com quem mandou e a mensagem. Bom ser um canal só da moderação: se alguém daqui não vê o canal de origem, o alerta sai sem o texto.">
         <select value={draft.alert_channel ?? ""} onChange={(e) => setDraft({ ...draft, alert_channel: e.target.value || null })} className="field h-10 text-[14px]">
           <option value="">Nenhum canal (só bloqueia)</option>
           {texts.map((c) => (

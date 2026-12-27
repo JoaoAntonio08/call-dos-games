@@ -797,6 +797,9 @@ CREATE TABLE IF NOT EXISTS scheduled_messages (
     send_at     TIMESTAMPTZ NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- falha passageira ao enviar: quantas vezes tentou e quando tenta de novo
+ALTER TABLE scheduled_messages ADD COLUMN IF NOT EXISTS tries INT NOT NULL DEFAULT 0;
+ALTER TABLE scheduled_messages ADD COLUMN IF NOT EXISTS retry_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS scheduled_due_idx ON scheduled_messages (send_at);
 
 -- painel do admin: quanto cada call do servidor ficou ocupada, por hora (calls com 2+ pessoas, privadas incluídas)

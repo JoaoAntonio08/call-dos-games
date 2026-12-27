@@ -201,7 +201,7 @@ async def test_birthday_publication_and_revocation_serialize(revoke_first, monke
             publishing = publish()
             await asyncio.wait_for(committing.wait(), 5)
             editing = revoke()
-            await wait_for_birthday_lock(db, "UPDATE users SET birthday%")
+            await wait_for_birthday_lock(db, "SELECT birthday FROM users%FOR UPDATE")
             assert not editing.done()
             release.set()
 

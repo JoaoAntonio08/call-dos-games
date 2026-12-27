@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from weakref import WeakValueDictionary
 
 from fastapi import APIRouter, Form, UploadFile
 from pydantic import BaseModel, Field
@@ -215,11 +217,19 @@ async def server_out(server_id: int, viewer: int) -> dict:
     return for_viewer(await server_full(server_id), viewer)
 
 
+_announce_locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
+
+
 async def announce_server(server_id: int) -> None:
-    full = await server_full(server_id)
-    for m in full["members"]:
-        uid = int(m["user"]["id"])
-        await hub.send([uid], "server_update", for_viewer(full, uid))
+    # um de cada vez por servidor: senão um retrato lido antes pode chegar depois e desfazer na tela o mais novo
+    lock = _announce_locks.get(server_id)
+    if lock is None:
+        lock = _announce_locks[server_id] = asyncio.Lock()
+    async with lock:
+        full = await server_full(server_id)
+        for m in full["members"]:
+            uid = int(m["user"]["id"])
+            await hub.send([uid], "server_update", for_viewer(full, uid))
 
 
 # ------------------------------------------------------------------ servidores
@@ -540,11 +550,11 @@ async def _role_ids(server_id: int, raw: list[str]) -> list[int]:
     return ids
 
 
-async def _channel_role_ids(server_id: int, raw: list[str], current: list[int]) -> list[int]:
+async def _channel_role_ids(con: Any, server_id: int, raw: list[str], current: list[int]) -> list[int]:
     """Cargos de um canal. Um cargo apagado que ainda tranca o canal pode voltar na lista: some quando outro
     entra no lugar, e continua trancando se for o único."""
     ids = {parse_id(x) for x in raw}
-    alive = {r["id"] for r in await pool().fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", server_id, list(ids))}
+    alive = {r["id"] for r in await con.fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", server_id, list(ids))}
     if (ids - alive) - set(current or []):
         raise err(400, "Cargo não encontrado.")
     return sorted(alive or ids)
@@ -754,19 +764,28 @@ async def update_channel(channel_id: str, body: ChannelPatch, me: Auth = Current
     if not ch or ch["server_id"] is None:
         raise err(404, "Canal não encontrado.")
     await require_admin(ch["server_id"], me.id)
-    if body.name is not None:
-        await pool().execute("UPDATE channels SET name = $1 WHERE id = $2", clean_channel_name(body.name, ch["type"]), cid)
-    if body.topic is not None:
-        await pool().execute("UPDATE channels SET topic = $1 WHERE id = $2", body.topic.strip()[:200], cid)
-    if body.position is not None:
-        await pool().execute("UPDATE channels SET position = $1 WHERE id = $2", body.position, cid)
+    # tudo ou nada: valida cada campo antes e grava junto, para pedido recusado não deixar metade salva
+    async with pool().acquire() as con, con.transaction():
+        ch = await con.fetchrow("SELECT * FROM channels WHERE id = $1 FOR UPDATE", cid)
+        if not ch:
+            raise err(404, "Canal não encontrado.")
+        new: dict[str, Any] = {}
+        if body.name is not None:
+            new["name"] = clean_channel_name(body.name, ch["type"])
+        if body.topic is not None:
+            new["topic"] = body.topic.strip()[:200]
+        if body.position is not None:
+            new["position"] = body.position
+        if body.view_roles is not None:
+            new["view_roles"] = await _channel_role_ids(con, ch["server_id"], body.view_roles, ch["view_roles"])
+        if body.send_roles is not None:
+            new["send_roles"] = await _channel_role_ids(con, ch["server_id"], body.send_roles, ch["send_roles"])
+        if body.user_limit is not None and ch["type"] == "voice":
+            new["user_limit"] = max(0, min(99, body.user_limit))
+        if new:  # os nomes das colunas saem só das linhas acima
+            await con.execute(f"UPDATE channels SET {', '.join(f'{k} = ${i}' for i, k in enumerate(new, 2))} WHERE id = $1", cid, *new.values())
     if body.view_roles is not None:
-        await pool().execute("UPDATE channels SET view_roles = $1 WHERE id = $2", await _channel_role_ids(ch["server_id"], body.view_roles, ch["view_roles"]), cid)
         forget_channels(cid=cid)
-    if body.send_roles is not None:
-        await pool().execute("UPDATE channels SET send_roles = $1 WHERE id = $2", await _channel_role_ids(ch["server_id"], body.send_roles, ch["send_roles"]), cid)
-    if body.user_limit is not None and ch["type"] == "voice":
-        await pool().execute("UPDATE channels SET user_limit = $1 WHERE id = $2", max(0, min(99, body.user_limit)), cid)
     if ch["type"] == "voice" and (body.view_roles is not None or body.send_roles is not None):
         from .voz import refresh_channel_voice
 
@@ -1253,4 +1272,4 @@ async def member_story(server_id: str, user_id: str, me: Auth = CurrentUser) -> 
 
     s = parse_id(server_id)
     await require_member(s, me.id)
-    return await selos_e_linha(s, parse_id(user_id))
+    return await selos_e_linha(s, parse_id(user_id), me.id)

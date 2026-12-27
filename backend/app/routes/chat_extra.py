@@ -9,13 +9,13 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ..core import Auth, CurrentUser, err, new_id, parse_id, pool, sid
 from ..moderacao import check_text
 from ..perms import member as perms_member
-from .messages import MAX_LEN, emit, fetch_messages, message_by_id, post_message, require_channel
+from .messages import MAX_LEN, emit, fetch_messages, message_by_id, persist_message, post_message, require_channel
 
 log = logging.getLogger("chat_extra")
 router = APIRouter()
@@ -293,24 +293,50 @@ async def cancel_scheduled(scheduled_id: str, me: Auth = CurrentUser) -> dict:
     return {"ok": True}
 
 
+async def _deliver_scheduled(row: Any) -> bool:
+    """Grava a mensagem e tira a agendada da fila na mesma transação: ou as duas coisas, ou nenhuma.
+    False = recusada de vez (sem acesso, castigo, AutoMod) ou cancelada nesse meio-tempo."""
+    mid = new_id()
+    try:
+        ch = await require_channel(row["author_id"], row["channel_id"])
+        allowed = ch.get("can_send", True)
+        if allowed:
+            # confere de novo na hora de sair: a pessoa pode ter levado castigo ou a regra pode ter mudado
+            await check_text(ch, row["author_id"], row["content"])
+    except HTTPException as e:
+        if e.status_code >= 500:
+            raise
+        allowed = False
+    async with pool().acquire() as con, con.transaction():
+        gone = await con.fetchval("DELETE FROM scheduled_messages WHERE id = $1 RETURNING id", row["id"])
+        if gone is None or not allowed:
+            return False
+        await persist_message(con, mid, row["channel_id"], row["author_id"], row["content"])
+    try:
+        msg = await message_by_id(mid, row["author_id"])
+        if msg:
+            await emit(row["channel_id"], None, "message_create", msg)
+    except Exception as e:  # noqa: BLE001 — já está gravada: aparece ao abrir o canal, e repetir duplicaria
+        log.warning("agendada gravada, mas o aviso ao vivo falhou (%s)", type(e).__name__)
+    return True
+
+
 async def send_due() -> int:
-    """Manda as agendadas que venceram. Quem perdeu acesso ao canal: a mensagem é descartada."""
+    """Manda as agendadas que venceram. Recusa definitiva descarta; falha passageira adia e tenta de novo."""
     sent = 0
     while True:
+        # a próxima tentativa já fica marcada: se o processo cair no meio, a mensagem continua na fila
         row = await pool().fetchrow(
-            "DELETE FROM scheduled_messages WHERE id = (SELECT id FROM scheduled_messages WHERE send_at <= now() ORDER BY send_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *"
+            """UPDATE scheduled_messages SET tries = tries + 1, retry_at = now() + LEAST(30 * power(2, LEAST(tries, 10)), 3600) * interval '1 second'
+               WHERE id = (SELECT id FROM scheduled_messages WHERE send_at <= now() AND (retry_at IS NULL OR retry_at <= now())
+                           ORDER BY send_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *"""
         )
         if not row:
             return sent
         try:
-            ch = await require_channel(row["author_id"], row["channel_id"])
-            if ch.get("can_send", True):
-                # confere de novo na hora de sair: a pessoa pode ter levado castigo ou a regra pode ter mudado
-                await check_text(ch, row["author_id"], row["content"])
-                await post_message(row["channel_id"], row["author_id"], row["content"])
-                sent += 1
+            sent += await _deliver_scheduled(row)
         except Exception as e:  # noqa: BLE001
-            log.info("agendada descartada (%s)", type(e).__name__)
+            log.warning("agendada adiada, tentativa %s (%s)", row["tries"], type(e).__name__)
 
 
 async def scheduled_loop() -> None:

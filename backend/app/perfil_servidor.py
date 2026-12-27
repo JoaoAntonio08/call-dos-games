@@ -34,7 +34,7 @@ def _mes(m: str) -> str:
     return f"{MESES[int(mes) - 1]} de {ano}"
 
 
-async def selos_e_linha(server_id: int, user_id: int) -> dict[str, Any]:
+async def selos_e_linha(server_id: int, user_id: int, viewer: int) -> dict[str, Any]:
     """Selos (na ordem de SELOS) e a linha do tempo (mais recente primeiro) de alguém neste servidor."""
     db = pool()
     member = await db.fetchrow(
@@ -100,13 +100,17 @@ async def selos_e_linha(server_id: int, user_id: int) -> dict[str, Any]:
 
     hall = await db.fetch(
         """SELECT h.message_id, h.added_at, m.channel_id FROM hall_entries h JOIN messages m ON m.id = h.message_id
-           WHERE h.server_id = $1 AND m.author_id = $2 ORDER BY h.added_at""",
+           WHERE h.server_id = $1 AND m.author_id = $2 AND m.visible_to IS NULL ORDER BY h.added_at""",
         server_id,
         user_id,
     )
     if len(hall) >= HALL_MENSAGENS:
         ganhos.add("hall")
+    from .realtime import can_access_channel  # noqa: PLC0415
+
     for r in hall[-5:]:
+        if not await can_access_channel(viewer, r["channel_id"]):
+            continue  # canal que quem está olhando não vê
         linha.append(
             {
                 "at": r["added_at"].isoformat(),

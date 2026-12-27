@@ -25,8 +25,8 @@ async def check_hall(message_id: int, channel_id: int) -> None:
     )
     if not ch:
         return  # conversa direta não tem Hall
-    msg = await pool().fetchrow("SELECT author_id, kind FROM messages WHERE id = $1", message_id)
-    if not msg or msg["kind"] != "default":
+    msg = await pool().fetchrow("SELECT author_id, kind, visible_to FROM messages WHERE id = $1", message_id)
+    if not msg or msg["kind"] != "default" or msg["visible_to"] is not None:  # "só você vê" nunca vai para o Hall
         return
     people = await pool().fetchval(
         "SELECT count(DISTINCT user_id) FROM reactions WHERE message_id = $1 AND user_id IS DISTINCT FROM $2",
@@ -61,7 +61,7 @@ async def _hall_entries(server_id: int, viewer: int | None, extra: str, *args: A
         f"""{SELECT_MESSAGES.replace('FROM messages m', ', h.added_at AS h_added_at, ch.name AS h_channel_name FROM messages m')}
             JOIN hall_entries h ON h.message_id = m.id
             JOIN channels ch ON ch.id = m.channel_id
-            WHERE h.server_id = $1 AND {extra}
+            WHERE h.server_id = $1 AND m.visible_to IS NULL AND {extra}
             ORDER BY h.added_at DESC LIMIT {int(limit)}""",
         server_id, *args,
     )

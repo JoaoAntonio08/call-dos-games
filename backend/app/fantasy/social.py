@@ -321,7 +321,8 @@ async def _post_champion(db, srv: int, comp: str, season: int, rnd: int, message
 
         entry = await _hall_entries(srv, None, "h.message_id = $2", mid)
         if entry:
-            await hub.to_server(srv, "hall_add", {"server_id": sid(srv), "entry": entry[0]})
+            # a liga pode postar num canal restrito: o cartão vai só para quem vê esse canal
+            await hub.to_channel(int(msg["channel_id"]), "hall_add", {"server_id": sid(srv), "entry": entry[0]})
     return True
 
 

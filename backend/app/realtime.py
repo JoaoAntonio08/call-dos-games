@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
-from typing import Any, Iterable
+from typing import Any, Awaitable, Iterable
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from .core import parse_id, pool, settings, sid, user_from_token
 
+log = logging.getLogger("realtime")
 router = APIRouter()
 
 
@@ -200,12 +202,19 @@ class Hub:
         rows = await pool().fetch("SELECT id FROM sessions WHERE id = ANY($1::bigint[])", list(set(open_now.values())))
         alive = {r["id"] for r in rows}
         dead = [ws for ws, session in open_now.items() if session not in alive]
-        for ws in dead:
-            self.session_of.pop(ws, None)
+        # para de entregar já, antes de fechar: fechar pode demorar ou falhar
+        for people in self.sockets.values():
+            people.difference_update(dead)
+
+        async def close(ws: WebSocket) -> None:
             try:
-                await ws.close(code=4001, reason="auth")
+                await asyncio.wait_for(ws.close(code=4001, reason="auth"), timeout=5)
             except Exception:  # noqa: BLE001 — já tinha caído
                 pass
+
+        await asyncio.gather(*(close(ws) for ws in dead))
+        for ws in dead:
+            self.session_of.pop(ws, None)
         return len(dead)
 
     async def to_server(self, server_id: int, event: str, data: Any) -> None:
@@ -414,6 +423,14 @@ async def can_access_channel(user_id: int, channel_id: int) -> dict | None:
     return dict(row) if row else None
 
 
+async def _cleanup(step: Awaitable[Any]) -> None:
+    """Um passo da limpeza que falha (banco fora do ar) não impede os seguintes."""
+    try:
+        await step
+    except Exception as e:  # noqa: BLE001
+        log.warning("limpeza da conexão: um passo falhou (%s)", type(e).__name__)
+
+
 @router.websocket("/gateway")
 async def gateway(ws: WebSocket) -> None:
     if not websocket_origin_allowed(ws.headers.get("origin")):
@@ -439,35 +456,36 @@ async def gateway(ws: WebSocket) -> None:
     hub.clients[ws] = client_kind(first.get("client"))
     hub.session_of[ws] = session_id
     hub.sockets.setdefault(user_id, set()).add(ws)
-    # o hello já leva quem está em call: o que mudou entre o /bootstrap e a conexão não se perde
-    rows = await pool().fetch(
-        """SELECT c.id FROM channels c JOIN members m ON m.server_id = c.server_id
-           WHERE m.user_id = $1 AND c.type = 'voice'
-           UNION SELECT channel_id FROM dm_participants WHERE user_id = $1""",
-        user_id,
-    )
-    visible_channels = []
-    for row in rows:
-        cid = int(row["id"])
-        if await can_access_channel(user_id, cid):
-            visible_channels.append(cid)
-    voice = hub.voice_snapshot(visible_channels)
-    games = await hub.visible_games(user_id)
-    listening = await hub.visible_listening(user_id)
-    music = hub.music_snapshot(visible_channels)
-    from .routes.discord import discord_voice_snapshot  # noqa: PLC0415 (evita import circular)
-
-    dvoice = discord_voice_snapshot(visible_channels)
-    clients = await hub.visible_clients(user_id)
-    await ws.send_text(
-        json.dumps(
-            {"t": "hello", "d": {"user_id": sid(user_id), "voice": voice, "music": music, "games": games, "listening": listening, "discord_voice": dvoice, "clients": clients}}
-        )
-    )
-    if not was_online or hub.client_of(user_id) != was_client:
-        await hub.broadcast_presence(user_id)
-
+    # daqui em diante a conexão está registrada: qualquer saída, até no meio do hello, passa pela limpeza
     try:
+        # o hello já leva quem está em call: o que mudou entre o /bootstrap e a conexão não se perde
+        rows = await pool().fetch(
+            """SELECT c.id FROM channels c JOIN members m ON m.server_id = c.server_id
+               WHERE m.user_id = $1 AND c.type = 'voice'
+               UNION SELECT channel_id FROM dm_participants WHERE user_id = $1""",
+            user_id,
+        )
+        visible_channels = []
+        for row in rows:
+            cid = int(row["id"])
+            if await can_access_channel(user_id, cid):
+                visible_channels.append(cid)
+        voice = hub.voice_snapshot(visible_channels)
+        games = await hub.visible_games(user_id)
+        listening = await hub.visible_listening(user_id)
+        music = hub.music_snapshot(visible_channels)
+        from .routes.discord import discord_voice_snapshot  # noqa: PLC0415 (evita import circular)
+
+        dvoice = discord_voice_snapshot(visible_channels)
+        clients = await hub.visible_clients(user_id)
+        await ws.send_text(
+            json.dumps(
+                {"t": "hello", "d": {"user_id": sid(user_id), "voice": voice, "music": music, "games": games, "listening": listening, "discord_voice": dvoice, "clients": clients}}
+            )
+        )
+        if not was_online or hub.client_of(user_id) != was_client:
+            await hub.broadcast_presence(user_id)
+
         while True:
             raw_text = await ws.receive_text()
             if not await websocket_session_valid(auth_token, user_id):
@@ -483,26 +501,27 @@ async def gateway(ws: WebSocket) -> None:
         pass
     finally:
         before = hub.client_of(user_id)
+        listed = ws in hub.sockets.get(user_id, ())  # sessão encerrada ou envio que falhou já tirou da lista
         hub.sockets.get(user_id, set()).discard(ws)
         hub.clients.pop(ws, None)
         hub.session_of.pop(ws, None)
-        if hub.online(user_id) and hub.client_of(user_id) != before:
-            await hub.broadcast_presence(user_id)
+        if hub.online(user_id) and (not listed or hub.client_of(user_id) != before):
+            await _cleanup(hub.broadcast_presence(user_id))
         # o status automático que esta conexão pedia sai com ela
         if ws in hub.auto_wants.get(user_id, {}):
-            await hub.set_auto_want(user_id, ws, None, gone=True)
+            await _cleanup(hub.set_auto_want(user_id, ws, None, gone=True))
         # música e jogo pertencem ao app de PC: o último dele saiu, eles saem junto
         if hub.online(user_id) and not any(hub.clients.get(s) == "desktop" for s in hub.sockets.get(user_id, ())):
-            await hub.drop_desktop_activity(user_id)
+            await _cleanup(hub.drop_desktop_activity(user_id))
         if not hub.online(user_id):
             hub.sockets.pop(user_id, None)
             hub.auto_status.pop(user_id, None)
             hub.auto_wants.pop(user_id, None)
             hub.seen.pop(("auto_status", user_id), None)
-            await hub.set_voice(user_id, None, {})
-            await hub.broadcast_presence(user_id)
+            await _cleanup(hub.set_voice(user_id, None, {}))
+            await _cleanup(hub.broadcast_presence(user_id))
             # jogo e música do app só valem enquanto o app está conectado; a do Spotify some sozinha
-            await hub.drop_desktop_activity(user_id)
+            await _cleanup(hub.drop_desktop_activity(user_id))
 
 
 async def handle(user_id: int, ws: WebSocket, msg: dict) -> None:
@@ -534,6 +553,11 @@ async def activity_loop() -> None:
         await asyncio.sleep(60)
         try:
             await hub.drop_revoked_sessions()
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
+        try:
             await hub.expire_activity()
         except asyncio.CancelledError:
             raise

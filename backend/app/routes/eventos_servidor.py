@@ -163,27 +163,26 @@ async def set_birthday(server_id: str, body: BirthdayIn, me: Auth = CurrentUser)
     await require_member(s, me.id)
     bday = clean_birthday(body.day, body.month)
     share = bool(body.share and bday)
-    old = await pool().fetchrow(
-        "SELECT u.birthday, EXISTS (SELECT 1 FROM birthday_share b WHERE b.server_id = $1 AND b.user_id = u.id) AS share FROM users u WHERE u.id = $2",
-        s, me.id,
-    )
-    if old and old["birthday"] == bday and old["share"] == share:
-        return {"birthday": bday, "share": share}  # nada mudou: sem gravar nem avisar o servidor inteiro
     async with pool().acquire() as con, con.transaction():
-        # Mesma ordem do job: trava a conta antes de alterar o compartilhamento.
+        # Mesma ordem do job: trava a conta antes de olhar e de alterar o compartilhamento. Sem a trava, duas edições
+        # ao mesmo tempo comparam com um estado velho e a resposta diverge do que ficou no banco.
+        before = await con.fetchval("SELECT birthday FROM users WHERE id = $1 FOR UPDATE", me.id)
+        shared_before = bool(await con.fetchval("SELECT 1 FROM birthday_share WHERE server_id = $1 AND user_id = $2", s, me.id))
+        if before == bday and shared_before == share:
+            return {"birthday": bday, "share": share}  # nada mudou: sem gravar nem avisar o servidor inteiro
         await con.execute("UPDATE users SET birthday = $2 WHERE id = $1", me.id, bday)
-        if body.share and bday:
+        if share:
             await con.execute("INSERT INTO birthday_share (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, me.id)
         else:
             await con.execute("DELETE FROM birthday_share WHERE server_id = $1 AND user_id = $2", s, me.id)
     # a tela do servidor só muda se o aniversário de hoje entrou ou saiu
     today = today_br().strftime("%m-%d")
-    if today in (bday, (old["birthday"] if old else "")):
+    if today in (bday, before):
         # a data vale para a conta: os outros servidores que podem saber também mudam
         shared = await pool().fetch("SELECT server_id FROM birthday_share WHERE user_id = $1", me.id)
         for srv in {s, *(r["server_id"] for r in shared)}:
             await announce_server(srv)
-    return {"birthday": bday, "share": bool(body.share and bday)}
+    return {"birthday": bday, "share": share}
 
 
 async def _open_text_channel(server_id: int, *, con: Any = None) -> int | None:

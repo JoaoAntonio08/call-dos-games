@@ -58,8 +58,8 @@ async def messages_out(rows: list[Any], viewer: int) -> list[dict]:
     if reply_ids:
         for r in await pool().fetch(
             """SELECT m.id, m.content, m.author_id, u.display_name, m.attachments FROM messages m
-               LEFT JOIN users u ON u.id = m.author_id WHERE m.id = ANY($1::bigint[])""",
-            reply_ids,
+               LEFT JOIN users u ON u.id = m.author_id WHERE m.id = ANY($1::bigint[]) AND m.visible_to IS NULL""",
+            reply_ids,  # o trecho citado vai para o canal todo: mensagem "só você vê" não é citada
         ):
             atts = json.loads(r["attachments"]) if isinstance(r["attachments"], str) else r["attachments"]
             replies[r["id"]] = {
@@ -184,28 +184,36 @@ async def message_by_id(mid: int, viewer: int) -> dict | None:
     return got[0] if got else None
 
 
-async def post_message(
-    channel_id: int, author_id: int, content: str, *, kind: str = "default", attachments: list | None = None, reply_to: int | None = None,
-    private: bool = False,
-) -> dict:
-    mid = new_id()
+async def persist_message(
+    db: Any, mid: int, channel_id: int, author_id: int, content: str, *, kind: str = "default", attachments: list | None = None,
+    reply_to: int | None = None, private: bool = False,
+) -> None:
+    """Só grava (pode ser dentro de uma transação de quem chama). Quem grava publica depois do commit."""
     visible_to = author_id if private else None
     expires = datetime.now(timezone.utc) + EPHEMERAL_TTL if private else None
-    await pool().execute(
+    await db.execute(
         """INSERT INTO messages (id, channel_id, author_id, content, kind, attachments, reply_to, visible_to, expires_at)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)""",
         mid, channel_id, author_id, content, kind, json.dumps(attachments or []), reply_to, visible_to, expires,
     )
     if not private:
-        await pool().execute("UPDATE channels SET last_message_id = $1 WHERE id = $2", mid, channel_id)
-    await pool().execute(
+        await db.execute("UPDATE channels SET last_message_id = $1 WHERE id = $2", mid, channel_id)
+    await db.execute(
         """INSERT INTO read_states (user_id, channel_id, last_read_id) VALUES ($1, $2, $3)
            ON CONFLICT (user_id, channel_id) DO UPDATE SET last_read_id = EXCLUDED.last_read_id""",
         author_id, channel_id, mid,
     )
+
+
+async def post_message(
+    channel_id: int, author_id: int, content: str, *, kind: str = "default", attachments: list | None = None, reply_to: int | None = None,
+    private: bool = False,
+) -> dict:
+    mid = new_id()
+    await persist_message(pool(), mid, channel_id, author_id, content, kind=kind, attachments=attachments, reply_to=reply_to, private=private)
     msg = await message_by_id(mid, author_id)
     assert msg
-    await emit(channel_id, visible_to, "message_create", msg)
+    await emit(channel_id, author_id if private else None, "message_create", msg)
     return msg
 
 
@@ -305,7 +313,7 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
     reply = None
     if body.reply_to:
         reply = parse_id(body.reply_to)
-        if not await pool().fetchval("SELECT 1 FROM messages WHERE id = $1 AND channel_id = $2", reply, cid):
+        if not await pool().fetchval("SELECT 1 FROM messages WHERE id = $1 AND channel_id = $2 AND visible_to IS NULL", reply, cid):
             reply = None
     from .comandos import is_private_command, run_command  # aqui para não dar ciclo
     from .bots import on_message
@@ -382,15 +390,16 @@ async def delete_message(message_id: str, me: Auth = CurrentUser) -> dict:
     return {"ok": True}
 
 
-async def _reaction_event(mid: int, channel_id: int) -> None:
+async def _reaction_event(mid: int, channel_id: int, visible_to: int | None) -> None:
     rows = await pool().fetch(
         "SELECT emoji, user_id FROM reactions WHERE message_id = $1 ORDER BY ctid", mid
     )
     grouped: dict[str, list[str]] = {}
     for r in rows:
         grouped.setdefault(r["emoji"], []).append(sid(r["user_id"]))  # type: ignore[arg-type]
-    await hub.to_channel(
+    await emit(
         channel_id,
+        visible_to,
         "reactions",
         {"message_id": sid(mid), "channel_id": sid(channel_id), "reactions": [{"emoji": e, "users": u} for e, u in grouped.items()]},
     )
@@ -410,7 +419,7 @@ async def add_reaction(message_id: str, emoji: str, me: Auth = CurrentUser) -> d
     if len(kinds) >= MAX_REACTION_KINDS and emoji not in {k["emoji"] for k in kinds}:
         raise err(400, f"Essa mensagem já tem {MAX_REACTION_KINDS} reações diferentes.")
     await pool().execute("INSERT INTO reactions (message_id, user_id, emoji) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", mid, me.id, emoji)
-    await _reaction_event(mid, row["channel_id"])
+    await _reaction_event(mid, row["channel_id"], row["visible_to"])
     from .extras import check_hall  # importado aqui para não dar ciclo
 
     await check_hall(mid, row["channel_id"])
@@ -422,7 +431,7 @@ async def remove_reaction(message_id: str, emoji: str, me: Auth = CurrentUser) -
     mid = parse_id(message_id)
     row = await _own_message(mid, me.id)
     await pool().execute("DELETE FROM reactions WHERE message_id = $1 AND user_id = $2 AND emoji = $3", mid, me.id, emoji)
-    await _reaction_event(mid, row["channel_id"])
+    await _reaction_event(mid, row["channel_id"], row["visible_to"])
     return {"ok": True}
 
 

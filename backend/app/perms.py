@@ -76,6 +76,17 @@ async def require_perm(server_id: int, user_id: int, perm: str, msg: str = "Voc�
     return m
 
 
+async def audience_within(target: int, source: int) -> bool:
+    """Tudo que está em `source` pode ser citado em `target`? Só se quem vê `target` também vê `source`."""
+    if target == source:
+        return True
+    source_viewers = await channel_viewers(source)
+    if source_viewers is None:
+        return True
+    target_viewers = await channel_viewers(target)
+    return target_viewers is not None and set(target_viewers) <= set(source_viewers)
+
+
 async def channel_viewers(channel_id: int) -> list[int] | None:
     """Quem pode ver um canal de servidor restrito. None = canal sem restrição (todo mundo do servidor)."""
     ch = await pool().fetchrow("SELECT server_id, view_roles FROM channels WHERE id = $1", channel_id)
