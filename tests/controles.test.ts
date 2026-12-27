@@ -14,6 +14,10 @@ test("nenhuma lista padrão do navegador: use <Lista>", () => {
   assert.deepEqual(files.filter((f) => /<select[\s>]/.test(readFileSync(join(root, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""))), []);
 });
 
+test("data, hora e cor usam <Quando> e <Cor>, não a janelinha do navegador", () => {
+  assert.deepEqual(files.filter((f) => /<input\b[^>]*?type="(date|time|datetime-local|month|week|color)"/.test(readFileSync(join(root, f), "utf8"))), []);
+});
+
 test("toda barra de arrastar tem o estilo do app: use <Barra> ou a classe range", () => {
   const plain = files.flatMap((f) => {
     const tags = readFileSync(join(root, f), "utf8").match(/<input\b(?:(?!\/>)[\s\S])*?\/>/g) ?? [];

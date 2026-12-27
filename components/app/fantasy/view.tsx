@@ -44,6 +44,7 @@ import { Crest, Pitch, type SlotData, type SlotWhere } from "./campo";
 import { BonusChips, ConfigPanel, RankingPanel, lineupSlots } from "./liga";
 import { MarketList } from "./mercado";
 import { Lista } from "@/components/app/lista";
+import { Cor } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ */
 /* Fantasy: o fantasy de futebol do servidor (liga = servidor).          */
@@ -773,11 +774,11 @@ function CrestEditor({ server, comp, crest, name, onSaved, size = 30 }: { server
               <div className="grid flex-1 gap-2 text-[13px]">
                 <label className="flex items-center justify-between gap-2">
                   Cor principal
-                  <input type="color" value={c.color} onChange={(e) => setC({ ...c, color: e.target.value })} className="h-7 w-10 cursor-pointer rounded bg-transparent" />
+                  <Cor value={c.color} onChange={(e) => setC({ ...c, color: e.target.value })} className="h-7 w-10 rounded-[8px]" aria-label="Cor principal" />
                 </label>
                 <label className="flex items-center justify-between gap-2">
                   Faixa
-                  <input type="color" value={c.alt_color} onChange={(e) => setC({ ...c, alt_color: e.target.value })} className="h-7 w-10 cursor-pointer rounded bg-transparent" />
+                  <Cor value={c.alt_color} onChange={(e) => setC({ ...c, alt_color: e.target.value })} className="h-7 w-10 rounded-[8px]" aria-label="Faixa" />
                 </label>
               </div>
             </div>

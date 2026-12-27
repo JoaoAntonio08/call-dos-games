@@ -11,6 +11,7 @@ import { api, errorText } from "@/lib/api";
 import { toast } from "@/lib/ui";
 import type { Server, ServerThemeEvent } from "@/lib/types";
 import { FormError, Section, Toggle } from "./bits";
+import { Cor, Quando } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ partículas de uma vez (faíscas, pó, confete) */
 
@@ -591,16 +592,16 @@ export function ServerEventsEditor({ server }: { server: Server }) {
               <input value={e.tagline} onChange={(x) => setEv(i, { tagline: x.target.value })} maxLength={80} placeholder="Frase da faixa (opcional)" className="field mt-2 h-9" aria-label="Frase da faixa" />
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-oat/60">
                 <label className="flex items-center gap-1.5">
-                  De <input type="date" value={e.start} onChange={(x) => setEv(i, { start: x.target.value })} className="field h-9 w-auto!" />
+                  De <Quando type="date" required aria-label="Começa" value={e.start} onChange={(x) => setEv(i, { start: x.target.value })} className="field h-9 w-auto!" />
                 </label>
                 <label className="flex items-center gap-1.5">
-                  até <input type="date" value={e.end} onChange={(x) => setEv(i, { end: x.target.value })} className="field h-9 w-auto!" />
+                  até <Quando type="date" required aria-label="Termina" value={e.end} onChange={(x) => setEv(i, { end: x.target.value })} className="field h-9 w-auto!" />
                 </label>
-                <label className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5">
                   Cores
-                  <input type="color" value={e.accent} onChange={(x) => setEv(i, { accent: x.target.value as `#${string}` })} className="size-8 cursor-pointer rounded-[6px] bg-transparent" aria-label="Cor principal" />
-                  <input type="color" value={e.tint} onChange={(x) => setEv(i, { tint: x.target.value as `#${string}` })} className="size-8 cursor-pointer rounded-[6px] bg-transparent" aria-label="Segunda cor" />
-                </label>
+                  <Cor value={e.accent} onChange={(x) => setEv(i, { accent: x.target.value as `#${string}` })} className="size-8 rounded-[8px]" aria-label="Cor principal" />
+                  <Cor value={e.tint} onChange={(x) => setEv(i, { tint: x.target.value as `#${string}` })} className="size-8 rounded-[8px]" aria-label="Segunda cor" />
+                </span>
               </div>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {SERVER_EFFECTS.map((id) => {

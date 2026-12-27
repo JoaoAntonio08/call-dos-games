@@ -11,6 +11,7 @@ import type { Server, User } from "@/lib/types";
 import { Avatar, FormError } from "./bits";
 import { askNotifications } from "./hype";
 import { Lista } from "@/components/app/lista";
+import { Quando } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ */
 /* Noite da turma: evento marcado, lembrete, call pronta e presença     */
@@ -476,7 +477,7 @@ function NoiteForm({ server, noite, onDone }: { server: Server; noite: Noite | n
         </label>
         <label className="block text-[13px] text-oat/60">
           Quando
-          <input type="datetime-local" className="field mt-1.5" value={when} onChange={(e) => setWhen(e.target.value)} required />
+          <Quando type="datetime-local" aria-label="Quando" className="field mt-1.5" value={when} onChange={(e) => setWhen(e.target.value)} required />
         </label>
         <label className="block text-[13px] text-oat/60">
           Duração

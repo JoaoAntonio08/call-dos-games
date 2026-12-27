@@ -67,6 +67,7 @@ import { shareLink } from "@/lib/share";
 import { MicTest } from "@/components/room/mic-test";
 import { EventPrefsSection, ServerEventsEditor } from "./efeitos";
 import { Lista } from "@/components/app/lista";
+import { Cor } from "@/components/app/seletores";
 
 export function Modals() {
   const modal = useUI((s) => s.modal);
@@ -575,7 +576,7 @@ const THEMES: [string, string][] = [
 
 /** Seletor de cor livre. Enquanto a pessoa arrasta, a cor muda só aqui; grava uma vez quando ela para
  *  (antes gravava a cada movimento do mouse: dezenas de envios por segundo, e o app travava). */
-function ColorInput({ value, onCommit, className }: { value: string; onCommit: (c: string) => void; className?: string }) {
+function ColorInput({ value, onCommit, className, label, children }: { value: string; onCommit: (c: string) => void; className?: string; label: string; children?: React.ReactNode }) {
   // o rascunho vale enquanto a cor salva ainda é a de quando começou a arrastar; quando a nova chega, some sozinho
   const [draft, setDraft] = useState<{ color: string; from: string } | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -593,9 +594,9 @@ function ColorInput({ value, onCommit, className }: { value: string; onCommit: (
   );
   const shown = draft && draft.from === value ? draft.color : value;
   return (
-    <input
-      type="color"
+    <Cor
       value={shown}
+      aria-label={label}
       onChange={(e) => {
         const color = e.target.value;
         setDraft({ color, from: value });
@@ -607,7 +608,9 @@ function ColorInput({ value, onCommit, className }: { value: string; onCommit: (
         }, 350);
       }}
       className={className}
-    />
+    >
+      {children}
+    </Cor>
   );
 }
 
@@ -627,10 +630,9 @@ function Swatches({ value, colors, onPick, round = true }: { value: string; colo
           style={{ background: c, boxShadow: value === c ? "0 0 0 2px var(--color-cocoa-2), 0 0 0 4px var(--color-oat)" : undefined }}
         />
       ))}
-      <label className={`press relative grid size-9 cursor-pointer place-items-center overflow-hidden ${shape} border-2 border-dashed border-oat/25 text-[11px] text-oat/50`} title="Outra cor">
+      <ColorInput label="Outra cor" value={value || "#5865f2"} onCommit={onPick} className={`grid size-9 place-items-center ${shape} border-2 border-dashed border-oat/25 text-[11px] text-oat/50`}>
         +
-        <ColorInput value={value || "#5865f2"} onCommit={onPick} className="absolute inset-0 cursor-pointer opacity-0" />
-      </label>
+      </ColorInput>
     </div>
   );
 }
@@ -1530,10 +1532,9 @@ function ProfileTab() {
                 style={{ background: c, boxShadow: me.accent === c ? "0 0 0 2px var(--color-cocoa-2), 0 0 0 4px var(--color-oat)" : undefined }}
               />
             ))}
-            <label className="press relative grid size-9 cursor-pointer place-items-center overflow-hidden rounded-full border-2 border-dashed border-oat/25 text-[11px] text-oat/50" title="Outra cor">
+            <ColorInput label="Outra cor" value={me.accent} onCommit={(accent) => void save({ accent })} className="grid size-9 place-items-center rounded-full border-2 border-dashed border-oat/25 text-[11px] text-oat/50">
               +
-              <ColorInput value={me.accent} onCommit={(accent) => void save({ accent })} className="absolute inset-0 cursor-pointer opacity-0" />
-            </label>
+            </ColorInput>
           </div>
         </Section>
         <Section title="Tema do perfil" hint="Duas cores em degradê no seu cartão. Aparece para todo mundo que abrir seu perfil.">
@@ -1563,17 +1564,16 @@ function ProfileTab() {
           <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px] text-oat/60">
             {(["Cima", "Baixo"] as const).map((label, i) => (
               <label key={label} className="flex items-center gap-2">
-                <span className="relative size-8 overflow-hidden rounded-[9px] border border-oat/15" style={{ background: me.theme[i] ?? THEMES[0][i] }}>
-                  <ColorInput
-                    value={me.theme[i] ?? THEMES[0][i]}
-                    onCommit={(color) => {
-                      const next = [...(me.theme.length === 2 ? me.theme : THEMES[0])];
-                      next[i] = color;
-                      void save({ theme: next });
-                    }}
-                    className="absolute inset-0 cursor-pointer opacity-0"
-                  />
-                </span>
+                <ColorInput
+                  label={`Cor de ${label.toLowerCase()}`}
+                  value={me.theme[i] ?? THEMES[0][i]}
+                  onCommit={(color) => {
+                    const next = [...(me.theme.length === 2 ? me.theme : THEMES[0])];
+                    next[i] = color;
+                    void save({ theme: next });
+                  }}
+                  className="size-8 rounded-[9px]"
+                />
                 {label}
               </label>
             ))}

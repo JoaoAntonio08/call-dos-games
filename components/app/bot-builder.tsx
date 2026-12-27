@@ -8,6 +8,7 @@ import type { Server } from "@/lib/types";
 import { FormError, Section, Toggle } from "./bits";
 import { RolePicker } from "./cargos";
 import { Lista } from "@/components/app/lista";
+import { Quando } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ */
 /* Criar bot sem código: escolhe o que ele faz e configura cada parte  */
@@ -344,7 +345,7 @@ function BotEditor({
                                   </option>
                                 ))}
                               </Lista>
-                              <input type="time" value={it.time} onChange={(e) => upd({ time: e.target.value })} className="h-9 rounded-[8px] bg-cocoa-0 px-2 text-[13px] outline-none" aria-label="Horário" />
+                              <Quando type="time" value={it.time} onChange={(e) => upd({ time: e.target.value })} className="h-9 rounded-[8px] bg-cocoa-0 px-2 text-[13px] outline-none" aria-label="Horário" />
                               <span className="flex gap-1">
                                 {DAYS.map((d, n) => {
                                   const on = it.days.includes(n);
