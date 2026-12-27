@@ -33,7 +33,9 @@ self.addEventListener("notificationclick", (e) => {
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
       for (const c of open) {
         if ("focus" in c) {
-          c.navigate(url).catch(() => {});
+          // com o app já aberto, ele mesmo troca de conversa: recarregar a página derrubaria a call
+          if (new URL(c.url).pathname.startsWith("/app")) c.postMessage({ type: "cdg:abrir", url });
+          else c.navigate(url).catch(() => {});
           return c.focus();
         }
       }
