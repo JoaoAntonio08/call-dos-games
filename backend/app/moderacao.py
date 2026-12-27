@@ -7,6 +7,7 @@ O AutoMod olha só mensagens de canais de servidor (conversa direta não tem mod
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -14,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .core import err, new_id, pool, sid
+
+log = logging.getLogger("moderacao")
 
 # ------------------------------------------------------------------ registro de auditoria
 ACTIONS: dict[str, str] = {
@@ -182,7 +185,7 @@ class SpamWatch:
 spam = SpamWatch()
 
 
-def automod_verdict(cfg: dict[str, Any], server_id: int, user_id: int, content: str) -> tuple[str, str] | None:
+def automod_verdict(cfg: dict[str, Any], server_id: int, user_id: int, content: str, *, count: bool = True) -> tuple[str, str] | None:
     """(regra, o que pegou) se a mensagem deve ser bloqueada."""
     if cfg["mentions"]["on"] and len(MENTION_RE.findall(content)) > cfg["mentions"]["limit"]:
         return "mentions", f"{len(MENTION_RE.findall(content))} menções"
@@ -194,7 +197,7 @@ def automod_verdict(cfg: dict[str, Any], server_id: int, user_id: int, content: 
         h = link_hit(content, cfg["links"]["allow"])
         if h:
             return "links", h
-    if cfg["spam"]["on"] and spam.hit(server_id, user_id, content):
+    if count and cfg["spam"]["on"] and spam.hit(server_id, user_id, content):
         return "spam", "mensagens repetidas ou rápidas demais"
     return None
 
@@ -211,7 +214,19 @@ def timeout_text(until: datetime, now: datetime) -> str:
     return f"Você está de castigo neste servidor. Pode voltar a escrever em {left}."
 
 
-async def check_send(ch: dict, user_id: int, content: str) -> None:
+async def check_text(ch: dict, user_id: int, content: str) -> None:
+    """Texto que não entra como mensagem nova (edição, votação, agendada): as mesmas regras, mais o filtro do bot.
+    Não conta para a regra de spam."""
+    await check_send(ch, user_id, content, count=False)
+    if ch.get("server_id") is not None and content:
+        from .routes.bots import filter_warning  # noqa: PLC0415  (evita ciclo)
+
+        warning = await filter_warning(ch, content)
+        if warning is not None:
+            raise err(403, warning or "O filtro deste servidor bloqueou o texto.")
+
+
+async def check_send(ch: dict, user_id: int, content: str, *, count: bool = True) -> None:
     """Antes de gravar uma mensagem num canal de servidor: castigo, nível de verificação e AutoMod."""
     server_id = ch.get("server_id")
     if server_id is None:
@@ -233,12 +248,14 @@ async def check_send(ch: dict, user_id: int, content: str) -> None:
         raise err(403, wait)
     raw = row["automod"]
     cfg = clean_automod(json.loads(raw) if isinstance(raw, str) else raw)
-    found = automod_verdict(cfg, server_id, user_id, content)
+    found = automod_verdict(cfg, server_id, user_id, content, count=count)
     if not found:
         return
     rule, what = found
-    detail = f"{RULE_NAMES[rule]}: {what}"
-    await audit(server_id, None, "automod_block", row["display_name"], detail)
+    # o que foi bloqueado e onde fica só na auditoria: dono e admins leem, e eles já veem todos os canais
+    quote = " ".join(content.split())
+    quote = quote if len(quote) <= 160 else quote[:160] + "…"
+    await audit(server_id, None, "automod_block", row["display_name"], f"{RULE_NAMES[rule]}: {what[:60]} · #{ch.get('name') or 'canal'} · “{quote}”")
     if cfg[rule]["timeout"]:
         await timeout_member(server_id, user_id, cfg["timeout_minutes"])
         await audit(server_id, None, "member_timeout", row["display_name"], f"{cfg['timeout_minutes']} min pelo AutoMod")
@@ -247,9 +264,12 @@ async def check_send(ch: dict, user_id: int, content: str) -> None:
         if await pool().fetchval("SELECT 1 FROM channels WHERE id = $1 AND server_id = $2 AND type = 'text'", alert, server_id):
             from .routes.messages import post_webhook_message  # noqa: PLC0415  (evita ciclo)
 
-            quote = content if len(content) <= 300 else content[:300] + "…"
-            await post_webhook_message(
-                alert, 0, "AutoMod",
-                f"🛡️ Bloqueei uma mensagem de **{row['display_name']}** em <#{sid(ch['id'])}> ({detail}).\n> {quote}",
-            )
+            try:
+                # genérico de propósito: o canal de alertas pode ser aberto a mais gente depois, e o histórico vai junto
+                await post_webhook_message(
+                    alert, 0, "AutoMod",
+                    f"🛡️ Bloqueei uma mensagem de **{row['display_name']}** ({RULE_NAMES[rule]}). Os detalhes estão no registro de auditoria.",
+                )
+            except Exception as e:  # noqa: BLE001 — sem o alerta, a mensagem continua bloqueada
+                log.warning("alerta do AutoMod não saiu (%s)", type(e).__name__)
     raise err(403, f"O AutoMod deste servidor bloqueou a mensagem ({RULE_NAMES[rule]}).")

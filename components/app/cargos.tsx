@@ -146,7 +146,7 @@ function RoleRow({ role, server, open, onToggle }: { role: Role; server: Server;
           <button
             type="button"
             onClick={async () => {
-              if (await ask({ title: `Apagar o cargo ${role.name}?`, text: "Canais restritos a ele voltam a ser de todo mundo.", ok: "Apagar", danger: true })) await call(`/roles/${role.id}`, "DELETE");
+              if (await ask({ title: `Apagar o cargo ${role.name}?`, text: "Canal que só ele abria fica só para admins, até você escolher outro cargo ou liberar para todo mundo.", ok: "Apagar", danger: true })) await call(`/roles/${role.id}`, "DELETE");
             }}
             className="press flex items-center gap-1.5 rounded-[9px] px-2.5 py-1.5 text-[13px] text-[#ff8f92] hover:bg-rust/15"
           >
@@ -160,7 +160,9 @@ function RoleRow({ role, server, open, onToggle }: { role: Role; server: Server;
 
 /** Escolha de cargos (vários). Vazio = todo mundo. */
 export function RolePicker({ roles, value, onChange, empty }: { roles: Role[]; value: string[]; onChange: (v: string[]) => void; empty: string }) {
-  if (!roles.length) return <p className="text-[12.5px] text-oat/40">Crie cargos na aba Cargos para restringir.</p>;
+  // cargo apagado que ainda tranca o canal: ninguém tem, então só admins passam
+  const locked = value.length > 0 && !value.some((id) => roles.some((r) => r.id === id));
+  if (!roles.length && !locked) return <p className="text-[12.5px] text-oat/40">Crie cargos na aba Cargos para restringir.</p>;
   return (
     <div className="flex flex-wrap gap-1.5">
       <button
@@ -171,6 +173,7 @@ export function RolePicker({ roles, value, onChange, empty }: { roles: Role[]; v
       >
         {empty}
       </button>
+      {locked && <span className="rounded-full bg-oat px-2.5 py-1 text-[12.5px] font-semibold text-cocoa-0">Só admins (o cargo foi apagado)</span>}
       {roles.map((r) => {
         const on = value.includes(r.id);
         return (

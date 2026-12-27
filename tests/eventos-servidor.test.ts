@@ -33,3 +33,15 @@ test("evento do dono entra com id do servidor", () => {
   assert.equal(ev?.id, "srv:9:abc");
   assert.equal(ev?.scope, "server");
 });
+
+test("lista de aniversariantes de ontem não vale hoje", () => {
+  const s = { ...base, birthdays_today: [{ id: "1", display_name: "Ana" }], birthdays_day: "2026-06-01" };
+  assert.equal(serverEvents(s, "2026-06-01").length, 1);
+  assert.equal(serverEvents(s, "2026-06-02").length, 0);
+});
+
+test("servidor criado à noite faz aniversário no dia de Brasília", () => {
+  const s = { ...base, created_at: "2025-03-11T01:00:00Z" }; // 22h do dia 10 em Brasília
+  assert.equal(serverEvents(s, "2026-03-10").length, 1);
+  assert.equal(serverEvents(s, "2026-03-11").length, 0);
+});

@@ -396,8 +396,11 @@ function BirthdaySection({ server }: { server: Server }) {
             setBusy(true);
             setError("");
             try {
-              await api(`/servers/${server.id}/aniversario`, { method: "PUT", json: v });
-              setSaved(JSON.stringify(v));
+              // o que vale é o que o servidor guardou, não o que a tela pediu
+              const r = await api<{ birthday: string; share: boolean }>(`/servers/${server.id}/aniversario`, { method: "PUT", json: v });
+              const kept = r.birthday ? { ...v, share: r.share } : v;
+              setV(kept);
+              setSaved(JSON.stringify(kept));
               toast(v.day ? "Aniversário guardado." : "Aniversário tirado.");
             } catch (e) {
               setError(errorText(e));

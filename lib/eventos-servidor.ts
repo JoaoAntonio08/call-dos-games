@@ -12,10 +12,12 @@ export function joinNames(names: string[]): string {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
 }
 
-export function serverEvents(server: Pick<Server, "id" | "name" | "created_at" | "theme_events" | "birthdays_on" | "anniversary_on" | "birthdays_today"> | undefined, today: string): ThemedEvent[] {
+export function serverEvents(server: Pick<Server, "id" | "name" | "created_at" | "theme_events" | "birthdays_on" | "anniversary_on" | "birthdays_today" | "birthdays_day"> | undefined, today: string): ThemedEvent[] {
   if (!server) return [];
   const out: ThemedEvent[] = [];
-  const people = server.birthdays_on !== false ? (server.birthdays_today ?? []) : [];
+  // lista de outro dia (app aberto desde ontem) não vale: o servidor manda a nova quando o dia vira
+  const fresh = !server.birthdays_day || server.birthdays_day === today;
+  const people = server.birthdays_on !== false && fresh ? (server.birthdays_today ?? []) : [];
   if (people.length) {
     const who = joinNames(people.map((p) => p.display_name));
     out.push({
@@ -33,7 +35,8 @@ export function serverEvents(server: Pick<Server, "id" | "name" | "created_at" |
     });
   }
   if (server.anniversary_on !== false && server.created_at) {
-    const born = server.created_at.slice(0, 10);
+    // dia de Brasília: servidor criado às 22h já é "amanhã" em UTC
+    const born = new Date(Date.parse(server.created_at) - 3 * 3600 * 1000).toISOString().slice(0, 10);
     const years = Number(today.slice(0, 4)) - Number(born.slice(0, 4));
     if (years >= 1 && born.slice(5) === today.slice(5)) {
       out.push({

@@ -201,6 +201,8 @@ export interface Server {
   anniversary_on?: boolean;
   /** quem faz aniversário hoje e deixou este servidor saber */
   birthdays_today?: { id: string; display_name: string }[];
+  /** dia (Brasília) a que birthdays_today vale */
+  birthdays_day?: string;
   /** convites pausados: ninguém entra por link */
   invites_paused?: boolean;
   /** regras que quem entra precisa aceitar */

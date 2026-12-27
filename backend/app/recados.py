@@ -106,6 +106,9 @@ async def create_recado(channel_id: str, file: UploadFile, seconds: int = Form(0
         raise err(403, "Entre na call para deixar um recado.")
     if set(hub.voice.get(cid, {})) != {me.id}:
         raise err(400, "Recado é para quando a call está vazia: tem gente aqui, fala com eles!")
+    from .moderacao import check_send  # noqa: PLC0415
+
+    await check_send(await can_access_channel(me.id, cid) or {}, me.id, "", count=False)  # de castigo não deixa recado
     if Path(file.filename or "").suffix.lower() not in RECADO_TYPES:
         raise err(400, "O recado precisa ser gravado pelo app (WebM, OGG ou M4A).")
     _check_limits(*await _counts(pool(), cid, me.id))  # recusa cedo, antes de gravar o arquivo

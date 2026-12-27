@@ -9,7 +9,8 @@ self.addEventListener("push", (e) => {
   } catch {
     d = { title: "Call dos Games", body: e.data ? e.data.text() : "" };
   }
-  const url = typeof d.url === "string" && d.url.startsWith("/") ? d.url : "/app";
+  // só caminho do próprio site ("//outro.site" e "/\\outro" levariam para fora)
+  const url = typeof d.url === "string" && /^\/(?![\/\\])/.test(d.url) ? d.url : "/app";
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
       // com o app aberto e na frente, quem avisa é o próprio app

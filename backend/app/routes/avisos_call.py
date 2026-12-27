@@ -25,6 +25,7 @@ router = APIRouter()
 log = logging.getLogger("cdg.avisos")
 
 COOLDOWN = 600
+PUSH_PARALLEL = 16  # envios ao mesmo tempo: um servidor grande não abre centenas de conexões de uma vez
 _last: dict[tuple[int, str], float] = {}
 _tasks: set[asyncio.Task] = set()
 
@@ -102,7 +103,13 @@ async def _push(uids: list[int], data: dict) -> None:
              AND NOT $2 = ANY(p.muted_servers) AND NOT $3 = ANY(p.muted_channels)""",
         uids, s, c,
     )
-    results = await asyncio.gather(*(webpush.send(r["endpoint"], r["p256dh"], r["auth"], payload) for r in subs))
+    gate = asyncio.Semaphore(PUSH_PARALLEL)
+
+    async def one(r: Any) -> int:
+        async with gate:
+            return await webpush.send(r["endpoint"], r["p256dh"], r["auth"], payload)
+
+    results = await asyncio.gather(*(one(r) for r in subs), return_exceptions=True)
     dead = [r["endpoint"] for r, code in zip(subs, results) if code in (404, 410)]
     if dead:
         await pool().execute("DELETE FROM push_subscriptions WHERE endpoint = ANY($1::text[])", dead)
@@ -143,10 +150,7 @@ async def subscribe(body: SubIn, me: Auth = CurrentUser) -> dict:
         raise err(503, "Este servidor ainda não tem a chave dos avisos com o app fechado.")
     if len(body.endpoint) > 1000 or not webpush.allowed_endpoint(body.endpoint):
         raise err(400, "Serviço de avisos desconhecido.")
-    try:
-        if len(webpush.unb64u(body.p256dh)) != 65 or len(webpush.unb64u(body.auth)) != 16:
-            raise ValueError
-    except ValueError:
+    if not webpush.valid_keys(body.p256dh, body.auth):
         raise err(400, "Chaves do aparelho inválidas.")
     servers = [parse_id(x) for x in body.muted_servers[:500]]
     channels = [parse_id(x) for x in body.muted_channels[:2000]]

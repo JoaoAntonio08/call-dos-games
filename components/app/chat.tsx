@@ -5,6 +5,7 @@ import Link from "next/link";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, CalendarClock, FileText, Hash, MessageSquare, Mic, Paperclip, Pencil, Phone, PhoneOff, Pin, PinOff, Plus, Reply, Search, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
+import { todayBR } from "@/lib/efeitos";
 import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openProfile, toast, useUI } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
@@ -389,7 +390,10 @@ const MessageItem = memo(function MessageItem({
   const welcome = useStore((s) => (serverId ? s.servers[serverId]?.welcome_lines : undefined));
 
   const serverRoles = useStore((s) => (serverId ? s.servers[serverId]?.roles : undefined));
-  const birthday = useStore((s) => !!serverId && !!author && !!s.servers[serverId]?.birthdays_today?.some((b) => b.id === author.id));
+  const birthday = useStore((s) => {
+    const srv = serverId && author ? s.servers[serverId] : undefined;
+    return !!srv && (!srv.birthdays_day || srv.birthdays_day === todayBR(Date.now())) && !!srv.birthdays_today?.some((b) => b.id === author!.id);
+  });
   // cor do nome: o efeito ou a cor que a pessoa escolheu; senão o estilo do cargo mais alto (sólido, degradê, holográfico)
   const topRoleOf = authorMember?.roles?.length ? serverRoles?.find((r) => authorMember.roles!.includes(r.id)) : undefined;
   const authorLook = author && !(author.flair?.name || author.name_color) && topRoleOf?.color ? roleLook(topRoleOf) : nameStyle(author);
