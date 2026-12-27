@@ -2,15 +2,16 @@
 
 // Primeiros passos: um cartão no canto para quem acabou de criar a conta.
 // Cada passo se marca sozinho quando a pessoa faz a coisa. Some ao terminar tudo ou ao fechar.
-import { useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+// Encolhe sozinho num botãozinho quando a pessoa vai mexer em outra coisa, para não cobrir nada.
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Footprints, X } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { openModal } from "@/lib/ui";
+import { openModal, useUI } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
 
 const NEW_FOR_MS = 14 * 24 * 3600 * 1000;
 
-type Saved = { closed?: boolean; call?: boolean; app?: boolean };
+type Saved = { closed?: boolean; call?: boolean; app?: boolean; small?: boolean };
 
 const keyOf = (uid: string) => `cdg:primeiros-passos:${uid}`;
 
@@ -51,6 +52,32 @@ export function FirstSteps() {
     if (me && inCall && !read(me.id).call) write(me.id, { ...read(me.id), call: true });
   }, [me, inCall]);
 
+  const card = useRef<HTMLElement>(null);
+  const modal = useUI((s) => !!s.modal);
+  const uid = me?.id;
+  const small = !!saved?.small;
+  // clicou, digitou ou abriu uma janela fora do cartão: encolhe (e continua pequeno na próxima visita)
+  useEffect(() => {
+    if (!uid || small) return;
+    const shrink = () => {
+      write(uid, { ...read(uid), small: true });
+      setRev((r) => r + 1);
+    };
+    const away = (e: Event) => {
+      if (card.current && !card.current.contains(e.target as Node)) shrink();
+    };
+    if (modal) {
+      const t = window.setTimeout(shrink);
+      return () => window.clearTimeout(t);
+    }
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", away);
+    };
+  }, [uid, small, modal]);
+
   if (!me || !saved || saved.closed || !isNewAccount(me.created_at)) return null;
 
   const update = (p: Saved) => {
@@ -70,22 +97,39 @@ export function FirstSteps() {
   ];
   const left = steps.filter((s) => !s.done).length;
   if (left === 0) return null;
+  const done = steps.length - left;
+
+  if (small)
+    return (
+      <button
+        type="button"
+        onClick={() => update({ small: false })}
+        aria-label={`Abrir primeiros passos: ${done} de ${steps.length} feitos`}
+        title="Primeiros passos"
+        className="press glass-float fixed bottom-[88px] right-4 z-30 hidden h-9 items-center gap-1.5 rounded-full bg-cocoa-2 px-3 text-[12.5px] font-semibold text-oat/70 ring-1 ring-white/[0.06] hover:text-oat md:inline-flex"
+      >
+        <Footprints className="size-4 text-moss" aria-hidden /> {done}/{steps.length}
+      </button>
+    );
 
   return (
-    <aside aria-label="Primeiros passos" className="slide-in glass-float fixed bottom-5 right-5 z-40 hidden w-[300px] rounded-[16px] bg-cocoa-2 p-4 ring-1 ring-white/[0.06] md:block">
+    <aside ref={card} aria-label="Primeiros passos" className="slide-in glass-float fixed bottom-5 right-5 z-40 hidden w-[300px] rounded-[16px] bg-cocoa-2 p-4 ring-1 ring-white/[0.06] md:block">
       <div className="flex items-start gap-2">
         <div className="flex-1">
           <p className="font-display text-[19px] leading-tight">Primeiros passos</p>
           <p className="text-[12.5px] text-oat/50">
-            {steps.length - left} de {steps.length} feitos
+            {done} de {steps.length} feitos
           </p>
         </div>
+        <button type="button" onClick={() => update({ small: true })} aria-label="Encolher primeiros passos" className="press -mt-1 rounded-md p-1.5 text-oat/50 hover:text-oat">
+          <ChevronDown className="size-4" />
+        </button>
         <button type="button" onClick={() => update({ closed: true })} aria-label="Fechar primeiros passos" className="press -mr-1 -mt-1 rounded-md p-1.5 text-oat/50 hover:text-oat">
           <X className="size-4" />
         </button>
       </div>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-cocoa-4">
-        <div className="h-full rounded-full bg-moss transition-[width] duration-500" style={{ width: `${((steps.length - left) / steps.length) * 100}%` }} />
+        <div className="h-full rounded-full bg-moss transition-[width] duration-500" style={{ width: `${(done / steps.length) * 100}%` }} />
       </div>
       <ul className="mt-3 space-y-1.5">
         {steps.map((s) => (
