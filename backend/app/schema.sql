@@ -972,3 +972,10 @@ CREATE TABLE IF NOT EXISTS birthday_posts (
     year       INT NOT NULL,
     PRIMARY KEY (server_id, user_id, year)
 );
+
+-- de onde é a sessão ("desktop", "web", "mobile"), para a tela Aparelhos conectados ('' = ainda não abriu o app)
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS client TEXT NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+-- o aviso no celular é do aparelho: a sessão acaba, ele para de chegar (NULL = inscrito antes desta coluna)
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS session_id BIGINT REFERENCES sessions(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS push_subscriptions_session ON push_subscriptions (session_id);

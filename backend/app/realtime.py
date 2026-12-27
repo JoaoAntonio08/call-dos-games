@@ -458,6 +458,7 @@ async def gateway(ws: WebSocket) -> None:
     hub.sockets.setdefault(user_id, set()).add(ws)
     # daqui em diante a conexão está registrada: qualquer saída, até no meio do hello, passa pela limpeza
     try:
+        await pool().execute("UPDATE sessions SET client = $1, last_seen = now() WHERE id = $2", hub.clients[ws], session_id)
         # o hello já leva quem está em call: o que mudou entre o /bootstrap e a conexão não se perde
         rows = await pool().fetch(
             """SELECT c.id FROM channels c JOIN members m ON m.server_id = c.server_id

@@ -183,9 +183,13 @@ async def user_from_token(token: str) -> tuple[int, int] | None:
         uid, session_id = int(data["sub"]), int(data["sid"])
     except Exception:
         return None
-    row = await pool().fetchrow("SELECT user_id FROM sessions WHERE id = $1", session_id)
+    row = await pool().fetchrow(
+        "SELECT user_id, last_seen < now() - interval '5 minutes' AS stale FROM sessions WHERE id = $1", session_id
+    )
     if not row or row["user_id"] != uid:
         return None
+    if row["stale"]:  # no máximo uma gravação a cada 5 minutos por aparelho
+        await pool().execute("UPDATE sessions SET last_seen = now() WHERE id = $1", session_id)
     return uid, session_id
 
 

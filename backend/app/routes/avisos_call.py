@@ -159,11 +159,12 @@ async def subscribe(body: SubIn, me: Auth = CurrentUser) -> dict:
             "DELETE FROM push_subscriptions WHERE endpoint = (SELECT endpoint FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at LIMIT 1)", me.id
         )
     await pool().execute(
-        """INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, calls, muted_servers, muted_channels)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+        """INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, calls, muted_servers, muted_channels, session_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
-             calls = EXCLUDED.calls, muted_servers = EXCLUDED.muted_servers, muted_channels = EXCLUDED.muted_channels""",
-        body.endpoint, me.id, body.p256dh, body.auth, body.calls, servers, channels,
+             calls = EXCLUDED.calls, muted_servers = EXCLUDED.muted_servers, muted_channels = EXCLUDED.muted_channels,
+             session_id = EXCLUDED.session_id""",
+        body.endpoint, me.id, body.p256dh, body.auth, body.calls, servers, channels, me.session_id,
     )
     return {"ok": True}
 
