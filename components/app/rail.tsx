@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { FirstStepsButton } from "./first-steps";
 import { Plus } from "lucide-react";
 import { isUnread, useStore } from "@/lib/store";
 import { openModal, useRoute } from "@/lib/ui";
@@ -74,6 +75,7 @@ export function ServerRail() {
       >
         <Plus className="size-5" />
       </button>
+      <FirstStepsButton />
     </nav>
   );
 }

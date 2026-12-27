@@ -2,9 +2,10 @@
 
 // Primeiros passos: um cartão no canto para quem acabou de criar a conta.
 // Cada passo se marca sozinho quando a pessoa faz a coisa. Some ao terminar tudo ou ao fechar.
-// Encolhe sozinho num botãozinho quando a pessoa vai mexer em outra coisa, para não cobrir nada.
-import { useEffect, useRef, useState } from "react";
+// Encolhe sozinho num botãozinho da barra de servidores (FirstStepsButton) quando a pessoa vai mexer em outra coisa, para não cobrir nada.
+import { useEffect, useRef } from "react";
 import { Check, ChevronDown, Footprints, X } from "lucide-react";
+import { create } from "zustand";
 import { useStore } from "@/lib/store";
 import { openModal, useUI } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
@@ -23,12 +24,16 @@ function read(uid: string): Saved {
   }
 }
 
+/** o que ficou guardado é lido na hora de desenhar; "rev" redesenha o cartão e o botãozinho depois de gravar */
+const useRev = create<{ rev: number }>(() => ({ rev: 0 }));
+
 function write(uid: string, v: Saved) {
   try {
     localStorage.setItem(keyOf(uid), JSON.stringify(v));
   } catch {
     /* sem armazenamento: vale só nesta aba */
   }
+  useRev.setState((s) => ({ rev: s.rev + 1 }));
 }
 
 /** Conta criada há pouco (14 dias). */
@@ -37,13 +42,12 @@ export function isNewAccount(createdAt?: string, within = NEW_FOR_MS): boolean {
   return Number.isFinite(t) && Date.now() - t < within;
 }
 
-export function FirstSteps() {
+function useSteps() {
   const me = useStore((s) => s.me);
   const hasServer = useStore((s) => Object.keys(s.servers).length > 0);
   const hasFriend = useStore((s) => s.friends.some((f) => f.relation === "friends" || f.relation === "outgoing"));
   const voice = useVoice();
-  // o que ficou guardado: lido na hora de desenhar, e "rev" força desenhar de novo depois de gravar
-  const [, setRev] = useState(0);
+  useRev((s) => s.rev);
   const saved: Saved | null = me ? read(me.id) : null;
   const inCall = !!voice.channelId;
 
@@ -52,38 +56,9 @@ export function FirstSteps() {
     if (me && inCall && !read(me.id).call) write(me.id, { ...read(me.id), call: true });
   }, [me, inCall]);
 
-  const card = useRef<HTMLElement>(null);
-  const modal = useUI((s) => !!s.modal);
-  const uid = me?.id;
-  const small = !!saved?.small;
-  // clicou, digitou ou abriu uma janela fora do cartão: encolhe (e continua pequeno na próxima visita)
-  useEffect(() => {
-    if (!uid || small) return;
-    const shrink = () => {
-      write(uid, { ...read(uid), small: true });
-      setRev((r) => r + 1);
-    };
-    const away = (e: Event) => {
-      if (card.current && !card.current.contains(e.target as Node)) shrink();
-    };
-    if (modal) {
-      const t = window.setTimeout(shrink);
-      return () => window.clearTimeout(t);
-    }
-    document.addEventListener("pointerdown", away);
-    document.addEventListener("keydown", away);
-    return () => {
-      document.removeEventListener("pointerdown", away);
-      document.removeEventListener("keydown", away);
-    };
-  }, [uid, small, modal]);
-
   if (!me || !saved || saved.closed || !isNewAccount(me.created_at)) return null;
 
-  const update = (p: Saved) => {
-    write(me.id, { ...read(me.id), ...p });
-    setRev((r) => r + 1);
-  };
+  const update = (p: Saved) => write(me.id, { ...read(me.id), ...p });
   const steps: { done: boolean; title: string; action?: [string, () => void] }[] = [
     { done: !!me.avatar, title: "Pôr uma foto no perfil", action: ["Abrir perfil", () => openModal({ kind: "settings", tab: "perfil" })] },
     { done: hasServer, title: "Criar ou entrar num servidor", action: ["Criar servidor", () => openModal({ kind: "create-server" })] },
@@ -99,19 +74,54 @@ export function FirstSteps() {
   if (left === 0) return null;
   const done = steps.length - left;
 
-  if (small)
-    return (
-      <button
-        type="button"
-        onClick={() => update({ small: false })}
-        aria-label={`Abrir primeiros passos: ${done} de ${steps.length} feitos`}
-        title="Primeiros passos"
-        className="press glass-float fixed bottom-[88px] right-4 z-30 hidden h-9 items-center gap-1.5 rounded-full bg-cocoa-2 px-3 text-[12.5px] font-semibold text-oat/70 ring-1 ring-white/[0.06] hover:text-oat md:inline-flex"
-      >
-        <Footprints className="size-4 text-moss" aria-hidden /> {done}/{steps.length}
-      </button>
-    );
+  return { uid: me.id, steps, done, small: !!saved.small, update };
+}
 
+/** O cartão encolhido: fica na barra de servidores, onde não cobre nada. */
+export function FirstStepsButton() {
+  const s = useSteps();
+  if (!s?.small) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => s.update({ small: false })}
+      aria-label={`Abrir primeiros passos: ${s.done} de ${s.steps.length} feitos`}
+      title="Primeiros passos"
+      className="press mt-auto hidden w-12 shrink-0 flex-col items-center gap-0.5 rounded-[14px] py-2 text-[11.5px] font-semibold tabular-nums text-oat/55 hover:bg-cocoa-3 hover:text-oat md:flex"
+    >
+      <Footprints className="size-[18px] text-moss" aria-hidden />
+      {s.done}/{s.steps.length}
+    </button>
+  );
+}
+
+export function FirstSteps() {
+  const s = useSteps();
+  const card = useRef<HTMLElement>(null);
+  const modal = useUI((s) => !!s.modal);
+  const uid = s?.uid;
+  const small = !!s?.small;
+  // clicou, digitou ou abriu uma janela fora do cartão: encolhe (e continua pequeno na próxima visita)
+  useEffect(() => {
+    if (!uid || small) return;
+    const shrink = () => write(uid, { ...read(uid), small: true });
+    const away = (e: Event) => {
+      if (card.current && !card.current.contains(e.target as Node)) shrink();
+    };
+    if (modal) {
+      const t = window.setTimeout(shrink);
+      return () => window.clearTimeout(t);
+    }
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", away);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", away);
+    };
+  }, [uid, small, modal]);
+
+  if (!s || s.small) return null;
+  const { steps, done, update } = s;
   return (
     <aside ref={card} aria-label="Primeiros passos" className="slide-in glass-float fixed bottom-5 right-5 z-40 hidden w-[300px] rounded-[16px] bg-cocoa-2 p-4 ring-1 ring-white/[0.06] md:block">
       <div className="flex items-start gap-2">
