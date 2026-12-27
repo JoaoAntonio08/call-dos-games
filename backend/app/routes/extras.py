@@ -45,10 +45,18 @@ async def check_hall(message_id: int, channel_id: int) -> None:
         await post_message(channel_id, msg["author_id"], "", kind="hall", reply_to=message_id)
     entry = await _hall_entries(ch["server_id"], None, "h.message_id = $2", message_id)
     if entry:
-        await hub.to_server(ch["server_id"], "hall_add", {"server_id": sid(ch["server_id"]), "entry": entry[0]})
+        # só para quem vê o canal: o cartão leva o texto da mensagem
+        await hub.to_channel(channel_id, "hall_add", {"server_id": sid(ch["server_id"]), "entry": entry[0]})
 
 
 async def _hall_entries(server_id: int, viewer: int | None, extra: str, *args: Any, limit: int = 30) -> list[dict]:
+    if viewer is not None:
+        # mensagem de canal restrito só aparece no Hall de quem vê o canal
+        args = (*args, viewer)
+        n = len(args) + 1
+        extra += f""" AND (cardinality(ch.view_roles) = 0
+            OR EXISTS (SELECT 1 FROM members vm WHERE vm.server_id = h.server_id AND vm.user_id = ${n} AND vm.role IN ('owner', 'admin'))
+            OR EXISTS (SELECT 1 FROM member_roles vr WHERE vr.server_id = h.server_id AND vr.user_id = ${n} AND vr.role_id = ANY(ch.view_roles)))"""
     rows = await pool().fetch(
         f"""{SELECT_MESSAGES.replace('FROM messages m', ', h.added_at AS h_added_at, ch.name AS h_channel_name FROM messages m')}
             JOIN hall_entries h ON h.message_id = m.id

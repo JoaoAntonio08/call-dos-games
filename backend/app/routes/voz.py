@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from ..core import Auth, CurrentUser, err, fetch_user, parse_id, pool, settings, sid, user_out
 from ..realtime import can_access_channel, hub
-from .servers import require_member
+from .servers import open_text_channel, require_member
 
 router = APIRouter()
 
@@ -260,6 +260,9 @@ async def hype(channel_id: str, me: Auth = CurrentUser) -> dict:
     from ..perms import require_perm
 
     await require_perm(s, me.id, "hype", "Seu cargo não pode chamar a turma.")
+    from ..moderacao import check_send
+
+    await check_send(ch, me.id, "", count=False)  # de castigo não chama a turma
     cooldown = await pool().fetchval("SELECT hype_cooldown FROM servers WHERE id = $1", s)
     if not cooldown:
         raise err(403, "O hype está desligado neste servidor.")
@@ -280,17 +283,24 @@ async def hype(channel_id: str, me: Auth = CurrentUser) -> dict:
         "in_call": in_call,
         "by": user_out(user),
     }
-    rows = await pool().fetch("SELECT user_id FROM members WHERE server_id = $1 AND user_id <> $2", s, me.id)
-    await hub.send((r["user_id"] for r in rows), "hype", data)
+    from ..perms import channel_viewers
+
+    # call restrita: só quem pode entrar nela fica sabendo
+    viewers = await channel_viewers(cid)
+    if viewers is None:
+        viewers = [r["user_id"] for r in await pool().fetch("SELECT user_id FROM members WHERE server_id = $1", s)]
+        text = await open_text_channel(s)
+    else:
+        text = None
+    people = [u for u in viewers if u != me.id]
+    await hub.send(people, "hype", data)
     # fica registrado no chat do servidor, para quem estava fora ver depois
-    text = await pool().fetchval(
-        "SELECT id FROM channels WHERE server_id = $1 AND type = 'text' ORDER BY position, id LIMIT 1", s
-    )
-    if text:
+    where = await can_access_channel(me.id, text) if text else None
+    if text and where and where.get("can_send", True):
         from .messages import post_message  # aqui para não dar ciclo
 
         await post_message(text, me.id, sid(cid), kind="hype")  # o conteúdo é o id do canal de voz
-    return {"ok": True, "notified": len(rows)}
+    return {"ok": True, "notified": len(people)}
 
 
 # ------------------------------------------------------------------ convite de jogo: "chama pra jogar"

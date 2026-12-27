@@ -57,3 +57,26 @@ def test_one_alert_per_call_every_ten_minutes():
     assert avisos_call._cool(1, "game", now=1001)  # jogo e call contam separado
     assert avisos_call._cool(2, "call", now=1001)
     assert avisos_call._cool(1, "call", now=1000 + 601)
+
+
+def test_device_key_must_be_a_real_curve_point():
+    good = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
+        webpush.serialization.Encoding.X962, webpush.serialization.PublicFormat.UncompressedPoint
+    )
+    auth = webpush.b64u(os.urandom(16))
+    assert webpush.valid_keys(webpush.b64u(good), auth)
+    # 65 bytes com o 0x04 na frente, mas fora da curva: antes passava e estourava no envio
+    assert not webpush.valid_keys(webpush.b64u(b"\x04" + b"\x01" * 64), auth)
+    assert not webpush.valid_keys(webpush.b64u(good), webpush.b64u(b"x" * 8))
+    assert not webpush.valid_keys("%%%", auth)
+
+
+def test_broken_subscription_does_not_block_the_others(monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", webpush.b64u(os.urandom(32)))
+    bad = webpush.b64u(b"\x04" + b"\x01" * 64)
+    auth = webpush.b64u(os.urandom(16))
+    # chave estragada no banco: send devolve 0 em vez de levantar erro
+    code = asyncio.run(webpush.send("https://fcm.googleapis.com/fcm/send/x", bad, auth, b"{}"))
+    assert code == 0

@@ -254,6 +254,9 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
         options = clean_options(parts[1:])
         if not parts[0] or len(options) < 2:
             raise err(400, "Use assim: /votar pergunta | opção 1 | opção 2 (até 10 opções).")
+        from ..moderacao import check_text
+
+        await check_text(ch, me.id, content)
         return await start_poll(cid, me.id, parts[0][:200], options[:10])
     attachments: list[dict] = []
     if body.attachment_ids:
@@ -336,6 +339,9 @@ class EditIn(BaseModel):
     content: str
 
 
+MAX_REACTION_KINDS = 20  # o mesmo teto do Discord
+
+
 async def _own_message(mid: int, user_id: int) -> Any:
     row = await pool().fetchrow("SELECT id, channel_id, author_id, visible_to FROM messages WHERE id = $1", mid)
     if not row or not await can_access_channel(user_id, row["channel_id"]) or (row["visible_to"] is not None and row["visible_to"] != user_id):
@@ -352,6 +358,10 @@ async def edit_message(message_id: str, body: EditIn, me: Auth = CurrentUser) ->
     content = body.content.strip()
     if not content or len(content) > MAX_LEN:
         raise err(400, "Mensagem vazia ou longa demais.")
+    if row["visible_to"] is None:
+        from ..moderacao import check_text  # editar não é atalho para fugir do castigo, do AutoMod ou do filtro
+
+        await check_text(await require_channel(me.id, row["channel_id"]), me.id, content)
     await pool().execute("UPDATE messages SET content = $1, edited_at = now() WHERE id = $2", content, mid)
     msg = await message_by_id(mid, me.id)
     await emit(row["channel_id"], row["visible_to"], "message_update", msg)
@@ -393,6 +403,12 @@ async def add_reaction(message_id: str, emoji: str, me: Auth = CurrentUser) -> d
     emoji = emoji.strip()[:64]
     if not emoji:
         raise err(400, "Emoji inválido.")
+    from ..moderacao import check_send
+
+    await check_send(await require_channel(me.id, row["channel_id"]), me.id, "", count=False)  # de castigo também não reage
+    kinds = await pool().fetch("SELECT DISTINCT emoji FROM reactions WHERE message_id = $1", mid)
+    if len(kinds) >= MAX_REACTION_KINDS and emoji not in {k["emoji"] for k in kinds}:
+        raise err(400, f"Essa mensagem já tem {MAX_REACTION_KINDS} reações diferentes.")
     await pool().execute("INSERT INTO reactions (message_id, user_id, emoji) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", mid, me.id, emoji)
     await _reaction_event(mid, row["channel_id"])
     from .extras import check_hall  # importado aqui para não dar ciclo

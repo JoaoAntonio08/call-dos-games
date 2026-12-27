@@ -33,6 +33,8 @@ class Hub:
         self.sockets: dict[int, set[WebSocket]] = {}
         # de onde cada conexão veio: "desktop" (app de PC), "web" (site) ou "mobile" (celular)
         self.clients: dict[WebSocket, str] = {}
+        # sessão de cada conexão: sessão encerrada derruba a conexão (drop_revoked_sessions)
+        self.session_of: dict[WebSocket, int] = {}
         # canal de voz -> {usuário -> estado}
         self.voice: dict[int, dict[int, dict[str, Any]]] = {}
         # o que o "DJ" está tocando em cada call (aparece como um participante a mais)
@@ -189,6 +191,22 @@ class Hub:
                     dead.append((uid, ws))
         for uid, ws in dead:
             self.sockets.get(uid, set()).discard(ws)
+
+    async def drop_revoked_sessions(self) -> int:
+        """Fecha as conexões de sessões encerradas. A checagem a cada mensagem não pega quem só escuta."""
+        open_now = dict(self.session_of)
+        if not open_now:
+            return 0
+        rows = await pool().fetch("SELECT id FROM sessions WHERE id = ANY($1::bigint[])", list(set(open_now.values())))
+        alive = {r["id"] for r in rows}
+        dead = [ws for ws, session in open_now.items() if session not in alive]
+        for ws in dead:
+            self.session_of.pop(ws, None)
+            try:
+                await ws.close(code=4001, reason="auth")
+            except Exception:  # noqa: BLE001 — já tinha caído
+                pass
+        return len(dead)
 
     async def to_server(self, server_id: int, event: str, data: Any) -> None:
         rows = await pool().fetch("SELECT user_id FROM members WHERE server_id = $1", server_id)
@@ -415,10 +433,11 @@ async def gateway(ws: WebSocket) -> None:
         except (WebSocketDisconnect, RuntimeError):
             pass
         return
-    user_id, _ = found
+    user_id, session_id = found
     was_online = hub.online(user_id)
     was_client = hub.client_of(user_id)
     hub.clients[ws] = client_kind(first.get("client"))
+    hub.session_of[ws] = session_id
     hub.sockets.setdefault(user_id, set()).add(ws)
     # o hello já leva quem está em call: o que mudou entre o /bootstrap e a conexão não se perde
     rows = await pool().fetch(
@@ -466,6 +485,7 @@ async def gateway(ws: WebSocket) -> None:
         before = hub.client_of(user_id)
         hub.sockets.get(user_id, set()).discard(ws)
         hub.clients.pop(ws, None)
+        hub.session_of.pop(ws, None)
         if hub.online(user_id) and hub.client_of(user_id) != before:
             await hub.broadcast_presence(user_id)
         # o status automático que esta conexão pedia sai com ela
@@ -513,6 +533,7 @@ async def activity_loop() -> None:
     while True:
         await asyncio.sleep(60)
         try:
+            await hub.drop_revoked_sessions()
             await hub.expire_activity()
         except asyncio.CancelledError:
             raise

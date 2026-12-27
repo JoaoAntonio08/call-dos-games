@@ -43,6 +43,18 @@ def allowed_endpoint(url: str) -> bool:
     return parts.scheme == "https" and not parts.port and any(host == h or (h.startswith(".") and host.endswith(h)) for h in PUSH_HOSTS)
 
 
+def valid_keys(p256dh: str, auth: str) -> bool:
+    """A chave do aparelho tem de ser um ponto P-256 de verdade (só o tamanho certo não basta: a criptografia falharia no envio)."""
+    try:
+        raw = unb64u(p256dh)
+        if len(raw) != 65 or len(unb64u(auth)) != 16:
+            return False
+        ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
+    except (ValueError, TypeError):
+        return False
+    return True
+
+
 def _private_key() -> ec.EllipticCurvePrivateKey | None:
     raw = env("VAPID_PRIVATE_KEY", "").strip()
     if not raw:
@@ -104,10 +116,12 @@ async def send(endpoint: str, p256dh: str, auth: str, payload: bytes, ttl: int =
         "Urgency": "high",
     }
     try:
+        body = encrypt(payload, p256dh, auth)
         async with httpx.AsyncClient(timeout=8, follow_redirects=False) as c:
-            r = await c.post(endpoint, content=encrypt(payload, p256dh, auth), headers=headers)
+            r = await c.post(endpoint, content=body, headers=headers)
         return r.status_code
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError, TypeError):
+        # inscrição com chave estragada (ou serviço fora do ar) não pode derrubar o aviso dos outros
         return 0
 
 

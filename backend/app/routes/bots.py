@@ -240,6 +240,14 @@ def _has_word(text: str, word: str) -> bool:
     return re.search(rf"(?<![\w]){re.escape(word)}(?![\w])", text, re.I) is not None
 
 
+async def filter_warning(ch: dict, content: str) -> str | None:
+    """O aviso do filtro de palavras se o texto não pode ficar neste canal; None se pode."""
+    f = await active(int(ch["server_id"]), "filtro")
+    if f and f.in_channel(ch["id"]) and any(_has_word(content, w) for w in f.cfg.get("words") or []):
+        return str(f.cfg.get("warning") or "")
+    return None
+
+
 async def on_message(ch: dict, user_id: int, content: str, message_id: int) -> None:
     """Toda mensagem normal num canal de texto de servidor: filtro e respostas automáticas."""
     from .messages import emit, post_webhook_message

@@ -106,6 +106,8 @@ async def server_extras(s: Any) -> dict:
         "birthdays_on": on,
         "anniversary_on": bool(s.get("anniversary_on", True)),
         "birthdays_today": await birthdays_today(s["id"]) if on else [],
+        # o dia (de Brasília) a que a lista vale: quem deixou o app aberto passa da meia-noite com dado velho
+        "birthdays_day": today_br().isoformat(),
     }
 
 
@@ -160,6 +162,13 @@ async def set_birthday(server_id: str, body: BirthdayIn, me: Auth = CurrentUser)
     s = parse_id(server_id)
     await require_member(s, me.id)
     bday = clean_birthday(body.day, body.month)
+    share = bool(body.share and bday)
+    old = await pool().fetchrow(
+        "SELECT u.birthday, EXISTS (SELECT 1 FROM birthday_share b WHERE b.server_id = $1 AND b.user_id = u.id) AS share FROM users u WHERE u.id = $2",
+        s, me.id,
+    )
+    if old and old["birthday"] == bday and old["share"] == share:
+        return {"birthday": bday, "share": share}  # nada mudou: sem gravar nem avisar o servidor inteiro
     async with pool().acquire() as con, con.transaction():
         # Mesma ordem do job: trava a conta antes de alterar o compartilhamento.
         await con.execute("UPDATE users SET birthday = $2 WHERE id = $1", me.id, bday)
@@ -167,7 +176,13 @@ async def set_birthday(server_id: str, body: BirthdayIn, me: Auth = CurrentUser)
             await con.execute("INSERT INTO birthday_share (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, me.id)
         else:
             await con.execute("DELETE FROM birthday_share WHERE server_id = $1 AND user_id = $2", s, me.id)
-    await announce_server(s)
+    # a tela do servidor só muda se o aniversário de hoje entrou ou saiu
+    today = today_br().strftime("%m-%d")
+    if today in (bday, (old["birthday"] if old else "")):
+        # a data vale para a conta: os outros servidores que podem saber também mudam
+        shared = await pool().fetch("SELECT server_id FROM birthday_share WHERE user_id = $1", me.id)
+        for srv in {s, *(r["server_id"] for r in shared)}:
+            await announce_server(srv)
     return {"birthday": bday, "share": bool(body.share and bday)}
 
 
@@ -249,9 +264,26 @@ async def post_birthdays(now: datetime | None = None) -> int:
     return sent
 
 
+async def refresh_birthday_day(today: date, before: date) -> int:
+    """Virou o dia: manda de novo os servidores com aniversariante de ontem ou de hoje, para a faixa trocar sozinha."""
+    rows = await pool().fetch(
+        """SELECT DISTINCT b.server_id FROM birthday_share b JOIN users u ON u.id = b.user_id
+           JOIN servers s ON s.id = b.server_id WHERE s.birthdays_on AND u.birthday = ANY($1::text[])""",
+        [before.strftime("%m-%d"), today.strftime("%m-%d")],
+    )
+    for r in rows:
+        await announce_server(r["server_id"])
+    return len(rows)
+
+
 async def birthday_loop() -> None:
+    seen = today_br()
     while True:
         try:
+            now = today_br()
+            if now != seen:
+                await refresh_birthday_day(now, seen)
+                seen = now
             await post_birthdays()
         except Exception as e:  # noqa: BLE001
             log.warning("aniversários: não deu para dar parabéns (%s)", type(e).__name__)

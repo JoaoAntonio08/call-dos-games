@@ -22,12 +22,12 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter
+from fastapi import APIRouter, Cookie
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
 from ..cofre import seal, unseal
-from ..core import Auth, CurrentUser, err, pool, settings
+from ..core import Auth, CurrentUser, err, pool, settings, user_from_token
 from ..realtime import hub
 
 router = APIRouter()
@@ -117,9 +117,16 @@ async def spotify_link(me: Auth = CurrentUser) -> dict:
 
 
 @router.get("/spotify/callback")
-async def spotify_callback(code: str = "", state: str = "", error: str = "") -> RedirectResponse:
+async def spotify_callback(
+    code: str = "", state: str = "", error: str = "", cdg_session: str | None = Cookie(default=None)
+) -> RedirectResponse:
     back = f"{settings.frontend_url}/app"
     uid = _user_of_state(state)
+    # link de vinculação mandado por outra pessoa: se este navegador está logado em outra conta, recusa.
+    # Sem cookie segue valendo, porque o app de PC abre o Spotify no navegador comum.
+    who = await user_from_token(cdg_session) if isinstance(cdg_session, str) and cdg_session else None
+    if uid is not None and who and who[0] != uid:
+        uid = None
     if error or not code or uid is None:
         return RedirectResponse(f"{back}?spotify=erro", status_code=303)
     try:

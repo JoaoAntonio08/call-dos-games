@@ -132,16 +132,27 @@ export function confetti(colors: string[]) {
 }
 
 /** A mensagem se desfaz em pó: uma cópia dela some aos poucos da esquerda para a direita, soltando grãos. */
+let ghosts = 0;
+const MAX_GHOSTS = 8; // apagar em massa não pode encher a tela de cópias
+
 export function dust(el: HTMLElement, colors: string[]) {
   const r = el.getBoundingClientRect();
-  if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight) return;
+  if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight || ghosts >= MAX_GHOSTS) return;
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.removeAttribute("id");
+  // a cópia é só imagem: nada de vídeo, áudio ou página embutida tocando de novo, nem ids repetidos
+  ghost.querySelectorAll("iframe, video, audio, object, embed").forEach((n) => n.remove());
+  ghost.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+  ghost.inert = true;
+  ghosts++;
   ghost.classList.add("fx-dust");
   ghost.setAttribute("aria-hidden", "true");
   Object.assign(ghost.style, { position: "fixed", left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, margin: "0", pointerEvents: "none", zIndex: "70" });
   document.body.appendChild(ghost);
-  window.setTimeout(() => ghost.remove(), 1500);
+  window.setTimeout(() => {
+    ghost.remove();
+    ghosts--;
+  }, 1500);
   const tones = [...colors, "#b9b3a8", "#8d877c"];
   const n = Math.min(160, Math.round((r.width * r.height) / 140));
   add(

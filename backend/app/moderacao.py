@@ -182,7 +182,7 @@ class SpamWatch:
 spam = SpamWatch()
 
 
-def automod_verdict(cfg: dict[str, Any], server_id: int, user_id: int, content: str) -> tuple[str, str] | None:
+def automod_verdict(cfg: dict[str, Any], server_id: int, user_id: int, content: str, *, count: bool = True) -> tuple[str, str] | None:
     """(regra, o que pegou) se a mensagem deve ser bloqueada."""
     if cfg["mentions"]["on"] and len(MENTION_RE.findall(content)) > cfg["mentions"]["limit"]:
         return "mentions", f"{len(MENTION_RE.findall(content))} menções"
@@ -194,7 +194,7 @@ def automod_verdict(cfg: dict[str, Any], server_id: int, user_id: int, content: 
         h = link_hit(content, cfg["links"]["allow"])
         if h:
             return "links", h
-    if cfg["spam"]["on"] and spam.hit(server_id, user_id, content):
+    if count and cfg["spam"]["on"] and spam.hit(server_id, user_id, content):
         return "spam", "mensagens repetidas ou rápidas demais"
     return None
 
@@ -211,7 +211,19 @@ def timeout_text(until: datetime, now: datetime) -> str:
     return f"Você está de castigo neste servidor. Pode voltar a escrever em {left}."
 
 
-async def check_send(ch: dict, user_id: int, content: str) -> None:
+async def check_text(ch: dict, user_id: int, content: str) -> None:
+    """Texto que não entra como mensagem nova (edição, votação, agendada): as mesmas regras, mais o filtro do bot.
+    Não conta para a regra de spam."""
+    await check_send(ch, user_id, content, count=False)
+    if ch.get("server_id") is not None and content:
+        from .routes.bots import filter_warning  # noqa: PLC0415  (evita ciclo)
+
+        warning = await filter_warning(ch, content)
+        if warning is not None:
+            raise err(403, warning or "O filtro deste servidor bloqueou o texto.")
+
+
+async def check_send(ch: dict, user_id: int, content: str, *, count: bool = True) -> None:
     """Antes de gravar uma mensagem num canal de servidor: castigo, nível de verificação e AutoMod."""
     server_id = ch.get("server_id")
     if server_id is None:
@@ -233,7 +245,7 @@ async def check_send(ch: dict, user_id: int, content: str) -> None:
         raise err(403, wait)
     raw = row["automod"]
     cfg = clean_automod(json.loads(raw) if isinstance(raw, str) else raw)
-    found = automod_verdict(cfg, server_id, user_id, content)
+    found = automod_verdict(cfg, server_id, user_id, content, count=count)
     if not found:
         return
     rule, what = found

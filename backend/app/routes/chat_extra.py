@@ -13,6 +13,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from ..core import Auth, CurrentUser, err, new_id, parse_id, pool, sid
+from ..moderacao import check_text
 from ..perms import member as perms_member
 from .messages import MAX_LEN, emit, fetch_messages, message_by_id, post_message, require_channel
 
@@ -186,6 +187,7 @@ async def create_poll(channel_id: str, body: PollIn, me: Auth = CurrentUser) -> 
     options = clean_options(body.options)
     if not question or len(options) < 2:
         raise err(400, "A votação precisa de uma pergunta e de pelo menos 2 opções diferentes.")
+    await check_text(ch, me.id, "\n".join([question, *options]))
     return await start_poll(cid, me.id, question, options, body.multi, body.minutes)
 
 
@@ -266,6 +268,7 @@ async def schedule_message(channel_id: str, body: ScheduleIn, me: Auth = Current
     content = body.content.strip()
     if content.startswith("/"):
         raise err(400, "Comandos não podem ser agendados.")
+    await check_text(ch, me.id, content)
     if await pool().fetchval("SELECT count(*) FROM scheduled_messages WHERE author_id = $1", me.id) >= MAX_SCHEDULED:
         raise err(400, f"Você já tem {MAX_SCHEDULED} mensagens agendadas.")
     row = await pool().fetchrow(
@@ -302,6 +305,8 @@ async def send_due() -> int:
         try:
             ch = await require_channel(row["author_id"], row["channel_id"])
             if ch.get("can_send", True):
+                # confere de novo na hora de sair: a pessoa pode ter levado castigo ou a regra pode ter mudado
+                await check_text(ch, row["author_id"], row["content"])
                 await post_message(row["channel_id"], row["author_id"], row["content"])
                 sent += 1
         except Exception as e:  # noqa: BLE001

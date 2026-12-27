@@ -540,6 +540,16 @@ async def _role_ids(server_id: int, raw: list[str]) -> list[int]:
     return ids
 
 
+async def _channel_role_ids(server_id: int, raw: list[str], current: list[int]) -> list[int]:
+    """Cargos de um canal. Um cargo apagado que ainda tranca o canal pode voltar na lista: some quando outro
+    entra no lugar, e continua trancando se for o único."""
+    ids = {parse_id(x) for x in raw}
+    alive = {r["id"] for r in await pool().fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", server_id, list(ids))}
+    if (ids - alive) - set(current or []):
+        raise err(400, "Cargo não encontrado.")
+    return sorted(alive or ids)
+
+
 class RoleIn(BaseModel):
     name: str | None = None
     color: str | None = None
@@ -644,14 +654,21 @@ async def delete_role(role_id: str, me: Auth = CurrentUser) -> dict:
     row = await _role(role_id, me.id)
     async with pool().acquire() as con, con.transaction():
         await con.execute("DELETE FROM roles WHERE id = $1", row["id"])
-        # canais restritos a esse cargo deixam de citar ele
+        # canais restritos a esse cargo deixam de citar ele. Se era o único, o id fica: lista vazia quer dizer
+        # "todo mundo", e o canal privado viraria público. Assim ele fica só para admins até alguém escolher de novo.
         await con.execute(
-            "UPDATE channels SET view_roles = array_remove(view_roles, $1), send_roles = array_remove(send_roles, $1) WHERE server_id = $2",
+            """UPDATE channels SET
+                 view_roles = CASE WHEN view_roles = ARRAY[$1]::bigint[] THEN view_roles ELSE array_remove(view_roles, $1) END,
+                 send_roles = CASE WHEN send_roles = ARRAY[$1]::bigint[] THEN send_roles ELSE array_remove(send_roles, $1) END
+               WHERE server_id = $2""",
             row["id"], row["server_id"],
         )
     forget_channels(server_id=row["server_id"])
     await audit(row["server_id"], me.id, "role_delete", row["name"])
     await announce_server(row["server_id"])
+    from .voz import refresh_server_voice
+
+    await refresh_server_voice(row["server_id"])  # quem perdeu o canal junto com o cargo sai da call
     return {"ok": True}
 
 
@@ -744,10 +761,10 @@ async def update_channel(channel_id: str, body: ChannelPatch, me: Auth = Current
     if body.position is not None:
         await pool().execute("UPDATE channels SET position = $1 WHERE id = $2", body.position, cid)
     if body.view_roles is not None:
-        await pool().execute("UPDATE channels SET view_roles = $1 WHERE id = $2", await _role_ids(ch["server_id"], body.view_roles), cid)
+        await pool().execute("UPDATE channels SET view_roles = $1 WHERE id = $2", await _channel_role_ids(ch["server_id"], body.view_roles, ch["view_roles"]), cid)
         forget_channels(cid=cid)
     if body.send_roles is not None:
-        await pool().execute("UPDATE channels SET send_roles = $1 WHERE id = $2", await _role_ids(ch["server_id"], body.send_roles), cid)
+        await pool().execute("UPDATE channels SET send_roles = $1 WHERE id = $2", await _channel_role_ids(ch["server_id"], body.send_roles, ch["send_roles"]), cid)
     if body.user_limit is not None and ch["type"] == "voice":
         await pool().execute("UPDATE channels SET user_limit = $1 WHERE id = $2", max(0, min(99, body.user_limit)), cid)
     if ch["type"] == "voice" and (body.view_roles is not None or body.send_roles is not None):
@@ -1030,6 +1047,13 @@ class JoinIn(BaseModel):
     message: str = Field(default="", max_length=300)  # o recado do pedido de entrada
 
 
+async def open_text_channel(s: int) -> int | None:
+    """O primeiro canal de texto que todo mundo vê: é onde o app fala com o servidor inteiro."""
+    return await pool().fetchval(
+        "SELECT id FROM channels WHERE server_id = $1 AND type = 'text' AND cardinality(view_roles) = 0 ORDER BY position, id LIMIT 1", s
+    )
+
+
 async def system_channel(s: int, flag: str) -> int | None:
     """Canal onde o app escreve os avisos do servidor, se o aviso estiver ligado."""
     row = await pool().fetchrow(f"SELECT {flag} AS on_, system_channel FROM servers WHERE id = $1", s)  # flag: nome fixo do código
@@ -1037,7 +1061,7 @@ async def system_channel(s: int, flag: str) -> int | None:
         return None
     if row["system_channel"] and await pool().fetchval("SELECT 1 FROM channels WHERE id = $1 AND server_id = $2", row["system_channel"], s):
         return row["system_channel"]
-    return await pool().fetchval("SELECT id FROM channels WHERE server_id = $1 AND type = 'text' ORDER BY position, id LIMIT 1", s)
+    return await open_text_channel(s)
 
 
 async def insert_member(con: Any, s: int, user_id: int, roles: list[int], code: str | None) -> bool:
