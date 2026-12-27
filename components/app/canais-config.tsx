@@ -135,7 +135,7 @@ export function ChannelsEditor({ server }: { server: Server }) {
   return (
     <div>
       <div className="mt-7 flex flex-wrap items-center gap-2">
-        <h2 className="mr-auto font-display text-[28px] leading-tight">Canais</h2>
+        <h2 className="w-full font-display text-[28px] leading-tight sm:mr-auto sm:w-auto">Canais</h2>
         <button type="button" onClick={() => openModal({ kind: "category", serverId: server.id, back: true })} className="btn-quiet inline-flex h-9 items-center gap-1.5 px-3 text-[13.5px]">
           <FolderPlus className="size-4" /> Criar categoria
         </button>
