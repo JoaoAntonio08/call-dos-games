@@ -161,6 +161,7 @@ async def set_birthday(server_id: str, body: BirthdayIn, me: Auth = CurrentUser)
     await require_member(s, me.id)
     bday = clean_birthday(body.day, body.month)
     async with pool().acquire() as con, con.transaction():
+        # Mesma ordem do job: trava a conta antes de alterar o compartilhamento.
         await con.execute("UPDATE users SET birthday = $2 WHERE id = $1", me.id, bday)
         if body.share and bday:
             await con.execute("INSERT INTO birthday_share (server_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", s, me.id)
@@ -170,11 +171,11 @@ async def set_birthday(server_id: str, body: BirthdayIn, me: Auth = CurrentUser)
     return {"birthday": bday, "share": bool(body.share and bday)}
 
 
-async def _open_text_channel(server_id: int) -> int | None:
+async def _open_text_channel(server_id: int, *, con: Any = None) -> int | None:
     """Onde o parabéns vai: o primeiro canal de texto que todo mundo vê."""
-    return await pool().fetchval(
+    return await (con if con is not None else pool()).fetchval(
         """SELECT id FROM channels WHERE server_id = $1 AND type = 'text' AND cardinality(view_roles) = 0
-           ORDER BY position, id LIMIT 1""",
+           ORDER BY position, id LIMIT 1 FOR UPDATE""",
         server_id,
     )
 
@@ -186,36 +187,65 @@ def congrats_text(names: list[str]) -> str:
 
 async def post_birthdays(now: datetime | None = None) -> int:
     """Parabéns do sistema, uma vez por ano por pessoa e servidor. Devolve quantas mensagens saíram."""
-    from .messages import post_webhook_message
+    from .messages import persist_webhook_message, publish_webhook_message
 
     now = now or datetime.now(timezone.utc)
     if now.astimezone(BRT).hour < POST_FROM_HOUR:
         return 0
     today = today_br(now)
-    rows = await pool().fetch(
-        """SELECT b.server_id, u.id AS user_id, u.display_name FROM birthday_share b
+    mmdd = today.strftime("%m-%d")
+    servers = await pool().fetch(
+        """SELECT b.server_id, array_agg(b.user_id) AS candidates FROM birthday_share b
            JOIN users u ON u.id = b.user_id JOIN servers s ON s.id = b.server_id
            JOIN members m ON m.server_id = b.server_id AND m.user_id = b.user_id
-           WHERE s.birthdays_on AND u.birthday = $1""",
-        today.strftime("%m-%d"),
+           WHERE s.birthdays_on AND u.birthday = $1 GROUP BY b.server_id""",
+        mmdd,
     )
-    by_server: dict[int, list[tuple[int, str]]] = {}
-    for r in rows:
-        by_server.setdefault(r["server_id"], []).append((r["user_id"], r["display_name"]))
     sent = 0
-    for server_id, people in by_server.items():
-        fresh = []
-        for uid, name in people:
-            # marca antes de mandar: se cair no meio, ninguém recebe parabéns duas vezes
-            if await pool().fetchval(
-                "INSERT INTO birthday_posts (server_id, user_id, year) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING true",
-                server_id, uid, today.year,
-            ):
-                fresh.append(name)
-        cid = await _open_text_channel(server_id) if fresh else None
-        if cid:
-            await post_webhook_message(cid, SYSTEM_BOT_ID, SYSTEM_NAME, congrats_text(fresh))
+    for server in servers:
+        server_id = server["server_id"]
+        try:
+            async with pool().acquire() as con, con.transaction():
+                # Trava as contas antes do compartilhamento, como em set_birthday.
+                # A segunda consulta lê o consentimento depois de qualquer edição que nos fez esperar.
+                users = await con.fetch(
+                    "SELECT id FROM users WHERE id = ANY($1::bigint[]) AND birthday = $2 ORDER BY id FOR SHARE",
+                    server["candidates"], mmdd,
+                )
+                if not users:
+                    continue
+                people = await con.fetch(
+                    """SELECT u.id, u.display_name FROM birthday_share b
+                       JOIN users u ON u.id = b.user_id JOIN servers s ON s.id = b.server_id
+                       JOIN members m ON m.server_id = b.server_id AND m.user_id = b.user_id
+                       WHERE b.server_id = $1 AND s.birthdays_on AND b.user_id = ANY($2::bigint[])
+                       ORDER BY u.id FOR SHARE OF b, s, m""",
+                    server_id, [u["id"] for u in users],
+                )
+                cid = await _open_text_channel(server_id, con=con) if people else None
+                if cid is None:
+                    continue
+                fresh = await con.fetch(
+                    """INSERT INTO birthday_posts (server_id, user_id, year)
+                       SELECT $1, id, $3 FROM unnest($2::bigint[]) AS id
+                       ON CONFLICT DO NOTHING RETURNING user_id""",
+                    server_id, [p["id"] for p in people], today.year,
+                )
+                if not fresh:
+                    continue
+                ids = {r["user_id"] for r in fresh}
+                names = [p["display_name"] for p in people if p["id"] in ids]
+                mid = new_id()
+                if not await persist_webhook_message(con, mid, cid, SYSTEM_BOT_ID, SYSTEM_NAME, congrats_text(names)):
+                    raise RuntimeError("ID do parabéns já usado.")
             sent += 1
+        except Exception as e:  # noqa: BLE001 — o próximo ciclo tenta de novo, sem parar os outros servidores
+            log.warning("aniversários: persistência falhou no servidor %s (%s)", server_id, type(e).__name__)
+            continue
+        try:
+            await publish_webhook_message(mid, cid)
+        except Exception as e:  # noqa: BLE001 — a mensagem já está no histórico
+            log.warning("aniversários: evento em tempo real falhou no servidor %s (%s)", server_id, type(e).__name__)
     return sent
 
 

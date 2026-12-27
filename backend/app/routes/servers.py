@@ -611,6 +611,13 @@ async def _role(role_id: str, me: int) -> Any:
 async def update_role(role_id: str, body: RoleIn, me: Auth = CurrentUser) -> dict:
     row = await _role(role_id, me.id)
     async with pool().acquire() as con, con.transaction():
+        if body.perms is not None:
+            from .guia import guide_roles, lock_guide, require_eligible_role
+
+            perms = _clean_perms(body.perms)
+            guide = await lock_guide(con, row["server_id"])
+            if row["id"] in guide_roles(guide):
+                require_eligible_role(row["name"], perms)
         if body.name is not None:
             name = body.name.strip()[:32]
             if not name:
@@ -621,7 +628,7 @@ async def update_role(role_id: str, body: RoleIn, me: Auth = CurrentUser) -> dic
                 raise err(400, "Cor inválida.")
             await con.execute("UPDATE roles SET color = $1 WHERE id = $2", body.color.lower(), row["id"])
         if body.perms is not None:
-            await con.execute("UPDATE roles SET perms = $1 WHERE id = $2", _clean_perms(body.perms), row["id"])
+            await con.execute("UPDATE roles SET perms = $1 WHERE id = $2", perms, row["id"])
         if body.position is not None:
             await con.execute("UPDATE roles SET position = $1 WHERE id = $2", body.position, row["id"])
         await _role_look(con, row["id"], body)

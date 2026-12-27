@@ -192,17 +192,26 @@ export function ProfilePopover() {
  * Tema musical: um trecho de até 1 minuto do YouTube, tocado só aqui, enquanto o cartão está aberto.
  * Quem não quer ouvir desliga em Voz e vídeo > Sons; o volume é o mesmo dos sons de entrada.
  */
-export function ThemeSong({ song, autoplay = true }: { song: { video_id: string; start: number; title: string }; autoplay?: boolean }) {
-  const v = useVoice();
-  const allowed = v.prefs.profileSongs;
-  const volume = useRef(Math.round((v.prefs.joinVolume ?? 0.7) * 100));
+type ThemeSongProps = {
+  song: { video_id: string; start: number; title: string };
+  autoplay?: boolean;
+};
+
+export function ThemeSong(props: ThemeSongProps) {
+  const { prefs } = useVoice();
+  if (!prefs.profileSongs && props.autoplay !== false) return null;
+  return <ThemeSongPlayer {...props} joinVolume={prefs.joinVolume ?? 0.7} />;
+}
+
+function ThemeSongPlayer({ song, autoplay = true, joinVolume }: ThemeSongProps & { joinVolume: number }) {
+  const volume = useRef(Math.round(joinVolume * 100));
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
-  const [wanted, setWanted] = useState(autoplay && allowed);
+  const [wanted, setWanted] = useState(autoplay);
   useEffect(() => {
-    volume.current = Math.round((v.prefs.joinVolume ?? 0.7) * 100);
-  });
+    volume.current = Math.round(joinVolume * 100);
+  }, [joinVolume]);
   useEffect(() => {
     if (!wanted || !host.current) return;
     let dead = false;
@@ -233,7 +242,9 @@ export function ThemeSong({ song, autoplay = true }: { song: { video_id: string;
         // o YouTube às vezes ignora o "end": corta no minuto de qualquer jeito
         stop = window.setTimeout(() => setWanted(false), 61_000);
       })
-      .catch(() => setWanted(false));
+      .catch(() => {
+        if (!dead) setWanted(false);
+      });
     return () => {
       dead = true;
       window.clearTimeout(stop);

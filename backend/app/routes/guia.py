@@ -39,6 +39,19 @@ def guide_roles(guide: dict) -> set[int]:
     return {int(r) for q in guide["questions"] for o in q.get("options", []) for r in o.get("role_ids", [])}
 
 
+async def lock_guide(con: Any, server_id: int) -> dict:
+    """Serializa configuração, concessões e mudanças de permissões dos cargos."""
+    row = await con.fetchrow("SELECT guide FROM servers WHERE id = $1 FOR NO KEY UPDATE", server_id)
+    if row is None:
+        raise err(404, "Servidor não encontrado.")
+    return parse_guide(row["guide"])
+
+
+def require_eligible_role(name: str, perms: list[str]) -> None:
+    if set(perms or []) - SAFE_PERMS:
+        raise err(400, f"O cargo {name} dá permissões de moderação; não dá para escolher sozinho no guia.")
+
+
 class OptionIn(BaseModel):
     id: str | None = None
     label: str
@@ -60,10 +73,10 @@ class GuideIn(BaseModel):
     questions: list[QuestionIn] = []
 
 
-async def _clean(s: int, body: GuideIn) -> dict:
+async def _clean(con: Any, s: int, body: GuideIn) -> dict:
     if len(body.questions) > MAX_QUESTIONS:
         raise err(400, f"Até {MAX_QUESTIONS} perguntas.")
-    roles = {r["id"]: r for r in await pool().fetch("SELECT id, name, perms FROM roles WHERE server_id = $1", s)}
+    roles = {r["id"]: r for r in await con.fetch("SELECT id, name, perms FROM roles WHERE server_id = $1", s)}
     questions = []
     for q in body.questions:
         title = q.title.strip()[:90]
@@ -80,8 +93,7 @@ async def _clean(s: int, body: GuideIn) -> dict:
                 role = roles.get(rid)
                 if not role:
                     raise err(400, "Um dos cargos não existe mais.")
-                if set(role["perms"] or []) - SAFE_PERMS:
-                    raise err(400, f"O cargo {role['name']} dá permissões de moderação; não dá para escolher sozinho no guia.")
+                require_eligible_role(role["name"], role["perms"])
                 ids.append(sid(rid))
             opts.append({"id": o.id or sid(new_id()), "label": label, "emoji": o.emoji.strip()[:8], "role_ids": list(dict.fromkeys(ids))})
         if not opts:
@@ -112,8 +124,10 @@ async def get_guide(server_id: str, me: Auth = CurrentUser) -> dict:
 async def save_guide(server_id: str, body: GuideIn, me: Auth = CurrentUser) -> dict:
     s = parse_id(server_id)
     await require_admin(s, me.id)
-    guide = await _clean(s, body)
-    await pool().execute("UPDATE servers SET guide = $1::jsonb WHERE id = $2", json.dumps(guide), s)
+    async with pool().acquire() as con, con.transaction():
+        await lock_guide(con, s)
+        guide = await _clean(con, s, body)
+        await con.execute("UPDATE servers SET guide = $1::jsonb WHERE id = $2", json.dumps(guide), s)
     await audit(s, me.id, "guide_update", f"{len(guide['questions'])} perguntas" + ("" if guide["enabled"] else " (escondido)"))
     await announce_server(s)
     return guide
@@ -127,22 +141,29 @@ class AnswersIn(BaseModel):
 async def answer_guide(server_id: str, body: AnswersIn, me: Auth = CurrentUser) -> dict:
     s = parse_id(server_id)
     await require_member(s, me.id)
-    guide = parse_guide(await pool().fetchval("SELECT guide FROM servers WHERE id = $1", s))
-    picks = set(body.picks)
-    wanted: set[int] = set()
-    for q in guide["questions"]:
-        chosen = [o for o in q["options"] if o["id"] in picks]
-        if q.get("required") and not chosen:
-            raise err(400, f"Responda “{q['title']}”.")
-        if not q.get("multi") and len(chosen) > 1:
-            raise err(400, f"Em “{q['title']}” vale uma resposta só.")
-        for o in chosen:
-            wanted |= {int(r) for r in o.get("role_ids", [])}
-    valid = {o["id"] for q in guide["questions"] for o in q["options"]}
-    managed = guide_roles(guide)
     async with pool().acquire() as con, con.transaction():
-        # cargo do guia que sumiu do servidor no meio do caminho não entra
-        alive = {r["id"] for r in await con.fetch("SELECT id FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[])", s, list(wanted))}
+        guide = await lock_guide(con, s)
+        if not guide["enabled"]:
+            raise err(400, "O guia do servidor está desativado.")
+        picks = set(body.picks)
+        wanted: set[int] = set()
+        for q in guide["questions"]:
+            chosen = [o for o in q["options"] if o["id"] in picks]
+            if q.get("required") and not chosen:
+                raise err(400, f"Responda “{q['title']}”.")
+            if not q.get("multi") and len(chosen) > 1:
+                raise err(400, f"Em “{q['title']}” vale uma resposta só.")
+            for o in chosen:
+                wanted |= {int(r) for r in o.get("role_ids", [])}
+        valid = {o["id"] for q in guide["questions"] for o in q["options"]}
+        managed = guide_roles(guide)
+        roles = await con.fetch(
+            "SELECT id, name, perms FROM roles WHERE server_id = $1 AND id = ANY($2::bigint[]) ORDER BY id FOR SHARE",
+            s, list(wanted),
+        )
+        for role in roles:
+            require_eligible_role(role["name"], role["perms"])
+        alive = [role["id"] for role in roles]
         await con.execute(
             "DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2 AND role_id = ANY($3::bigint[]) AND NOT role_id = ANY($4::bigint[])",
             s, me.id, list(managed), list(alive),
@@ -208,26 +229,27 @@ TEMPLATE_INTRO = "Que bom que você chegou! Responda rapidinho: assim a turma te
 async def guide_template(server_id: str, me: Auth = CurrentUser) -> dict:
     s = parse_id(server_id)
     await require_admin(s, me.id)
-    existing = {r["name"].lower(): r["id"] for r in await pool().fetch("SELECT id, name FROM roles WHERE server_id = $1", s)}
-    needed = [(label, color) for q in TEMPLATE for _e, label, color in q["options"] if isinstance(color, str) and label.lower() not in existing]
-    if len(existing) + len(needed) > 30:
-        raise err(400, f"O modelo cria {len(needed)} cargos e o servidor já tem {len(existing)} (o limite é 30). Apague alguns cargos ou monte o guia à mão.")
     async with pool().acquire() as con, con.transaction():
+        await lock_guide(con, s)
+        existing = {r["name"].lower(): r["id"] for r in await con.fetch("SELECT id, name FROM roles WHERE server_id = $1", s)}
+        needed = [(label, color) for q in TEMPLATE for _e, label, color in q["options"] if isinstance(color, str) and label.lower() not in existing]
+        if len(existing) + len(needed) > 30:
+            raise err(400, f"O modelo cria {len(needed)} cargos e o servidor já tem {len(existing)} (o limite é 30). Apague alguns cargos ou monte o guia à mão.")
         pos = await con.fetchval("SELECT COALESCE(MAX(position), -1) + 1 FROM roles WHERE server_id = $1", s)
         for label, color in needed:
             rid = new_id()
             await con.execute("INSERT INTO roles (id, server_id, name, color, position, perms) VALUES ($1,$2,$3,$4,$5,'{}')", rid, s, label, color, pos)
             existing[label.lower()] = rid
             pos += 1
-    questions = []
-    for q in TEMPLATE:
-        opts = []
-        for emoji, label, color in q["options"]:
-            names = [label] if isinstance(color, str) else list(color or ())
-            opts.append({"label": label, "emoji": emoji, "role_ids": [sid(existing[n.lower()]) for n in names]})
-        questions.append({**{k: q[k] for k in ("title", "multi", "required")}, "options": opts})
-    guide = await _clean(s, GuideIn(enabled=False, intro=TEMPLATE_INTRO, questions=[QuestionIn(**q) for q in questions]))
-    await pool().execute("UPDATE servers SET guide = $1::jsonb WHERE id = $2", json.dumps(guide), s)
+        questions = []
+        for q in TEMPLATE:
+            opts = []
+            for emoji, label, color in q["options"]:
+                names = [label] if isinstance(color, str) else list(color or ())
+                opts.append({"label": label, "emoji": emoji, "role_ids": [sid(existing[n.lower()]) for n in names]})
+            questions.append({**{k: q[k] for k in ("title", "multi", "required")}, "options": opts})
+        guide = await _clean(con, s, GuideIn(enabled=False, intro=TEMPLATE_INTRO, questions=[QuestionIn(**q) for q in questions]))
+        await con.execute("UPDATE servers SET guide = $1::jsonb WHERE id = $2", json.dumps(guide), s)
     await audit(s, me.id, "guide_update", f"modelo pronto ({len(needed)} cargos novos)")
     await announce_server(s)
     return guide
