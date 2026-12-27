@@ -3,7 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from fastapi import HTTPException
+from fastapi import BackgroundTasks, HTTPException
 
 from app.core import Auth, hash_password, settings
 from app.routes import auth
@@ -94,7 +94,7 @@ async def test_forgot_does_not_create_or_log_token_without_mail_service(monkeypa
     monkeypatch.setattr(settings, "resend_key", "")
     monkeypatch.setattr(settings, "email_from", "")
 
-    assert await auth.forgot(auth.ForgotIn(email="owner@example.com")) == {"ok": True}
+    assert await run_forgot("owner@example.com") == {"ok": True}
     assert fake.executed == []
 
 
@@ -115,6 +115,7 @@ async def test_forgot_uses_fragment_and_escapes_email_html(monkeypatch):
 
         async def post(self, url: str, **kwargs: object):
             sent.update({"url": url, **kwargs})
+            return SimpleNamespace(status_code=200)
 
     monkeypatch.setattr(auth, "pool", lambda: fake)
     monkeypatch.setattr(auth, "random_token", lambda: "secret-reset-token")
@@ -122,7 +123,7 @@ async def test_forgot_uses_fragment_and_escapes_email_html(monkeypatch):
     monkeypatch.setattr(settings, "resend_key", "mail-key")
     monkeypatch.setattr(settings, "email_from", "noreply@example.com")
 
-    await auth.forgot(auth.ForgotIn(email="owner@example.com"))
+    await run_forgot("owner@example.com")
 
     html = sent["json"]["html"]
     assert "#token=secret-reset-token" in html
@@ -142,6 +143,14 @@ def test_official_google_verifier_uses_configured_audience(monkeypatch):
 
     assert auth._verify_google_credential(GOOGLE_TOKEN)["sub"] == "google-stable-subject"
     assert seen["audience"] == settings.google_client_id
+
+
+async def run_forgot(email: str) -> dict:
+    """O pedido e, depois da resposta, o envio do e-mail."""
+    later = BackgroundTasks()
+    out = await auth.forgot(auth.ForgotIn(email=email), later)
+    await later()
+    return out
 
 
 async def async_value(value):

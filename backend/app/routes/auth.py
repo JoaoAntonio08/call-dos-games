@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -10,7 +11,7 @@ from html import escape
 
 import asyncpg
 import httpx
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
@@ -22,6 +23,10 @@ from ..core import (
 )
 
 router = APIRouter(prefix="/auth")
+log = logging.getLogger("cdg.auth")
+
+# senha de mentira: conta que não existe leva o mesmo tempo que senha errada
+_NO_ACCOUNT_HASH = hash_password(random_token())
 
 USERNAME_RE = re.compile(r"^[a-z0-9_.]{2,32}$")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -127,10 +132,12 @@ async def login(body: LoginIn, request: Request, response: Response) -> dict:
     row = await pool().fetchrow(
         "SELECT id, password_hash FROM users WHERE lower(email) = $1 OR lower(username) = $1", who
     )
-    if not row or not check_password(row["password_hash"], body.password):
-        if row and not row["password_hash"]:
-            raise err(401, "Essa conta entra com o Google. Use o botão do Google.")
-        raise err(401, "Usuário ou senha incorretos.")
+    real = row["password_hash"] if row else None
+    ok = check_password(real or _NO_ACCOUNT_HASH, body.password)
+    if not row or not real or not ok:
+        # a mesma resposta para todos os casos: não conta quem tem cadastro nem como a pessoa entra
+        google = " Se você entra com o Google, use o botão do Google." if settings.google_client_id else ""
+        raise err(401, f"Usuário ou senha incorretos.{google}")
     return await session_payload(row["id"], request, response)
 
 
@@ -222,15 +229,34 @@ async def logout(response: Response, me: Auth = CurrentUser) -> dict:
     return {"ok": True}
 
 
+async def send_email(to: str, subject: str, html: str) -> None:
+    """Manda pela Resend. Roda depois da resposta: falhar não atrapalha o pedido, só fica no log (sem o endereço)."""
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {settings.resend_key}"},
+                json={"from": settings.email_from, "to": [to], "subject": subject, "html": html},
+            )
+        if r.status_code >= 400:
+            log.warning("e-mail recusado pela Resend: %s", r.status_code)
+    except httpx.HTTPError as e:
+        log.warning("e-mail não enviado: %s", type(e).__name__)
+
+
 class ForgotIn(BaseModel):
     email: str
 
 
 @router.post("/forgot")
-async def forgot(body: ForgotIn) -> dict:
-    email = body.email.strip().lower()
+async def forgot(body: ForgotIn, later: BackgroundTasks) -> dict:
+    # tudo depois da resposta: nem o texto nem a demora contam se a conta existe
+    later.add_task(send_reset_link, body.email.strip().lower())
+    return {"ok": True}
+
+
+async def send_reset_link(email: str) -> None:
     row = await pool().fetchrow("SELECT id, display_name FROM users WHERE lower(email) = $1", email)
-    # resposta igual exista ou não a conta, para não revelar quem está cadastrado
     if row and settings.resend_key and settings.email_from:
         token = random_token()
         await pool().execute(
@@ -240,22 +266,13 @@ async def forgot(body: ForgotIn) -> dict:
         # O fragmento não é enviado ao servidor web nem aparece em access logs/referrers.
         link = f"{settings.frontend_url}/redefinir-senha#token={token}"
         safe_link = escape(link, quote=True)
-        async with httpx.AsyncClient(timeout=10) as client:
-            await client.post(
-                "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {settings.resend_key}"},
-                json={
-                    "from": settings.email_from,
-                    "to": [email],
-                    "subject": "Trocar sua senha · Call dos Games",
-                    "html": (
-                        f"<p>Oi, {escape(row['display_name'])}!</p><p>Para criar uma senha nova, abra este link "
-                        f"(vale por 1 hora):</p><p><a href=\"{safe_link}\">{safe_link}</a></p>"
-                        "<p>Se não foi você, é só ignorar este e-mail.</p>"
-                    ),
-                },
-            )
-    return {"ok": True}
+        await send_email(
+            email,
+            "Trocar sua senha · Call dos Games",
+            f"<p>Oi, {escape(row['display_name'])}!</p><p>Para criar uma senha nova, abra este link "
+            f"(vale por 1 hora):</p><p><a href=\"{safe_link}\">{safe_link}</a></p>"
+            "<p>Se não foi você, é só ignorar este e-mail.</p>",
+        )
 
 
 class ResetIn(BaseModel):
@@ -286,6 +303,9 @@ async def reset(body: ResetIn, request: Request, response: Response) -> dict:
     user_id = await consume_password_reset(sha256(body.token), hash_password(body.password))
     if user_id is None:
         raise err(400, "Esse link expirou ou já foi usado. Peça outro.")
+    from ..realtime import hub  # noqa: PLC0415 (evita import circular)
+
+    await hub.drop_revoked_sessions()  # quem estava dentro sai na hora, não no próximo minuto
     return await session_payload(user_id, request, response)
 
 
