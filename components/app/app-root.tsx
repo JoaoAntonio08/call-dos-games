@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { API_READY } from "@/lib/api";
+import { dropPush } from "@/lib/push";
 import { bootstrap, useStore } from "@/lib/store";
 import { ApiPending } from "@/components/api-pending";
 import { VoiceProvider } from "@/lib/voice";
@@ -20,7 +21,10 @@ export function AppRoot() {
   useEffect(() => {
     if (!API_READY) return;
     void bootstrap();
-    const onLogout = () => useStore.setState({ phase: "anon" });
+    const onLogout = () => {
+      void dropPush(); // sessão encerrada em outro aparelho ou vencida
+      useStore.setState({ phase: "anon" });
+    };
     window.addEventListener("cdg:logout", onLogout);
     return () => window.removeEventListener("cdg:logout", onLogout);
   }, []);

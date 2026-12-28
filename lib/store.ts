@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { api, ApiError, GATEWAY_URL, getToken, setToken } from "./api";
+import { dropPush } from "./push";
 import { toast } from "./ui";
 import type { Bootstrap, DiscordVoiceMember, Dm, Friend, Game, HallEntry, Listening, Me, Message, NowPlaying, Presence, QueueItem, Server, Show, User, VoiceMember } from "./types";
 
@@ -218,6 +219,8 @@ export async function bootstrap() {
 }
 
 export async function logout() {
+  // os avisos com o app fechado são da conta: quem entrar depois neste navegador liga os seus
+  await dropPush();
   try {
     await api("/auth/logout", { method: "POST" });
   } catch {

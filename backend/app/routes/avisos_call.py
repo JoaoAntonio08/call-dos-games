@@ -19,7 +19,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from ..core import Auth, CurrentUser, err, fetch_user, parse_id, pool, sid, user_out
+from ..core import SESSION_DAYS, Auth, CurrentUser, err, fetch_user, parse_id, pool, sid, user_out
 from ..realtime import hub
 from .. import webpush
 
@@ -102,14 +102,17 @@ async def _push(uids: list[int], data: dict) -> None:
     subs = await pool().fetch(
         f"""SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
            WHERE p.user_id = ANY($1::bigint[]) AND p.calls AND u.status <> 'dnd' AND {_CLOSED}
-             AND NOT {muted_sql('muted_servers', 4)} AND NOT {muted_sql('muted_channels', 5)}""",
-        uids, *_open_now(uids), s, c,
+             AND NOT {muted_sql('muted_servers', 3)} AND NOT {muted_sql('muted_channels', 4)}""",
+        uids, _open_now(), s, c,
     )
     await _deliver(subs, payload)
 
 
-# aparelho com o app aberto já recebe pelo WebSocket; inscrição antiga (sem sessão) só vale com a pessoa fora do ar
-_CLOSED = "((p.session_id IS NOT NULL AND p.session_id <> ALL($2::bigint[])) OR (p.session_id IS NULL AND p.user_id <> ALL($3::bigint[])))"
+# só aparelho com sessão que ainda vale e com o app fechado (aberto, já recebe pelo WebSocket). Inscrição antiga, sem sessão,
+# não diz quem autorizou: fica de fora até a pessoa ligar de novo
+_CLOSED = f"""p.session_id <> ALL($2::bigint[]) AND EXISTS (
+    SELECT 1 FROM sessions se WHERE se.id = p.session_id AND se.user_id = p.user_id
+      AND se.created_at > now() - make_interval(days => {int(SESSION_DAYS)}))"""
 
 
 def muted_sql(column: str, n: int) -> str:
@@ -120,9 +123,9 @@ def muted_sql(column: str, n: int) -> str:
     )
 
 
-def _open_now(uids: list[int]) -> tuple[list[int], list[int]]:
-    """Sessões com o app aberto e pessoas com algum aparelho conectado."""
-    return list(set(hub.session_of.values())), [u for u in uids if hub.online(u)]
+def _open_now() -> list[int]:
+    """Sessões com o app aberto."""
+    return list(set(hub.session_of.values()))
 
 
 async def _deliver(subs: list[Any], payload: bytes, ttl: int = 600) -> None:
@@ -197,7 +200,7 @@ async def friend_playing(uid: int, game: str) -> int:
         subs = await pool().fetch(
             f"""SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
                WHERE p.user_id = ANY($1::bigint[]) AND p.friends AND u.status <> 'dnd' AND {_CLOSED}""",
-            uids, *_open_now(uids),
+            uids, _open_now(),
         )
         await _deliver(subs, payload)
     return len(uids)
@@ -243,6 +246,8 @@ class SubIn(BaseModel):
     messages: bool = False
     mentions: bool = False
     hide_text: bool = False
+    # a pessoa ligou os avisos agora, nesta conta. Sem isto, só atualiza o que a própria conta já autorizou
+    opt_in: bool = False
 
 
 @router.post("/push/inscrever")
@@ -257,22 +262,31 @@ async def subscribe(body: SubIn, me: Auth = CurrentUser) -> dict:
     channels = [parse_id(x) for x in body.muted_channels[:2000]]
     quiet = {str(i) for i in (*servers, *channels)}
     until = {k: v for k, v in body.mute_until.items() if k in quiet and 0 < v < 2**53}
-    if await pool().fetchval("SELECT count(*) FROM push_subscriptions WHERE user_id = $1 AND endpoint <> $2", me.id, body.endpoint) >= 10:
-        await pool().execute(
-            "DELETE FROM push_subscriptions WHERE endpoint = (SELECT endpoint FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at LIMIT 1)", me.id
+    async with pool().acquire() as con, con.transaction():
+        # trava a linha: ninguém troca o dono nem apaga entre conferir e gravar
+        mine = await con.fetchval(
+            "SELECT user_id = $2 AND session_id IS NOT NULL FROM push_subscriptions WHERE endpoint = $1 FOR UPDATE", body.endpoint, me.id
         )
-    await pool().execute(
-        """INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, calls, muted_servers, muted_channels, session_id, friends,
-             mute_until, messages, mentions, hide_text)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13)
-           ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
-             calls = EXCLUDED.calls, muted_servers = EXCLUDED.muted_servers, muted_channels = EXCLUDED.muted_channels,
-             session_id = EXCLUDED.session_id, friends = EXCLUDED.friends, mute_until = EXCLUDED.mute_until,
-             messages = EXCLUDED.messages, mentions = EXCLUDED.mentions, hide_text = EXCLUDED.hide_text""",
-        body.endpoint, me.id, body.p256dh, body.auth, body.calls, servers, channels, me.session_id, body.friends,
-        json.dumps(until), body.messages, body.mentions, body.hide_text,
-    )
-    return {"ok": True}
+        if not body.opt_in and not mine:
+            return {"ok": True, "linked": False}
+        if await con.fetchval("SELECT count(*) FROM push_subscriptions WHERE user_id = $1 AND endpoint <> $2", me.id, body.endpoint) >= 10:
+            await con.execute(
+                """DELETE FROM push_subscriptions WHERE endpoint =
+                     (SELECT endpoint FROM push_subscriptions WHERE user_id = $1 AND endpoint <> $2 ORDER BY created_at LIMIT 1)""",
+                me.id, body.endpoint,
+            )
+        await con.execute(
+            """INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, calls, muted_servers, muted_channels, session_id, friends,
+                 mute_until, messages, mentions, hide_text)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13)
+               ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
+                 calls = EXCLUDED.calls, muted_servers = EXCLUDED.muted_servers, muted_channels = EXCLUDED.muted_channels,
+                 session_id = EXCLUDED.session_id, friends = EXCLUDED.friends, mute_until = EXCLUDED.mute_until,
+                 messages = EXCLUDED.messages, mentions = EXCLUDED.mentions, hide_text = EXCLUDED.hide_text""",
+            body.endpoint, me.id, body.p256dh, body.auth, body.calls, servers, channels, me.session_id, body.friends,
+            json.dumps(until), body.messages, body.mentions, body.hide_text,
+        )
+    return {"ok": True, "linked": True}
 
 
 class UnsubIn(BaseModel):

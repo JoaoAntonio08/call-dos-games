@@ -299,10 +299,13 @@ function ThemeSongPlayer({ song, autoplay = true, joinVolume }: ThemeSongProps &
     if (!wanted || !host.current) return;
     let dead = false;
     let stop: number | undefined;
+    let wait: number | undefined;
     const el = document.createElement("div");
     host.current.appendChild(el);
     // o cartão aparece primeiro e a música vem logo depois: montar o player junto dava uma travada
-    const settled = new Promise((ok) => window.setTimeout(ok, 350));
+    const settled = new Promise<void>((ok) => {
+      wait = window.setTimeout(ok, 350);
+    });
     settled
       .then(() => loadApi())
       .then((YT) => {
@@ -333,6 +336,7 @@ function ThemeSongPlayer({ song, autoplay = true, joinVolume }: ThemeSongProps &
       });
     return () => {
       dead = true;
+      window.clearTimeout(wait);
       window.clearTimeout(stop);
       player.current?.destroy();
       player.current = null;

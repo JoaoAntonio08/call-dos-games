@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from typing import Any
 
 from ..core import pool
 
@@ -42,11 +43,9 @@ async def remember(user_id: int, name: str) -> None:
         )
 
 
-async def set_sharing(user_id: int, on: bool) -> None:
-    async with pool().acquire() as con, con.transaction():
-        await con.execute("UPDATE users SET share_games = $2 WHERE id = $1", user_id, on)
-        if not on:
-            await con.execute("DELETE FROM played_games WHERE user_id = $1", user_id)
+async def forget(con: Any, user_id: int) -> None:
+    """Apaga a lista. Roda na transação que desliga share_games (a linha da pessoa já está travada, então o remember espera)."""
+    await con.execute("DELETE FROM played_games WHERE user_id = $1", user_id)
 
 
 async def in_common(a: int, b: int) -> list[str]:

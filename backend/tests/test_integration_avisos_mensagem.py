@@ -50,7 +50,7 @@ async def test_message_push(monkeypatch):
             def sub(n, **extra):
                 ua = ec.generate_private_key(ec.SECP256R1())
                 return {"endpoint": f"https://fcm.googleapis.com/fcm/send/{tag}-{n}", "p256dh": webpush.b64u(webpush._raw_public(ua.public_key())),
-                        "auth": webpush.b64u(os.urandom(16)), "messages": True, "mentions": True, **extra}
+                        "auth": webpush.b64u(os.urandom(16)), "opt_in": True, "messages": True, "mentions": True, **extra}
 
             async def flush():
                 """O que o aviso faria depois de esperar."""

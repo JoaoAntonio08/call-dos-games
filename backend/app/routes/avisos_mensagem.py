@@ -133,8 +133,8 @@ async def push_messages(channel_id: int, author_id: int, ids: list[int]) -> int:
     subs = await pool().fetch(
         f"""SELECT p.user_id, p.endpoint, p.p256dh, p.auth, p.hide_text FROM push_subscriptions p JOIN users u ON u.id = p.user_id
            WHERE p.user_id = ANY($1::bigint[]) AND p.{kind} AND u.status <> 'dnd' AND {_CLOSED}
-             AND NOT {muted_sql('muted_servers', 4)} AND NOT {muted_sql('muted_channels', 5)}""",
-        uids, *_open_now(uids), int(ch["server_id"] or 0), channel_id,
+             AND NOT {muted_sql('muted_servers', 3)} AND NOT {muted_sql('muted_channels', 4)}""",
+        uids, _open_now(), int(ch["server_id"] or 0), channel_id,
     )
     groups: dict[bytes, list[Any]] = {}
     for s in subs:

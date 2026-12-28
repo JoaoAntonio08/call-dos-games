@@ -171,17 +171,21 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
     if body.share_playing is not None:
         sets["share_playing"] = body.share_playing
     if body.share_games is not None:
-        from .jogos_comum import set_sharing  # noqa: PLC0415
-
-        await set_sharing(me.id, body.share_games)
+        sets["share_games"] = body.share_games
     if body.secret_badge is not None:
         from ..conquistas import badge_of
 
         sets["secret_badge"] = await badge_of(me.id, body.secret_badge)
     if sets:
+        from .jogos_comum import forget  # noqa: PLC0415
+
         cols = ", ".join(f"{k} = ${i + 2}" for i, k in enumerate(sets))
         try:
-            await pool().execute(f"UPDATE users SET {cols} WHERE id = $1", me.id, *sets.values())
+            # tudo já foi conferido acima; se o banco ainda recusar (nome em uso), nada fica gravado pela metade
+            async with pool().acquire() as con, con.transaction():
+                await con.execute(f"UPDATE users SET {cols} WHERE id = $1", me.id, *sets.values())
+                if body.share_games is False:
+                    await forget(con, me.id)
         except asyncpg.UniqueViolationError:
             raise err(409, "Esse nome de usuário já está em uso.")
         await announce_user(me.id)
