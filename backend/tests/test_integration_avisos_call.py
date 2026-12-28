@@ -65,7 +65,7 @@ async def test_call_alert_recipients_and_subscription(monkeypatch):
 
             # inscrição: sem chave, recusa; com chave, só serviço conhecido e chaves válidas
             ua = ec.generate_private_key(ec.SECP256R1())
-            sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/teste", "p256dh": webpush.b64u(webpush._raw_public(ua.public_key())), "auth": webpush.b64u(os.urandom(16)), "muted_servers": [s]}
+            sub = {"endpoint": "https://fcm.googleapis.com/fcm/send/teste", "p256dh": webpush.b64u(webpush._raw_public(ua.public_key())), "auth": webpush.b64u(os.urandom(16)), "muted_servers": [s], "opt_in": True}
             monkeypatch.delenv("VAPID_PRIVATE_KEY", raising=False)
             assert (await client.post("/push/inscrever", headers=h[2], json=sub)).status_code == 503
             k = ec.generate_private_key(ec.SECP256R1())

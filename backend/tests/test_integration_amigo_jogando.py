@@ -57,7 +57,7 @@ async def test_friend_playing(monkeypatch):
             k = ec.generate_private_key(ec.SECP256R1())
             monkeypatch.setenv("VAPID_PRIVATE_KEY", webpush.b64u(k.private_numbers().private_value.to_bytes(32, "big")))
             ua = ec.generate_private_key(ec.SECP256R1())
-            sub = {"endpoint": f"https://fcm.googleapis.com/fcm/send/{tag}", "p256dh": webpush.b64u(webpush._raw_public(ua.public_key())), "auth": webpush.b64u(os.urandom(16))}
+            sub = {"endpoint": f"https://fcm.googleapis.com/fcm/send/{tag}", "p256dh": webpush.b64u(webpush._raw_public(ua.public_key())), "auth": webpush.b64u(os.urandom(16)), "opt_in": True}
             assert (await client.post("/push/inscrever", headers=h[1], json=sub)).status_code == 200
 
             async def play(name):

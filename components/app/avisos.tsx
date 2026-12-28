@@ -7,6 +7,8 @@ import { create } from "zustand";
 import { AtSign, Bell, Gamepad2, MessageCircle, Play, Volume2, X } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { alertPermission, systemAlert } from "@/lib/aviso-sistema";
+import { currentSub } from "@/lib/push";
+import { oneAtATime, refreshSub, turnOnSub } from "@/lib/push-conta";
 import { clientKind, markRead, nameInChannel, useStore } from "@/lib/store";
 import { toast, useRoute } from "@/lib/ui";
 import type { Me, Media, Message, User } from "@/lib/types";
@@ -736,27 +738,24 @@ export function pushSupported() {
   return typeof window !== "undefined" && clientKind() !== "desktop" && !(window as unknown as { cdgAndroid?: unknown }).cdgAndroid && "serviceWorker" in navigator && "PushManager" in window;
 }
 
-async function currentSub() {
-  if (!pushSupported()) return null;
-  const reg = await navigator.serviceWorker.getRegistration("/sw.js");
-  return reg ? reg.pushManager.getSubscription() : null;
-}
-
-async function sendSub(sub: PushSubscription) {
+/** optIn só quando a pessoa liga o botão: abrir o app com outra conta não pode autorizar por ela. */
+async function sendSub(sub: PushSubscription, optIn: boolean) {
   const j = sub.toJSON();
   const sil = useSilence.getState();
-  await api("/push/inscrever", {
+  const r = await api<{ linked?: boolean }>("/push/inscrever", {
     json: { endpoint: sub.endpoint, p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "", calls: sil.call !== "nada", friends: sil.friend !== "nada", muted_servers: sil.servers, muted_channels: sil.channels,
-      mute_until: sil.until, messages: sil.dm !== "nada", mentions: sil.mention !== "nada", hide_text: sil.hideText },
+      mute_until: sil.until, messages: sil.dm !== "nada", mentions: sil.mention !== "nada", hide_text: sil.hideText, opt_in: optIn },
   });
+  return r.linked !== false;
 }
 
-async function syncPush() {
+/** Devolve se este navegador está ligado para esta conta (null: não deu para saber agora). */
+async function syncPush(): Promise<boolean | null> {
+  if (!pushSupported()) return false;
   try {
-    const sub = await currentSub();
-    if (sub) await sendSub(sub);
+    return await oneAtATime(async () => refreshSub(await currentSub(), sendSub));
   } catch {
-    /* tenta de novo na próxima mudança */
+    return null; // tenta de novo na próxima mudança
   }
 }
 
@@ -776,8 +775,8 @@ export function PushSection() {
       if (!pushSupported()) return alive && setState("sem-suporte");
       const { key } = await api<{ key: string | null }>("/push/chave").catch(() => ({ key: null }));
       if (!key) return alive && setState("sem-chave");
-      const sub = await currentSub().catch(() => null);
-      if (alive) setState(sub ? "ligado" : "desligado");
+      const on = (await syncPush()) ?? Boolean(await currentSub().catch(() => null));
+      if (alive) setState(on ? "ligado" : "desligado");
     })();
     return () => {
       alive = false;
@@ -795,8 +794,9 @@ export function PushSection() {
       }
       const reg = await navigator.serviceWorker.register("/sw.js");
       await navigator.serviceWorker.ready;
-      const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(key) }));
-      await sendSub(sub);
+      await oneAtATime(async () =>
+        turnOnSub(await reg.pushManager.getSubscription(), () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(key) }), sendSub),
+      );
       setState("ligado");
       toast("Pronto: este aparelho avisa mesmo com o app fechado.");
     } catch (e) {
@@ -809,11 +809,12 @@ export function PushSection() {
   async function turnOff() {
     setBusy(true);
     try {
-      const sub = await currentSub();
-      if (sub) {
+      await oneAtATime(async () => {
+        const sub = await currentSub();
+        if (!sub) return;
         await api("/push/cancelar", { json: { endpoint: sub.endpoint } }).catch(() => {});
         await sub.unsubscribe();
-      }
+      });
       setState("desligado");
     } finally {
       setBusy(false);
@@ -835,7 +836,7 @@ export function PushSection() {
         <label className="flex items-center justify-between gap-4 py-1">
           <span>
             <span className="block text-[14.5px] font-medium">Avisar mesmo com o app fechado</span>
-            <span className="block text-[12.5px] text-oat/45">Mensagem direta, menção, call que abre, minijogo e amigo jogando, neste navegador ou celular. Se você já estiver lendo a conversa em outro aparelho, este fica quieto. Respeita os silêncios e o Não perturbe.</span>
+            <span className="block text-[12.5px] text-oat/45">Mensagem direta, menção, call que abre, minijogo e amigo jogando, neste navegador ou celular. Se você já estiver lendo a conversa em outro aparelho, este fica quieto. Respeita os silêncios e o Não perturbe. Vale só para esta conta: ao sair dela, desliga.</span>
           </span>
           <Toggle checked={state === "ligado"} disabled={busy || state === "carregando"} onChange={(v) => void (v ? turnOn() : turnOff())} label="Avisar mesmo com o app fechado" />
         </label>
