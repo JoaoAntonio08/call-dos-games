@@ -36,9 +36,9 @@ async def public_user(user_id: int) -> dict[str, Any]:
 async def me_out(user_id: int) -> dict[str, Any]:
     row = await fetch_user(user_id)
     assert row
-    extra = await pool().fetchrow("SELECT email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google FROM users WHERE id = $1", user_id)
+    extra = await pool().fetchrow("SELECT email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, share_playing FROM users WHERE id = $1", user_id)
     out = user_out(row)
-    out.update({"email": extra["email"], "has_password": extra["has_password"], "has_google": extra["has_google"]})
+    out.update({"email": extra["email"], "has_password": extra["has_password"], "has_google": extra["has_google"], "share_playing": extra["share_playing"]})
     from .uso import is_platform_admin
 
     out["platform_admin"] = is_platform_admin(user_id)
@@ -73,6 +73,8 @@ class MeIn(BaseModel):
     flair: dict[str, str] | None = None
     # código de uma conquista secreta já encontrada ("" tira o selo)
     secret_badge: str | None = None
+    # avisar os amigos quando começar um jogo no PC
+    share_playing: bool | None = None
 
 
 # insígnias que dá para escolher (o site tem a mesma lista em lib/badges.ts)
@@ -164,6 +166,8 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
 
         merged = {**parse_flair(current), **{k: v for k, v in body.flair.items() if k in SLOTS}}
         sets["flair"] = json.dumps(clean_flair(merged, unlocked))
+    if body.share_playing is not None:
+        sets["share_playing"] = body.share_playing
     if body.secret_badge is not None:
         from ..conquistas import badge_of
 
