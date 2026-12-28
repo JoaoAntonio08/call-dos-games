@@ -33,6 +33,50 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "3.2.0",
+    date: "2026-12-27",
+    title: "Perto da turma",
+    summary: "Mensagem que chega com o app fechado, silêncio com hora para acabar, mensagens salvas e encaminhadas, conversa fixada, GIF favorito e jogos em comum. E as datas ganharam caçada, gorro, trote e selo.",
+    scene: "servidor",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Mensagem com o app fechado", text: "Conversa privada e menção chegam no aparelho mesmo com o Call dos Games fechado, no navegador ou no app instalado por ele. Várias seguidas viram um aviso só, e dá para esconder o texto." },
+          { title: "Silenciar por um tempo", text: "Silencie um canal, um servidor ou uma conversa por 1 hora, 8 horas, até amanhã ou sempre." },
+          { title: "Mensagens salvas", text: "Guarde uma mensagem para ver depois. A lista fica em Salvas, na tela inicial, e só você vê." },
+          { title: "Encaminhar", text: "Mande uma mensagem para outro canal ou conversa, com um comentário se quiser. O que é dito em canal só para alguns cargos não sai de lá." },
+          { title: "Conversa fixada", text: "Deixe as conversas mais importantes sempre no topo da lista." },
+          { title: "Anotação no perfil", text: "Escreva um lembrete no perfil de alguém. Só você lê." },
+          { title: "GIFs favoritos", text: "Toque na estrela de um GIF, no chat ou na busca, para achar rápido depois." },
+          { title: "Jogos em comum", text: "O perfil de um amigo mostra os jogos que vocês dois já abriram. Não quer? Desligue em Notificações e a sua lista é apagada." },
+          { title: "Amigo jogando", text: "Um aviso quando um amigo começa um jogo no PC. Dá para desligar, dos dois lados." },
+          { title: "Caçada das datas", text: "Em cada data especial tem um item escondido no app. Quem acha ganha uma placa, e a turma fica sabendo." },
+          { title: "Brincadeiras de data", text: "Gorro na foto de quem está na call no Natal e nomes trocados no 1º de abril, só na sua tela e com botão de desfazer." },
+          { title: "Selo de participação", text: "Fique 10 minutos na call com alguém durante uma data especial e ganhe o selo dela, guardado no seu perfil." },
+          { title: "Aparelhos conectados", text: "Veja onde a sua conta está aberta e desconecte o que não for seu." },
+          { title: "Tela Canais", text: "Quem administra arruma canais e categorias num lugar só, arrastando." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { title: "Mais leve", text: "Perfis e enfeites gastam bem menos do computador." },
+          { title: "Listas, datas e cores", text: "Os seletores do app agora têm a nossa cara, no PC e no celular." },
+          { title: "Datas especiais", text: "O calendário se repete todo ano, e as cores do evento aparecem no app inteiro." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [
+          { title: "Avisos no celular", text: "Os avisos voltaram a aparecer no celular com o app aberto." },
+          { title: "Cartão do perfil", text: "A opção de cartão inteiro agora cobre o cartão inteiro." },
+          { title: "Faixa do evento no celular", text: "O nome da data não quebra mais em três linhas." },
+        ],
+      },
+    ],
+  },
+  {
     version: "3.1.0",
     date: "2026-12-27",
     title: "Cada servidor com a sua cara",
