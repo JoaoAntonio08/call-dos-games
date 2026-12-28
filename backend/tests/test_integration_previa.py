@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import time
 
 import httpx
 import pytest
@@ -38,14 +39,15 @@ async def test_link_preview(monkeypatch):
             a, b, _ = (int(s["user"]["id"]) for s in sessions)
             db = core.pool()
             gate = asyncio.Event()
+            began = time.time() - 1
 
-            async def read(func, url):
+            async def read(url):
                 await gate.wait()
                 if "fora" in url:
-                    raise OSError("fora do ar")
+                    return None, None
                 return {"title": f"Título de {url}", "description": "d", "provider": "Site", "author": "", "color": None, "large": False}, picture()
 
-            monkeypatch.setattr(previa.asyncio, "to_thread", read)
+            monkeypatch.setattr(previa, "_read", read)
             monkeypatch.setattr(previa, "ENABLED", True)
             events: list = []
             to_channel = hub.to_channel
@@ -77,6 +79,8 @@ async def test_link_preview(monkeypatch):
             assert [c["title"] for c in cards] == ["Título de https://a.exemplo/1"], "o que não respondeu fica só como link"
             assert events[-1][0] == "message_update" and events[-1][1]["embeds"] == cards
             # a imagem guardada só abre para quem vê a conversa
+            stored = "SELECT count(*) FROM files WHERE owner_id = $1"
+            assert await db.fetchval(stored, a) == 1
             path = "/files/" + cards[0]["thumbnail"]["file_id"]
             assert [(await client.get(path, headers=x)).status_code for x in h] == [200, 200, 404]
 
@@ -97,6 +101,37 @@ async def test_link_preview(monkeypatch):
             await settle()
             assert await embeds(m["id"]) == []
 
+            # e não sobra imagem guardada nem contada na cota: nem a do pedido descartado, nem a dos links trocados
+            assert await db.fetchval(stored, a) == 0
+            assert not [p for p in (core.settings.upload_dir / "attachment").glob("*.webp") if p.stat().st_mtime > began]
+
+            # trocou bem na hora de guardar: a imagem recém-guardada também sai
+            keep = previa._keep
+
+            async def keep_then_edit(pic, owner):
+                got = await keep(pic, owner)
+                await db.execute("UPDATE messages SET content = 'troquei' WHERE id = $1", int(m["id"]))
+                return got
+
+            monkeypatch.setattr(previa, "_keep", keep_then_edit)
+            m = await say("https://a.exemplo/4")
+            await settle()
+            assert await embeds(m["id"]) == [] and await db.fetchval(stored, a) == 0
+            monkeypatch.setattr(previa, "_keep", keep)
+
+            # duas mensagens com o mesmo link dividem a imagem; ela só sai com a última
+            one, two = await say("https://a.exemplo/5"), await say("de novo https://a.exemplo/5")
+            await settle()
+            first_card, second_card = await embeds(one["id"]), await embeds(two["id"])
+            assert first_card == second_card != [] and await db.fetchval(stored, a) == 1
+            await client.delete(f"/messages/{one['id']}", headers=h[0])
+            assert await db.fetchval(stored, a) == 1
+            await client.delete(f"/messages/{two['id']}", headers=h[0])
+            assert await db.fetchval(stored, a) == 0
+            again = await say("https://a.exemplo/5")
+            await settle()
+            assert await embeds(again["id"]), "o que foi apagado é buscado de novo"
+
             # ---- ponte: a prévia do Discord chega numa atualização, às vezes antes de a mensagem terminar de entrar
             link = {"channel_id": int(dm), "discord_channel_id": "777", "webhook_id": "1", "created_by": a}
             monkeypatch.setitem(dc.ponte.links, "777", link)
@@ -109,13 +144,31 @@ async def test_link_preview(monkeypatch):
                 return await post(*args, **kw)
 
             monkeypatch.setattr(messages, "post_webhook_message", slow)
+            async def late(d):
+                dc._hold_embeds(d)
+                await asyncio.gather(*dc.ponte.late_tasks.values())
+
             events.clear()
-            first = asyncio.create_task(dc._on_discord_message(base))
+            # a atualização chega com a mensagem ainda na fila, antes de alguém começar a trazer
+            dc._expect("555")
+            dc._hold_embeds({**full, "embeds": [{"title": "velha"}]})
+            dc._hold_embeds(full)
             await asyncio.sleep(0.02)
-            await asyncio.gather(first, dc._late_embeds(full))
-            await dc._late_embeds(full)  # o Discord repete: não muda de novo
+            await dc._on_discord_message(base)
+            await asyncio.gather(*dc.ponte.late_tasks.values())
+            await late(full)  # o Discord repete: não muda de novo
             assert [e for e, _ in events] == ["message_create", "message_update"]
             assert events[0][1]["embeds"] == [] and events[1][1]["embeds"][0]["title"] == "I Use Arch Btw"
             assert events[0][1]["id"] == events[1][1]["id"]
-            await dc._late_embeds({**full, "id": "556"})  # mensagem que não veio para cá
-            assert len(events) == 2
+            await late({**full, "id": "556"})  # mensagem que não veio para cá
+            assert len(events) == 2 and not dc.ponte.late and not dc.ponte.late_tasks
+
+            # o despacho de verdade, com a fila de trabalhos cheia: a prévia não depende dela
+            dc._expect("557").set_result(int(events[0][1]["id"]))
+            monkeypatch.setattr(dc.ponte, "submit", lambda *_: False)
+            dc._dispatch("MESSAGE_UPDATE", {**full, "id": "557", "embeds": [*full["embeds"], {"title": "segunda"}]})
+            await asyncio.gather(*dc.ponte.late_tasks.values())
+            assert [c["title"] for c in events[-1][1]["embeds"]] == ["I Use Arch Btw", "segunda"]
+            # mensagem descartada pela fila cheia não deixa prévia esperando para sempre
+            dc._dispatch("MESSAGE_CREATE", {**base, "id": "558"})
+            assert dc.ponte.recent["558"].result() is None

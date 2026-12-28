@@ -75,11 +75,14 @@ class PinnedHTTPSConnection(http.client.HTTPSConnection):
     def __init__(self, target: PublicTarget, timeout: float):
         super().__init__(target.host, target.port, timeout=timeout, context=ssl.create_default_context())
         self._pinned_ip = target.ip
+        self.live: socket.socket | None = None  # o http.client solta self.sock antes do fim da resposta
 
     def connect(self) -> None:
         sock = socket.create_connection((self._pinned_ip, self.port), self.timeout, self.source_address)
         try:
-            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            # o aperto de mão vem depois de guardar o socket: assim o prazo total também consegue cortá-lo
+            self.live = self.sock = self._context.wrap_socket(sock, server_hostname=self.host, do_handshake_on_connect=False)
+            self.sock.do_handshake()
         except Exception:
             sock.close()
             raise
@@ -99,35 +102,37 @@ def post_public_https(url: str, payload: bytes, headers: dict[str, str], timeout
         connection.close()
 
 
-def _cut(sock: socket.socket) -> None:
+def _cut(connection: PinnedHTTPSConnection) -> None:
+    sock = connection.live
+    if sock is None:
+        return  # ainda conectando: o create_connection tem o mesmo prazo
     try:
-        sock.shutdown(socket.SHUT_RDWR)
+        # o shutdown do SSLSocket desfaz o TLS enquanto a outra thread lê; o do socket comum só encerra a conexão
+        socket.socket.shutdown(sock, socket.SHUT_RDWR)
     except OSError:
         pass
 
 
 def get_public_https(
-    url: str, limit: int, *, headers: dict[str, str], deadline: float = 8, redirects: int = 3, cut: bool = False, limits: dict[str, int] | None = None,
+    url: str, limit: int, *, headers: dict[str, str], deadline: float, redirects: int = 3, cut: bool = False, limits: dict[str, int] | None = None,
 ) -> OutboundResponse:
-    """GET limitado em tamanho e em tempo total. Cada redirecionamento passa de novo por toda a validação do endereço.
+    """GET limitado em tamanho e em tempo total (deadline: o instante, em time.monotonic). Cada redirecionamento passa de novo por toda a validação do endereço.
 
     cut: em vez de recusar o que passa do limite, fica com o começo (HTML: o cabeçalho vem primeiro). limits: teto por tipo de conteúdo.
     """
-    end = time.monotonic() + deadline
     for _ in range(redirects + 1):
         url = urldefrag(url).url
         target = public_https_target(url)
-        left = end - time.monotonic()
+        left = deadline - time.monotonic()
         if left <= 0:
             raise TimeoutError("tempo esgotado")
         connection = PinnedHTTPSConnection(target, left)
-        watch = None
+        # o timeout do socket vale por leitura; quem responde um byte por vez (até no TLS) é cortado aqui
+        watch = threading.Timer(left, _cut, (connection,))
+        watch.daemon = True
+        watch.start()
         try:
             connection.connect()
-            # o timeout do socket vale por leitura; quem responde um byte por vez é cortado aqui
-            watch = threading.Timer(max(0.01, end - time.monotonic()), _cut, (connection.sock,))
-            watch.daemon = True
-            watch.start()
             connection.request("GET", target.path, headers={"Accept-Encoding": "identity", **headers})
             response = connection.getresponse()
             if response.status in (301, 302, 303, 307, 308):
@@ -139,19 +144,18 @@ def get_public_https(
             ceiling = (limits or {}).get(kind.split(";")[0].strip().lower(), limit)
             body = bytearray()
             while len(body) <= ceiling:
-                if time.monotonic() >= end:
+                if time.monotonic() >= deadline:
                     raise TimeoutError("tempo esgotado")
                 chunk = response.read1(min(64 * 1024, ceiling + 1 - len(body)))
                 if not chunk:
                     break
                 body += chunk
-            if time.monotonic() >= end:
+            if time.monotonic() >= deadline:
                 raise TimeoutError("tempo esgotado")
             if len(body) > ceiling and not (cut and kind.lower().startswith(("text/html", "application/xhtml"))):
                 raise ValueError("resposta excedeu o limite")
             return OutboundResponse(response.status, bytes(body[:ceiling]), kind, url)
         finally:
-            if watch:
-                watch.cancel()
+            watch.cancel()
             connection.close()
     raise ValueError("redirecionamentos demais")

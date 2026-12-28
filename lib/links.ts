@@ -18,8 +18,6 @@ export interface Player {
   what: string;
   /** página que toca aqui dentro; só abre quando a pessoa clica */
   src: string;
-  /** capa que dá para mostrar sem perguntar nada ao site */
-  cover?: string;
   /** em pé (Shorts, Reels, TikTok) */
   tall: boolean;
   /** altura fixa, para o que não é vídeo */
@@ -42,7 +40,6 @@ export function playerOf(link: string): Player | null {
     return {
       key: `yt:${v.id}`, site: "YouTube", what: tall ? "Shorts" : "Vídeo", tall,
       src: `https://www.youtube-nocookie.com/embed/${v.id}?autoplay=1&playsinline=1&rel=0${v.start ? `&start=${v.start}` : ""}`,
-      cover: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
     };
   }
   if (host === "instagram.com") {

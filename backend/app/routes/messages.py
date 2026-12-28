@@ -404,14 +404,18 @@ async def edit_message(message_id: str, body: EditIn, me: Auth = CurrentUser) ->
         await check_text(ch, me.id, content)
     from .. import previa
 
-    old = await pool().fetchval("SELECT content FROM messages WHERE id = $1", mid)
-    relink = row["visible_to"] is None and previa.links(old) != previa.links(content)
+    old = await pool().fetchrow("SELECT content, embeds, forward_text FROM messages WHERE id = $1", mid)
+    if not old:
+        raise err(404, "Mensagem não encontrada.")
+    relink = row["visible_to"] is None and previa.links(old["content"]) != previa.links(content)
     # trocou o link: a prévia antiga sai na hora (os cartões de uma encaminhada não são prévia do comentário)
     await pool().execute(
         "UPDATE messages SET content = $1, edited_at = now(), embeds = CASE WHEN $3 AND forward_text IS NULL THEN '[]'::jsonb ELSE embeds END WHERE id = $2",
         content, mid, relink,
     )
     if relink:
+        if old["forward_text"] is None:
+            await previa.forget(old["embeds"])
         previa.schedule(mid, ch, me.id, content)
     msg = await message_by_id(mid, me.id)
     await emit(row["channel_id"], row["visible_to"], "message_update", msg)
@@ -427,7 +431,10 @@ async def delete_message(message_id: str, me: Auth = CurrentUser) -> dict:
         role = await pool().fetchval("SELECT role FROM members WHERE server_id = $1 AND user_id = $2", server_id, me.id) if server_id else None
         if role not in ("admin", "owner"):
             raise err(403, "Você só pode apagar as suas mensagens.")
-    await pool().execute("DELETE FROM messages WHERE id = $1", mid)
+    embeds = await pool().fetchval("DELETE FROM messages WHERE id = $1 RETURNING embeds", mid)
+    from .. import previa
+
+    await previa.forget(embeds)
     await emit(row["channel_id"], row["visible_to"], "message_delete", {"id": sid(mid), "channel_id": sid(row["channel_id"])})
     return {"ok": True}
 

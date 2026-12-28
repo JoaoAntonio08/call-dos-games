@@ -256,7 +256,10 @@ async def on_message(ch: dict, user_id: int, content: str, message_id: int) -> N
     try:
         f = await active(s, "filtro")
         if f and f.in_channel(ch["id"]) and any(_has_word(content, w) for w in f.cfg.get("words") or []):
-            await pool().execute("DELETE FROM messages WHERE id = $1", message_id)
+            embeds = await pool().fetchval("DELETE FROM messages WHERE id = $1 RETURNING embeds", message_id)
+            from .. import previa  # noqa: PLC0415
+
+            await previa.forget(embeds)
             await emit(ch["id"], None, "message_delete", {"id": sid(message_id), "channel_id": sid(ch["id"])})
             await post_webhook_message(ch["id"], f.bot_id, f.bot_name, "🚫 " + f.cfg.get("warning", ""), visible_to=user_id)
             return

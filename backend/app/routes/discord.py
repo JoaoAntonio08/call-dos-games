@@ -88,21 +88,26 @@ class _Ponte:
         self.locks: dict[int, asyncio.Lock] = {}
         # mensagem do Discord -> a daqui (só as últimas: serve para a prévia que chega depois)
         self.recent: dict[str, asyncio.Future] = {}
+        # prévias esperando a vez: só a última de cada mensagem, fora da fila (que pode estar cheia)
+        self.late: dict[str, dict] = {}
+        self.late_tasks: dict[str, asyncio.Task] = {}
+        self.late_gate = asyncio.Semaphore(WORKERS)
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_CAPACITY)
         self.workers: list[asyncio.Task] = []
         self.active = 0
         self.dropped = 0
 
-    def submit(self, job: Any, *args: Any) -> None:
+    def submit(self, job: Any, *args: Any) -> bool:
         try:
             if self.workers:
                 self.queue.put_nowait((job, args))
-                return
+                return True
         except asyncio.QueueFull:
             pass
         self.dropped += 1
         if self.dropped & (self.dropped - 1) == 0:
             log.warning("ponte: ativos=%d fila=%d descartes=%d", self.active, self.queue.qsize(), self.dropped)
+        return False
 
     async def work(self) -> None:
         while True:
@@ -121,7 +126,11 @@ class _Ponte:
         workers, self.workers = self.workers, []
         for worker in workers:
             worker.cancel()
-        await asyncio.gather(*workers, return_exceptions=True)
+        late, self.late_tasks = list(self.late_tasks.values()), {}
+        for task in late:
+            task.cancel()
+        await asyncio.gather(*workers, *late, return_exceptions=True)
+        self.late.clear()
         while not self.queue.empty():
             self.queue.get_nowait()
             self.queue.task_done()
@@ -386,11 +395,14 @@ def _dispatch(t: str, d: dict) -> None:
             g.setdefault("types", {})[str(d["id"])] = int(d.get("type") or 0)
     elif t == "MESSAGE_CREATE":
         if str(d.get("channel_id")) in ponte.links or (d.get("content") or "").lstrip().lower().startswith("!ponte"):
-            ponte.submit(_on_discord_message, d)
+            # anota já na chegada: a prévia pode vir enquanto a mensagem ainda está na fila
+            done = _expect(str(d.get("id")))
+            if not ponte.submit(_on_discord_message, d):
+                done.set_result(None)
     elif t == "MESSAGE_UPDATE":
         # o Discord manda a mensagem primeiro e a prévia do link segundos depois, nesta atualização
         if d.get("embeds") and str(d.get("channel_id")) in ponte.links and str(d.get("id")) in ponte.recent:
-            ponte.submit(_late_embeds, d)
+            _hold_embeds(d)
 
 
 def _is_discord_admin(d: dict) -> bool:
@@ -414,6 +426,8 @@ async def _reply(d: dict, text: str) -> None:
 
 
 async def _on_discord_message(d: dict) -> None:
+    done = ponte.recent.get(str(d.get("id")))
+    got = None
     try:
         author = d.get("author") or {}
         if not d.get("guild_id") or str(author.get("id")) == ponte.bot_id:
@@ -427,43 +441,75 @@ async def _on_discord_message(d: dict) -> None:
             return  # canal não ligado, ou é a nossa própria mensagem voltando
         if d.get("type", 0) not in (0, 19):  # só mensagem normal e resposta
             return
-        await _bring(link, d)
+        got = await _to_app(link, d)
     except Exception:
         log.exception("ponte: falhou ao trazer mensagem do Discord")
+    finally:
+        if done and not done.done():
+            done.set_result(int(got["id"]) if got else None)
 
 
-async def _bring(link: dict, d: dict) -> None:
-    done = asyncio.get_running_loop().create_future()
-    ponte.recent[str(d.get("id"))] = done
+def _expect(key: str) -> asyncio.Future:
+    done = ponte.recent[key] = asyncio.get_running_loop().create_future()
     while len(ponte.recent) > MAX_RECENT:
         ponte.recent.pop(next(iter(ponte.recent)))
-    try:
-        got = await _to_app(link, d)
-        done.set_result(int(got["id"]) if got else None)
-    finally:
-        if not done.done():
-            done.set_result(None)
+    return done
 
 
-async def _late_embeds(d: dict) -> None:
+def _hold_embeds(d: dict) -> None:
+    """Guarda a prévia que chegou depois. Se vier outra da mesma mensagem, vale a mais nova."""
+    key = str(d["id"])
+    ponte.late[key] = d
+    if key in ponte.late_tasks:
+        return
+
+    async def run() -> None:
+        try:
+            while key in ponte.late:
+                async with asyncio.timeout(JOB_TIMEOUT):
+                    await _late_embeds(key)
+        except Exception as exc:
+            log.warning("ponte: prévia atrasada falhou (%s)", type(exc).__name__)
+        finally:
+            ponte.late.pop(key, None)
+            ponte.late_tasks.pop(key, None)
+
+    ponte.late_tasks[key] = asyncio.create_task(run())
+
+
+async def _late_embeds(key: str) -> None:
     """A prévia do link chegou depois da mensagem: entra na que já está aqui."""
+    from .. import previa
     from .messages import emit, message_by_id
 
-    link = ponte.links.get(str(d.get("channel_id")))
-    done = ponte.recent.get(str(d.get("id")))
-    mid = await asyncio.shield(done) if link and done else None
-    if not mid:
-        return
-    # o Discord repete a atualização inteira; só interessa quando traz cartão a mais
-    have = await pool().fetchval("SELECT jsonb_array_length(embeds) FROM messages WHERE id = $1", mid)
-    if have is None or len((d.get("embeds") or [])[:MAX_EMBEDS]) <= have:
-        return
-    embeds = await _embeds(d, link.get("created_by"))
-    row = await pool().fetchrow(
-        "UPDATE messages SET embeds = $1 WHERE id = $2 AND jsonb_array_length(embeds) < $3 RETURNING channel_id", json.dumps(embeds), mid, len(embeds)
-    )
-    if row:
-        await emit(row["channel_id"], None, "message_update", await message_by_id(mid, 0))
+    done = ponte.recent.get(key)
+    mid = await asyncio.shield(done) if done else None
+    async with ponte.late_gate:
+        d = ponte.late.pop(key)
+        link = ponte.links.get(str(d.get("channel_id")))
+        if not mid or not link:
+            return
+        old = await pool().fetchval("SELECT embeds FROM messages WHERE id = $1", mid)
+        if old is None:
+            return
+        old = json.loads(old) if isinstance(old, str) else old
+        # o Discord repete a atualização inteira; só interessa quando traz cartão a mais, ou imagem que faltava
+        if not _adds(d.get("embeds") or [], old):
+            return
+        embeds = await _embeds(d, link.get("created_by"))
+        row = await pool().fetchrow(
+            "UPDATE messages SET embeds = $1 WHERE id = $2 AND embeds = $3::jsonb RETURNING channel_id", json.dumps(embeds), mid, json.dumps(old)
+        ) if embeds else None
+        await previa.forget(old if row else embeds)  # a imagem trocada, ou a que chegou tarde demais
+        if row:
+            await emit(row["channel_id"], None, "message_update", await message_by_id(mid, 0))
+
+
+def _adds(new: list, old: list) -> bool:
+    new = [e for e in new[:MAX_EMBEDS] if isinstance(e, dict)]
+    if len(new) != len(old):
+        return len(new) > len(old)
+    return any((n.get(k) or {}).get("url") and not o.get(k) for n, o in zip(new, old) for k in ("image", "thumbnail"))
 
 
 async def _command(d: dict, arg: str) -> None:
