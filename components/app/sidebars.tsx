@@ -12,6 +12,8 @@ import type { Category, Channel, DiscordVoiceMember, Dm, NowPlaying, Server, Voi
 import { HuntSpot } from "./cacada";
 import type { MenuItem as ContextItem } from "./context-menu";
 import { AnimImg, Avatar, Popover, useAnchor } from "./bits";
+import { byPosition, placeCategory, placeChannel, sectionsOf, stepCategory, stepChannel, typed, type Section } from "@/lib/ordem-canais";
+import { saveLayout } from "@/lib/salvar-canais";
 import { canModerate, dragProps, moveToChannel, useDropTarget } from "./user-menu";
 import { isMuted, toggleChannelMute, useSilence } from "./avisos";
 import { openContextMenu } from "./context-menu";
@@ -356,10 +358,6 @@ function useCollapsed() {
   return [ids, toggle] as const;
 }
 
-type Section = { cat: Category | null; items: Channel[] };
-const byPosition = (a: { position: number; id: string }, b: { position: number; id: string }) => a.position - b.position || (a.id < b.id ? -1 : 1);
-const typed = (items: Channel[]) => [...items.filter((c) => c.type === "text"), ...items.filter((c) => c.type === "voice")];
-
 function ChannelSections({ server, admin, activeId, reads }: { server: Server; admin: boolean; activeId: string | null; reads: Record<string, string> }) {
   const v = useVoice();
   const [collapsed, toggle] = useCollapsed();
@@ -372,85 +370,17 @@ function ChannelSections({ server, admin, activeId, reads }: { server: Server; a
   const hidden = new Set(mine?.hidden_categories ?? []);
   const activeCat = server.channels.find((c) => c.id === activeId)?.category_id;
   const hiddenCount = cats.filter((c) => hidden.has(c.id) && c.id !== activeCat).length;
-  const channels = [...server.channels].sort(byPosition);
-  const sections: Section[] = [
-    { cat: null, items: channels.filter((c) => !c.category_id || !known.has(c.category_id)) },
-    ...cats.map((cat) => ({ cat, items: channels.filter((c) => c.category_id === cat.id) })),
-  ];
-
-  /** Grava a arrumação inteira. Já muda na tela na hora; se o servidor recusar, volta como estava. */
-  async function save(next: Section[]) {
-    const order = next.flatMap((sec) => typed(sec.items).map((c) => ({ id: c.id, category_id: sec.cat?.id ?? null })));
-    const catOrder = next.flatMap((sec) => (sec.cat ? [sec.cat.id] : []));
-    const before = useStore.getState().servers[server.id];
-    if (before) {
-      const pos = new Map(order.map((c, i) => [c.id, { position: i, category_id: c.category_id }]));
-      const cpos = new Map(catOrder.map((id, i) => [id, i]));
-      useStore.setState((st) => ({
-        servers: {
-          ...st.servers,
-          [server.id]: {
-            ...before,
-            channels: before.channels.map((c) => ({ ...c, ...(pos.get(c.id) ?? {}) })),
-            categories: (before.categories ?? []).map((c) => ({ ...c, position: cpos.get(c.id) ?? c.position })),
-          },
-        },
-      }));
-    }
-    try {
-      await api(`/servers/${server.id}/layout`, { method: "PUT", json: { categories: catOrder, channels: order } });
-    } catch (e) {
-      if (before) useStore.setState((st) => ({ servers: { ...st.servers, [server.id]: before } }));
-      toast(errorText(e));
-    }
-  }
-
-  function moveChannel(id: string, to: string | null, beforeId?: string) {
-    const ch = server.channels.find((c) => c.id === id);
-    if (!ch || id === beforeId) return;
-    const next = sections.map((sec) => ({ cat: sec.cat, items: sec.items.filter((c) => c.id !== id) }));
-    const target = next.find((sec) => (sec.cat?.id ?? null) === to);
-    if (!target) return;
-    const at = beforeId ? target.items.findIndex((c) => c.id === beforeId) : -1;
-    if (at < 0) target.items.push({ ...ch, category_id: to });
-    else target.items.splice(at, 0, { ...ch, category_id: to });
-    void save(next);
-  }
-
-  function moveCategory(id: string, beforeId?: string) {
-    if (id === beforeId) return;
-    const loose = sections[0];
-    const rest = sections.slice(1);
-    const moving = rest.find((sec) => sec.cat?.id === id);
-    if (!moving) return;
-    const others = rest.filter((sec) => sec !== moving);
-    const at = beforeId ? others.findIndex((sec) => sec.cat?.id === beforeId) : -1;
-    if (at < 0) others.push(moving);
-    else others.splice(at, 0, moving);
-    void save([loose, ...others]);
-  }
-
-  /** Subir/descer um canal dentro da seção dele, entre os do mesmo tipo (no celular não dá para arrastar). */
-  function nudge(ch: Channel, step: -1 | 1) {
-    const sec = sections.find((x) => x.items.some((c) => c.id === ch.id));
-    if (!sec) return;
-    const same = typed(sec.items).filter((c) => c.type === ch.type);
-    const i = same.findIndex((c) => c.id === ch.id);
-    const swap = same[i + step];
-    if (!swap) return;
-    const items = typed(sec.items);
-    const a = items.indexOf(ch);
-    const b = items.indexOf(swap);
-    [items[a], items[b]] = [items[b], items[a]];
-    void save(sections.map((x) => (x === sec ? { cat: x.cat, items } : x)));
-  }
+  const sections = sectionsOf(server);
+  const save = (next: Section[] | null) => saveLayout(server.id, next);
+  const moveChannel = (id: string, to: string | null, beforeId?: string) => save(placeChannel(sections, id, to, beforeId));
+  const moveCategory = (id: string, beforeId?: string) => save(placeCategory(sections, id, beforeId));
 
   function channelMenu(ch: Channel): ContextItem[] {
     if (!admin) return [];
     const here = ch.category_id && known.has(ch.category_id) ? ch.category_id : null;
     return [
-      { label: "Subir", onClick: () => nudge(ch, -1), sep: true },
-      { label: "Descer", onClick: () => nudge(ch, 1) },
+      { label: "Subir", onClick: () => save(stepChannel(sections, ch.id, -1)), sep: true },
+      { label: "Descer", onClick: () => save(stepChannel(sections, ch.id, 1)) },
       ...(here ? [{ label: "Tirar da categoria", onClick: () => moveChannel(ch.id, null) }] : []),
       ...cats.filter((c) => c.id !== here).map((c) => ({ label: `Mover para ${c.name}`, onClick: () => moveChannel(ch.id, c.id) })),
     ];
@@ -467,8 +397,8 @@ function ChannelSections({ server, admin, activeId, reads }: { server: Server; a
               { label: "Criar canal de texto aqui", onClick: () => openModal({ kind: "create-channel", serverId: server.id, type: "text", categoryId: cat.id }), sep: true },
               { label: "Criar canal de voz aqui", onClick: () => openModal({ kind: "create-channel", serverId: server.id, type: "voice", categoryId: cat.id }) },
               { label: "Renomear", onClick: () => openModal({ kind: "category", serverId: server.id, categoryId: cat.id }) },
-              ...(i > 0 ? [{ label: "Subir categoria", onClick: () => moveCategory(cat.id, cats[i - 1].id) }] : []),
-              ...(i < cats.length - 1 ? [{ label: "Descer categoria", onClick: () => moveCategory(cat.id, cats[i + 2]?.id) }] : []),
+              ...(i > 0 ? [{ label: "Subir categoria", onClick: () => save(stepCategory(sections, cat.id, -1)) }] : []),
+              ...(i < cats.length - 1 ? [{ label: "Descer categoria", onClick: () => save(stepCategory(sections, cat.id, 1)) }] : []),
               {
                 label: "Apagar categoria",
                 danger: true,
