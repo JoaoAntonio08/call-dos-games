@@ -10,7 +10,8 @@ const TINT: Record<Player["site"], string> = { YouTube: "#ff4b45", Instagram: "#
 /** Vídeo ou música de um link: mostra a capa e só abre o site de fora quando a pessoa clica. */
 export function PlayerCard({ url, player, embed }: { url: string; player: Player; embed?: Embed }) {
   const [on, setOn] = useState(false);
-  const cover = embed?.image?.url ?? embed?.thumbnail?.url ?? player.cover;
+  // só a capa guardada no nosso servidor: antes do clique, nenhum site de fora fica sabendo quem abriu a conversa
+  const cover = [embed?.image, embed?.thumbnail].find((i) => i?.file_id)?.url;
   const title = embed?.title || `${player.what} do ${player.site}`;
   const by = embed?.author?.name;
   const wide = !player.tall && !player.height;

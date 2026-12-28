@@ -282,8 +282,8 @@ export interface Embed {
   url: string;
   description: string;
   fields: { name: string; value: string; inline: boolean }[];
-  image: { url: string; width?: number | null; height?: number | null } | null;
-  thumbnail: { url: string; width?: number | null; height?: number | null } | null;
+  image: { url: string; file_id?: string; width?: number | null; height?: number | null } | null;
+  thumbnail: { url: string; file_id?: string; width?: number | null; height?: number | null } | null;
   footer: { text: string; icon: string } | null;
   provider: string;
 }
