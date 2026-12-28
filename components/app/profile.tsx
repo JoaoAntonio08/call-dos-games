@@ -1,6 +1,6 @@
 "use client";
 
-import { bannerClass, cardLookOf, nameStyle, ringClass } from "@/lib/badges";
+import { bannerClass, cardLookOf, nameStyle, plateShown, ringClass } from "@/lib/badges";
 import { BadgeRow, Plate } from "./badges";
 import { ProfileEffect, SecretBadge } from "./flair";
 import { SteamCard } from "./integracoes";
@@ -108,11 +108,11 @@ export function ProfilePopover() {
               ))}
             </div>
           )}
-          <Plate id={u.flair?.plate} className="mt-2" />
+          <Plate id={plateShown(u)} className="mt-2" />
           <div className={`mt-2 rounded-[14px] p-3.5 ${look.panel}`}>
-            <p className={`font-display text-[24px] font-semibold leading-tight ${nameStyle(u).className}`} style={{ ...nameStyle(u).style, color: u.name_color || undefined }}>
+            <p className={`relative font-display text-[24px] font-semibold leading-tight ${nameStyle(u).className}`} style={{ ...nameStyle(u).style, color: u.name_color || undefined }}>
               {member?.nickname || u.display_name}
-              <SecretBadge badge={u.secret_badge} className="ml-2 -translate-y-0.5" />
+              <SecretBadge card badge={u.secret_badge} className="mb-1 ml-2" />
             </p>
             <p className="flex flex-wrap items-center gap-x-1.5 text-[13.5px] text-oat/55">
               <span>

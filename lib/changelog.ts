@@ -71,6 +71,7 @@ export const RELEASES: Release[] = [
         items: [
           { title: "Avisos no celular", text: "Os avisos voltaram a aparecer no celular com o app aberto." },
           { title: "Cartão do perfil", text: "A opção de cartão inteiro agora cobre o cartão inteiro." },
+          { title: "Selo da conquista secreta", text: "Com o selo ao lado do nome, a placa da mesma conquista não fica mais fixa no perfil: ela abre ao passar o mouse ou tocar no selo." },
           { title: "Faixa do evento no celular", text: "O nome da data não quebra mais em três linhas." },
         ],
       },

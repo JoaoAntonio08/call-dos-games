@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { cardLookOf } from "../lib/badges.ts";
+import { cardLookOf, plateOfSecret, plateShown } from "../lib/badges.ts";
+import { HUNTS } from "../lib/cacadas.ts";
 import type { User } from "../lib/types.ts";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
@@ -39,4 +40,21 @@ test("enfeite de nome, moldura e selo não anima parado no chat, e tudo descansa
     assert.match(css, new RegExp(`\\.group:not\\(:hover\\) :is\\([^)]*\\.${c}\\b`), c);
     assert.match(css, new RegExp(`html\\[data-longe\\] :is\\([^)]*\\.${c}\\b`), c);
   }
+});
+
+test("a placa da mesma conquista do selo não fica fixa no cartão", () => {
+  const u = (plate: string, code?: string) => ({ flair: { plate }, secret_badge: code ? { code, name: "", at: "" } : null }) as unknown as User;
+  assert.equal(plateShown(u("ouvido", "ouvido")), undefined);
+  assert.equal(plateShown(u("ouvido")), "ouvido");
+  assert.equal(plateShown(u("founder", "ouvido")), "founder");
+  assert.equal(plateShown(u("sempiedade", "mais99")), undefined);
+});
+
+test("todo selo secreto e de caçada acha a sua placa", () => {
+  const py = readFileSync(new URL("../backend/app/conquistas.py", import.meta.url), "utf8");
+  const secretas = [...py.matchAll(/^ {4}"(\w+)": \(\("plate:(\w+)"/gm)];
+  assert.ok(secretas.length > 10);
+  for (const [, code, plate] of secretas) assert.equal(plateOfSecret(code), plate, code);
+  for (const id of Object.keys(HUNTS)) assert.ok(plateOfSecret(`caca:${id}`), id);
+  assert.equal(plateOfSecret("nada"), undefined);
 });
