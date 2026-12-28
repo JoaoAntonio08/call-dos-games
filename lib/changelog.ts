@@ -44,7 +44,7 @@ export const RELEASES: Release[] = [
         items: [
           { title: "Mensagem com o app fechado", text: "Conversa privada e menção chegam no aparelho mesmo com o Call dos Games fechado, no navegador ou no app instalado por ele. Várias seguidas viram um aviso só, e dá para esconder o texto." },
           { title: "Silenciar por um tempo", text: "Silencie um canal, um servidor ou uma conversa por 1 hora, 8 horas, até amanhã ou sempre." },
-          { title: "Prévia de links", text: "Vídeo do YouTube, Reel, TikTok e Spotify tocam dentro do chat, e outros sites mostram título e imagem. Não quer prévia? Escreva o link entre < e >." },
+          { title: "Vídeo e música no chat", text: "Links do YouTube, Instagram, TikTok e Spotify tocam dentro da conversa, só depois do clique. Quer mandar só o link? Escreva entre < e >." },
           { title: "Mensagens salvas", text: "Guarde uma mensagem para ver depois. A lista fica em Salvas, na tela inicial, e só você vê." },
           { title: "Encaminhar", text: "Mande uma mensagem para outro canal ou conversa, com um comentário se quiser. O que é dito em canal só para alguns cargos não sai de lá." },
           { title: "Conversa fixada", text: "Deixe as conversas mais importantes sempre no topo da lista." },

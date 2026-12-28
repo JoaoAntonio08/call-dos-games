@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import os
 import time
 
@@ -118,6 +119,32 @@ async def test_link_preview(monkeypatch):
             await settle()
             assert await embeds(m["id"]) == [] and await db.fetchval(stored, a) == 0
             monkeypatch.setattr(previa, "_keep", keep)
+
+            # a prévia entra no meio de uma edição: a imagem dela não pode ficar sem dono
+            gate.clear()
+            m = await say("https://a.exemplo/meio")
+            async with db.acquire() as con:
+                tx = con.transaction()
+                await tx.start()
+                await con.execute("SELECT 1 FROM messages WHERE id = $1 FOR UPDATE", int(m["id"]))
+                edit = asyncio.create_task(client.patch(f"/messages/{m['id']}", headers=h[0], json={"content": "sem link"}))
+                await asyncio.sleep(0.2)  # a edição já leu o que ia ler e espera a vez de gravar
+                await con.execute("UPDATE messages SET embeds = $1 WHERE id = $2", json.dumps([{"thumbnail": await previa._keep(picture(), a)}]), int(m["id"]))
+                await tx.commit()
+            assert (await edit).status_code == 200
+            await settle()
+            assert await embeds(m["id"]) == [] and await db.fetchval(stored, a) == 0
+
+            # muitas edições e buscas ao mesmo tempo, indo e voltando de link
+            m = await say("https://a.exemplo/r0")
+            for turn in range(6):
+                texts = [f"https://a.exemplo/r{(turn + n) % 3}" for n in range(6)]
+                await asyncio.gather(*(client.patch(f"/messages/{m['id']}", headers=h[0], json={"content": t}) for t in texts))
+                previa._cache.clear()  # sem o atalho, cada busca guarda a própria imagem
+            await settle()
+            assert len(await embeds(m["id"])) == 1 and await db.fetchval(stored, a) == 1
+            await client.delete(f"/messages/{m['id']}", headers=h[0])
+            assert await db.fetchval(stored, a) == 0
 
             # duas mensagens com o mesmo link dividem a imagem; ela só sai com a última
             one, two = await say("https://a.exemplo/5"), await say("de novo https://a.exemplo/5")

@@ -2,7 +2,7 @@
 
 Quem busca é o servidor, nunca o aparelho de quem lê (o site de fora não fica sabendo quem está na conversa).
 Só HTTPS em endereço público, com o DNS preso ao endereço conferido a cada redirecionamento, tamanho e tempo limitados.
-A imagem é refeita e guardada aqui. `<https://...>`, código e spoiler não ganham prévia. LINK_PREVIEWS=0 desliga.
+A imagem é refeita e guardada aqui. `<https://...>`, código e spoiler não ganham prévia. Vem desligada: LINK_PREVIEWS=1 liga.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ Picture = tuple[bytes, str, int, int]
 
 log = logging.getLogger("cdg.previa")
 
-ENABLED = env("LINK_PREVIEWS", "1") != "0"
+ENABLED = env("LINK_PREVIEWS", "0") == "1"
 MAX_LINKS = 3
 MAX_HTML = 768 * 1024
 MAX_IMAGE = 5 * 1024 * 1024
@@ -316,6 +316,7 @@ async def attach(mid: int, channel: Any, author_id: int, content: str) -> None:
     urls = [u for u in links(content) if _wanted(u)]
     got = await asyncio.gather(*(fetch(u, author_id) for u in urls))
     row = None
+    before: Any = None
     async with _finish:
         if not await pool().fetchval("SELECT 1 FROM messages WHERE id = $1 AND content = $2 AND forward_text IS NULL", mid, content):
             return
@@ -335,16 +336,20 @@ async def attach(mid: int, channel: Any, author_id: int, content: str) -> None:
                 if card:
                     cards.append(card)
             if cards:
-                row = await pool().fetchrow(
-                    "UPDATE messages SET embeds = $1 WHERE id = $2 AND content = $3 AND forward_text IS NULL RETURNING channel_id, visible_to",
-                    json.dumps(cards), mid, content,
-                )
+                async with pool().acquire() as con, con.transaction():
+                    before = await con.fetchval("SELECT embeds FROM messages WHERE id = $1 FOR UPDATE", mid)
+                    row = await con.fetchrow(
+                        "UPDATE messages SET embeds = $1 WHERE id = $2 AND content = $3 AND forward_text IS NULL RETURNING channel_id, visible_to",
+                        json.dumps(cards), mid, content,
+                    )
             if row:
                 for card in cards:
                     _remember(card["url"], card)
         finally:
             if not row and created:  # editou ou apagou bem no meio
                 await _drop(created)
+        if row:
+            await _drop(before)  # trocou e voltou o link: duas buscas da mesma mensagem, vale a última
     if row:
         await emit(row["channel_id"], row["visible_to"], "message_update", await message_by_id(mid, 0))
 

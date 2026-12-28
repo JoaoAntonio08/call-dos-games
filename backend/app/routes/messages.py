@@ -404,15 +404,17 @@ async def edit_message(message_id: str, body: EditIn, me: Auth = CurrentUser) ->
         await check_text(ch, me.id, content)
     from .. import previa
 
-    old = await pool().fetchrow("SELECT content, embeds, forward_text FROM messages WHERE id = $1", mid)
-    if not old:
-        raise err(404, "Mensagem não encontrada.")
-    relink = row["visible_to"] is None and previa.links(old["content"]) != previa.links(content)
-    # trocou o link: a prévia antiga sai na hora (os cartões de uma encaminhada não são prévia do comentário)
-    await pool().execute(
-        "UPDATE messages SET content = $1, edited_at = now(), embeds = CASE WHEN $3 AND forward_text IS NULL THEN '[]'::jsonb ELSE embeds END WHERE id = $2",
-        content, mid, relink,
-    )
+    # ler e gravar com a linha presa: uma prévia (ou outra edição) que entrasse no meio deixaria a imagem dela sem dono
+    async with pool().acquire() as con, con.transaction():
+        old = await con.fetchrow("SELECT content, embeds, forward_text FROM messages WHERE id = $1 FOR UPDATE", mid)
+        if not old:
+            raise err(404, "Mensagem não encontrada.")
+        relink = row["visible_to"] is None and previa.links(old["content"]) != previa.links(content)
+        # trocou o link: a prévia antiga sai na hora (os cartões de uma encaminhada não são prévia do comentário)
+        await con.execute(
+            "UPDATE messages SET content = $1, edited_at = now(), embeds = CASE WHEN $3 AND forward_text IS NULL THEN '[]'::jsonb ELSE embeds END WHERE id = $2",
+            content, mid, relink,
+        )
     if relink:
         if old["forward_text"] is None:
             await previa.forget(old["embeds"])
