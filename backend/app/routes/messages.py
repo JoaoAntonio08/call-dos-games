@@ -358,6 +358,10 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
         from .discord import on_app_message  # ponte: manda para o canal ligado do Discord
 
         on_app_message(cid, msg)
+    if not private and not content.startswith("/"):
+        from .. import previa
+
+        previa.schedule(int(msg["id"]), ch, me.id, content)
     return msg
 
 
@@ -396,8 +400,19 @@ async def edit_message(message_id: str, body: EditIn, me: Auth = CurrentUser) ->
     if row["visible_to"] is None:
         from ..moderacao import check_text  # editar não é atalho para fugir do castigo, do AutoMod ou do filtro
 
-        await check_text(await require_channel(me.id, row["channel_id"]), me.id, content)
-    await pool().execute("UPDATE messages SET content = $1, edited_at = now() WHERE id = $2", content, mid)
+        ch = await require_channel(me.id, row["channel_id"])
+        await check_text(ch, me.id, content)
+    from .. import previa
+
+    old = await pool().fetchval("SELECT content FROM messages WHERE id = $1", mid)
+    relink = row["visible_to"] is None and previa.links(old) != previa.links(content)
+    # trocou o link: a prévia antiga sai na hora (os cartões de uma encaminhada não são prévia do comentário)
+    await pool().execute(
+        "UPDATE messages SET content = $1, edited_at = now(), embeds = CASE WHEN $3 AND forward_text IS NULL THEN '[]'::jsonb ELSE embeds END WHERE id = $2",
+        content, mid, relink,
+    )
+    if relink:
+        previa.schedule(mid, ch, me.id, content)
     msg = await message_by_id(mid, me.id)
     await emit(row["channel_id"], row["visible_to"], "message_update", msg)
     return msg  # type: ignore[return-value]

@@ -57,6 +57,8 @@ function Spoiler({ children }: { children: React.ReactNode }) {
 // ordem importa: primeiro o que não deve ser formatado por dentro
 const INLINE: { re: RegExp; render: (m: RegExpExecArray, ctx: Ctx, key: string) => React.ReactNode }[] = [
   { re: /`([^`\n]+)`/, render: (m, _c, k) => <code key={k} className="rounded-[5px] bg-cocoa-0 px-1.5 py-0.5 text-[0.88em] text-oat-2">{m[1]}</code> },
+  // <https://...>: link sem prévia, os sinais não aparecem
+  { re: /<(https?:\/\/[^\s<>]+)>/, render: (m, _c, k) => <ChatLink key={k} url={m[1]} /> },
   {
     re: URL_RE,
     render: (m, _c, k) => <ChatLink key={k} url={m[0]} />,
