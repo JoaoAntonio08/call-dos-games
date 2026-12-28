@@ -445,8 +445,8 @@ export function EventBanner() {
   const count = ev.countdown ? left(ev.countdown, now) : "";
   return (
     <div className="event-banner relative flex items-center gap-3 px-4 py-1.5 text-[13px]" style={{ ["--ea" as string]: ev.colors.accent, ["--et" as string]: ev.colors.tint }}>
-      <span className="font-semibold text-oat">{ev.icon ? `${ev.icon} ` : ""}{ev.name}</span>
-      {ev.tagline && <span className="truncate text-oat/70">{ev.tagline}</span>}
+      <span className="min-w-0 truncate font-semibold text-oat md:shrink-0">{ev.icon ? `${ev.icon} ` : ""}{ev.name}</span>
+      {ev.tagline && <span className="hidden truncate text-oat/70 md:inline">{ev.tagline}</span>}
       {count && <span className="ml-auto shrink-0 rounded-full bg-cocoa-0/40 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-oat">faltam {count}</span>}
       <button
         type="button"

@@ -44,7 +44,7 @@ export function ProfilePopover() {
   const client = useClient(profile?.id);
   const servers = useStore((s) => s.servers);
   // o perfil completo vale só para quem ele é (trocar de pessoa não mostra o da anterior)
-  const [loaded, setLoaded] = useState<{ id: string; data: Full } | null>(null);
+  const [loaded, setLoaded] = useState<{ id: string; data: Full; from: typeof profile } | null>(null);
   const full = loaded && loaded.id === profile?.id ? loaded.data : null;
   const openDm = useOpenDm();
 
@@ -52,7 +52,7 @@ export function ProfilePopover() {
     if (!profile) return;
     let alive = true;
     api<Full>(`/users/${profile.id}`)
-      .then((u) => alive && setLoaded({ id: profile.id, data: u }))
+      .then((u) => alive && setLoaded({ id: profile.id, data: u, from: profile }))
       .catch(() => {});
     return () => {
       alive = false;
@@ -161,7 +161,8 @@ export function ProfilePopover() {
                 </p>
               </div>
             )}
-            {full && !isMe && !u.bot && <Note key={u.id} userId={u.id} initial={full.note ?? ""} name={u.display_name} />}
+            {/* só depois da resposta desta abertura: o campo não pode começar com o texto de antes */}
+            {full && loaded?.from === profile && !isMe && !u.bot && <Note key={u.id} userId={u.id} initial={savingNotes.get(u.id) ?? full.note ?? ""} name={u.display_name} />}
           </div>
 
           <div className="mt-3 flex gap-2">
@@ -202,6 +203,8 @@ export function ProfilePopover() {
 }
 
 const NOTE_MAX = 500;
+/** anotações indo para o servidor agora: reabrir o cartão nesse meio-tempo mostra o texto novo */
+const savingNotes = new Map<string, string>();
 
 /** Anotação particular: salva sozinha ao sair do campo (ou ao fechar o cartão). */
 function Note({ userId, initial, name }: { userId: string; initial: string; name: string }) {
@@ -213,6 +216,7 @@ function Note({ userId, initial, name }: { userId: string; initial: string; name
     if (t === latest.current.saved.trim()) return;
     const before = latest.current.saved;
     latest.current.saved = t;
+    savingNotes.set(userId, t);
     try {
       await api(`/users/${userId}/nota`, { method: "PUT", json: { text: t } });
       setState("salva");
@@ -220,6 +224,8 @@ function Note({ userId, initial, name }: { userId: string; initial: string; name
       latest.current.saved = before;
       setState("erro");
       toast(errorText(e));
+    } finally {
+      if (savingNotes.get(userId) === t) savingNotes.delete(userId);
     }
   }, [userId]);
   useEffect(() => () => void save(), [save]);
