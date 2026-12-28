@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellOff, Bookmark, CalendarDays, Compass, EyeOff, ChevronDown, ChevronRight, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
+import { BellOff, Bookmark, CalendarDays, Compass, EyeOff, ChevronDown, ChevronRight, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Pin, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, useUI, type ServerPage } from "@/lib/ui";
@@ -29,7 +29,9 @@ export function HomeSidebar({ activeDm, page }: { activeDm: string | null; page?
   const reads = useStore((s) => s.reads);
   const pending = useStore((s) => s.friends.filter((f) => f.relation === "incoming").length);
   const [q, setQ] = useState("");
-  const shown = q ? dms.filter((d) => d.recipients.some((u) => (u.display_name + u.username).toLowerCase().includes(q.toLowerCase()))) : dms;
+  const found = q ? dms.filter((d) => d.recipients.some((u) => (u.display_name + u.username).toLowerCase().includes(q.toLowerCase()))) : dms;
+  // fixadas primeiro; dentro de cada grupo, a mais recente em cima
+  const shown = [...found.filter((d) => d.pinned), ...found.filter((d) => !d.pinned)];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -81,6 +83,16 @@ export function HomeSidebar({ activeDm, page }: { activeDm: string | null; page?
   );
 }
 
+async function pinDm(dm: Dm) {
+  const pinned = !dm.pinned;
+  try {
+    await api(`/dms/${dm.id}/fixar`, { method: pinned ? "PUT" : "DELETE" });
+    useStore.setState((s) => ({ dms: s.dms.map((x) => (x.id === dm.id ? { ...x, pinned } : x)) }));
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
 function DmRow({ dm, active, unread: rawUnread }: { dm: Dm; active: boolean; unread: boolean }) {
   const muted = useSilence((s) => isChannelMuted(s, dm.id));
   const unread = rawUnread && !muted;
@@ -99,7 +111,11 @@ function DmRow({ dm, active, unread: rawUnread }: { dm: Dm; active: boolean; unr
       onContextMenu={(e) =>
         openContextMenu(
           e,
-          [{ label: "Marcar como lida", onClick: () => markRead(dm.id, dm.last_message_id) }, ...muteItems(e, "conversa", dm.id)],
+          [
+            { label: dm.pinned ? "Desafixar do topo" : "Fixar no topo", onClick: () => void pinDm(dm) },
+            { label: "Marcar como lida", onClick: () => markRead(dm.id, dm.last_message_id) },
+            ...muteItems(e, "conversa", dm.id),
+          ],
           user.display_name,
         )
       }
@@ -119,6 +135,7 @@ function DmRow({ dm, active, unread: rawUnread }: { dm: Dm; active: boolean; unr
         )}
       </span>
       {voiceHere && <Volume2 className="size-4 text-moss" aria-label="Em call" />}
+      {dm.pinned && <Pin className="size-3.5 shrink-0 text-oat/35" aria-label="Fixada" />}
       {muted && <BellOff className="size-3.5 shrink-0 text-oat/40" aria-label="Silenciada" />}
       {unread && <span className="size-2 rounded-full bg-oat" />}
     </Link>
