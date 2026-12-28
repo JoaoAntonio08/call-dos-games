@@ -218,6 +218,11 @@ async def check_text(ch: dict, user_id: int, content: str) -> None:
     """Texto que não entra como mensagem nova (edição, votação, agendada): as mesmas regras, mais o filtro do bot.
     Não conta para a regra de spam."""
     await check_send(ch, user_id, content, count=False)
+    await check_filter(ch, content)
+
+
+async def check_filter(ch: dict, content: str) -> None:
+    """O filtro de palavras do bot, antes de gravar."""
     if ch.get("server_id") is not None and content:
         from .routes.bots import filter_warning  # noqa: PLC0415  (evita ciclo)
 

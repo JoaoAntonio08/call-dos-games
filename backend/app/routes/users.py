@@ -442,7 +442,7 @@ async def export_me(me: Auth = CurrentUser) -> Response:
         me.id,
     )
     messages = await db.fetch(
-        """SELECT m.id, m.content, m.attachments, m.created_at, m.edited_at, c.name AS channel, c.type AS channel_type, s.name AS server
+        """SELECT m.id, m.content, m.forward_text, m.attachments, m.created_at, m.edited_at, c.name AS channel, c.type AS channel_type, s.name AS server
            FROM messages m JOIN channels c ON c.id = m.channel_id LEFT JOIN servers s ON s.id = c.server_id
            WHERE m.author_id = $1 AND m.kind = 'default' ORDER BY m.id LIMIT $2""",
         me.id,
@@ -450,6 +450,10 @@ async def export_me(me: Auth = CurrentUser) -> Response:
     )
     stickers = await db.fetch("SELECT name, file_id, created_at FROM stickers WHERE user_id = $1 ORDER BY created_at", me.id)
     emojis = await db.fetch("SELECT name, file_id, created_at FROM user_emojis WHERE user_id = $1 ORDER BY created_at", me.id)
+
+    from .guardar import saved_ids  # aqui para não dar ciclo
+
+    saved = await saved_ids(me.id)
 
     def attachments(raw: Any) -> list[dict]:
         items = json.loads(raw) if isinstance(raw, str) else (raw or [])
@@ -482,12 +486,15 @@ async def export_me(me: Auth = CurrentUser) -> Response:
                 "id": sid(r["id"]),
                 "onde": f"{r['server']} / #{r['channel']}" if r["server"] else "conversa direta",
                 "texto": r["content"],
+                **({"encaminhada": r["forward_text"]} if r["forward_text"] is not None else {}),
                 "anexos": attachments(r["attachments"]),
                 "enviada_em": _iso(r["created_at"]),
                 "editada_em": _iso(r["edited_at"]),
             }
             for r in messages
         ],
+        # só o número da mensagem: o texto é de quem escreveu
+        "mensagens_salvas": [sid(m) for m in saved],
         "figurinhas": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in stickers],
         "emojis": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in emojis],
     }

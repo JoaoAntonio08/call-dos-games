@@ -85,7 +85,7 @@ def schedule(channel_id: int, author_id: int, message_id: int) -> None:
 async def push_messages(channel_id: int, author_id: int, ids: list[int]) -> int:
     """Manda um aviso por pessoa (o da última mensagem que interessa a ela). Devolve quantos aparelhos foram chamados."""
     rows = await pool().fetch(
-        """SELECT id, content, attachments FROM messages
+        """SELECT id, content, attachments, forward_text FROM messages
            WHERE id = ANY($1::bigint[]) AND channel_id = $2 AND author_id = $3 AND visible_to IS NULL AND kind = 'default' ORDER BY id""",
         ids, channel_id, author_id,
     )
@@ -139,7 +139,7 @@ async def push_messages(channel_id: int, author_id: int, ids: list[int]) -> int:
     groups: dict[bytes, list[Any]] = {}
     for s in subs:
         m = target[s["user_id"]]
-        text = "Mensagem nova" if s["hide_text"] else preview(m["content"], m["attachments"])
+        text = "Mensagem nova" if s["hide_text"] else preview(m["content"] or m["forward_text"] or "", m["attachments"])
         payload = {
             "title": name if not where else f"{name} te chamou",
             "body": text if not where else f"{where}\n{text}",

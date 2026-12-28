@@ -24,6 +24,7 @@ EPHEMERAL_TTL = timedelta(hours=12)
 
 SELECT_MESSAGES = """
     SELECT m.id, m.channel_id, m.content, m.kind, m.attachments, m.embeds, m.reply_to, m.edited_at, m.created_at, m.webhook_id, m.author_name, m.author_avatar, m.author_ext, m.visible_to, m.expires_at, m.pinned_at,
+           m.forward_text, m.forward_from,
            u.id AS u_id, u.username AS u_username, u.display_name AS u_display_name, u.bio AS u_bio,
            u.accent AS u_accent, u.status AS u_status, u.custom_status AS u_custom_status, u.pronouns AS u_pronouns,
            u.created_at AS u_created_at, u.avatar_id AS u_avatar_id, av.animated AS u_avatar_animated,
@@ -57,7 +58,7 @@ async def messages_out(rows: list[Any], viewer: int) -> list[dict]:
     replies: dict[int, dict] = {}
     if reply_ids:
         for r in await pool().fetch(
-            """SELECT m.id, m.content, m.author_id, u.display_name, m.attachments FROM messages m
+            """SELECT m.id, COALESCE(NULLIF(m.content, ''), m.forward_text, '') AS content, m.author_id, u.display_name, m.attachments FROM messages m
                LEFT JOIN users u ON u.id = m.author_id WHERE m.id = ANY($1::bigint[]) AND m.visible_to IS NULL""",
             reply_ids,  # o trecho citado vai para o canal todo: mensagem "só você vê" não é citada
         ):
@@ -69,6 +70,17 @@ async def messages_out(rows: list[Any], viewer: int) -> list[dict]:
                 "content": r["content"][:140],
                 "has_attachments": bool(atts),
             }
+
+    # encaminhada: o canal de origem só é dito dentro do mesmo servidor e se todo mundo de lá pode vê-lo
+    origins: dict[tuple[int, int], str] = {}
+    forwarded = [r for r in rows if r["forward_from"]]
+    if forwarded:
+        for o in await pool().fetch(
+            """SELECT f.id AS src, t.id AS dst, f.name FROM channels f JOIN channels t ON t.server_id = f.server_id
+               WHERE f.id = ANY($1::bigint[]) AND t.id = ANY($2::bigint[]) AND cardinality(f.view_roles) = 0""",
+            [r["forward_from"] for r in forwarded], [r["channel_id"] for r in forwarded],
+        ):
+            origins[(o["src"], o["dst"])] = o["name"]
 
     out = []
     for r in rows:
@@ -100,6 +112,7 @@ async def messages_out(rows: list[Any], viewer: int) -> list[dict]:
                 "reply_to": replies.get(r["reply_to"]) if r["reply_to"] else None,
                 "reply_missing": bool(r["reply_to"] and r["reply_to"] not in replies),
                 "pinned": r["pinned_at"] is not None,
+                **({"forward": _forward_out(r, origins)} if r["forward_text"] is not None else {}),
                 **({"poll": polls[r["id"]]} if r["id"] in polls else {}),
                 "reactions": by_msg.get(r["id"], []),
                 "edited_at": r["edited_at"].isoformat() if r["edited_at"] else None,
@@ -109,6 +122,11 @@ async def messages_out(rows: list[Any], viewer: int) -> list[dict]:
             }
         )
     return out
+
+
+def _forward_out(r: Any, origins: dict[tuple[int, int], str]) -> dict:
+    name = origins.get((r["forward_from"], r["channel_id"]))
+    return {"text": r["forward_text"], "channel_id": sid(r["forward_from"]) if name else None, "channel_name": name}
 
 
 def bot_author(webhook_id: int, name: str, created_at: Any, *, avatar: str = "", ext: str = "") -> dict:
@@ -186,15 +204,17 @@ async def message_by_id(mid: int, viewer: int) -> dict | None:
 
 async def persist_message(
     db: Any, mid: int, channel_id: int, author_id: int, content: str, *, kind: str = "default", attachments: list | None = None,
-    reply_to: int | None = None, private: bool = False,
+    reply_to: int | None = None, private: bool = False, embeds: list | None = None,
+    forward_text: str | None = None, forward_from: int | None = None,
 ) -> None:
     """Só grava (pode ser dentro de uma transação de quem chama). Quem grava publica depois do commit."""
     visible_to = author_id if private else None
     expires = datetime.now(timezone.utc) + EPHEMERAL_TTL if private else None
     await db.execute(
-        """INSERT INTO messages (id, channel_id, author_id, content, kind, attachments, reply_to, visible_to, expires_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)""",
+        """INSERT INTO messages (id, channel_id, author_id, content, kind, attachments, reply_to, visible_to, expires_at, embeds, forward_text, forward_from)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)""",
         mid, channel_id, author_id, content, kind, json.dumps(attachments or []), reply_to, visible_to, expires,
+        json.dumps(embeds or []), forward_text, forward_from,
     )
     if not private:
         await db.execute("UPDATE channels SET last_message_id = $1 WHERE id = $2", mid, channel_id)
@@ -207,10 +227,13 @@ async def persist_message(
 
 async def post_message(
     channel_id: int, author_id: int, content: str, *, kind: str = "default", attachments: list | None = None, reply_to: int | None = None,
-    private: bool = False,
+    private: bool = False, embeds: list | None = None, forward_text: str | None = None, forward_from: int | None = None,
 ) -> dict:
     mid = new_id()
-    await persist_message(pool(), mid, channel_id, author_id, content, kind=kind, attachments=attachments, reply_to=reply_to, private=private)
+    await persist_message(
+        pool(), mid, channel_id, author_id, content, kind=kind, attachments=attachments, reply_to=reply_to, private=private,
+        embeds=embeds, forward_text=forward_text, forward_from=forward_from,
+    )
     msg = await message_by_id(mid, author_id)
     assert msg
     await emit(channel_id, author_id if private else None, "message_create", msg)

@@ -108,11 +108,13 @@ async def search_messages(
     words = [w for w in re.split(r"\s+", q.strip()[:100]) if w][:6]
     for w in words:
         like = "%" + w.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        where.append(f"m.content ILIKE {arg(like)}")
+        at = arg(like)
+        where.append(f"(m.content ILIKE {at} OR m.forward_text ILIKE {at})")
     if author:
         where.append(f"m.author_id = {arg(parse_id(author))}")
     if has == "link":
-        where.append(f"m.content ~* {arg(URL_RE)}")
+        at = arg(URL_RE)
+        where.append(f"(m.content ~* {at} OR m.forward_text ~* {at})")
     elif has == "imagem":
         where.append("EXISTS (SELECT 1 FROM jsonb_array_elements(m.attachments) a WHERE a->>'mime' LIKE 'image/%' AND NOT COALESCE((a->>'sticker')::boolean, false))")
     elif has == "audio":

@@ -3,7 +3,7 @@
 import { nameStyle } from "@/lib/badges";
 import Link from "next/link";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, CalendarClock, FileText, Hash, MessageSquare, Mic, Paperclip, Pencil, Phone, PhoneOff, Pin, PinOff, Plus, Reply, Search, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
+import { BarChart3, CalendarClock, FileText, Hash, MessageSquare, Forward, Mic, MoreHorizontal, Paperclip, Pencil, Phone, PhoneOff, Pin, PinOff, Plus, Reply, Search, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
 import { todayBR } from "@/lib/efeitos";
 import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence, useClient } from "@/lib/store";
@@ -23,6 +23,8 @@ import { RichText, isJumbo } from "./rich-text";
 import { CallStage } from "./voice-view";
 import { PinsPanel, PollCard, PollDialog, ScheduleDialog, SearchPanel, VoiceNote, VoiceRecorder, isVoiceNote } from "./chat-extras";
 import { SecretBadge } from "./flair";
+import { openMenuAt } from "./context-menu";
+import { isSaved, loadSaved, toggleSaved } from "./salvas";
 
 const EMPTY: Message[] = [];
 
@@ -488,6 +490,18 @@ const MessageItem = memo(function MessageItem({
   }
 
   const jumbo = !msg.attachments.length && isJumbo(msg.content);
+  const keepable = !msg.ephemeral && (msg.kind === "default" || msg.kind === "poll");
+
+  async function more(el: HTMLElement) {
+    const r = el.getBoundingClientRect();
+    await loadSaved();
+    const text = [msg.content, msg.forward?.text].filter(Boolean).join("\n");
+    openMenuAt(r.right - 264, r.bottom + 4, [
+      ...(msg.kind === "default" ? [{ label: "Encaminhar…", onClick: () => useUI.setState({ forward: msg }) }] : []),
+      { label: isSaved(msg.id) ? "Tirar das salvas" : "Salvar mensagem", onClick: () => void toggleSaved(msg.id) },
+      ...(text ? [{ label: "Copiar texto", onClick: () => void navigator.clipboard?.writeText(text).then(() => toast("Texto copiado.")) }] : []),
+    ]);
+  }
 
   return (
     <div
@@ -559,6 +573,26 @@ const MessageItem = memo(function MessageItem({
               </div>
             )
           )}
+          {msg.forward && (
+            <div className="mt-1 border-l-[3px] border-oat/15 pl-3">
+              <p className="flex items-center gap-1.5 text-[12px] text-oat/45">
+                <Forward className="size-3.5" aria-hidden /> Encaminhada
+                {msg.forward.channel_id && serverId && (
+                  <>
+                    {" de "}
+                    <Link href={`/app/s/${serverId}/${msg.forward.channel_id}`} className="font-semibold text-oat/65 hover:text-oat hover:underline">
+                      #{msg.forward.channel_name}
+                    </Link>
+                  </>
+                )}
+              </p>
+              {msg.forward.text && (
+                <div className="msg-text break-words text-[15px] leading-[1.45] text-oat/80">
+                  <RichText text={msg.forward.text} emojis={emojis} />
+                </div>
+              )}
+            </div>
+          )}
           {msg.ephemeral && (
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px] text-oat/40">
               <span aria-hidden>👁</span>
@@ -627,6 +661,11 @@ const MessageItem = memo(function MessageItem({
           {mine && msg.kind !== "poll" && (
             <ToolButton label="Editar" onClick={() => setEditing(true)}>
               <Pencil />
+            </ToolButton>
+          )}
+          {keepable && (
+            <ToolButton label="Mais opções" onClick={(el) => void more(el)}>
+              <MoreHorizontal />
             </ToolButton>
           )}
           {(mine || canModerate) && (

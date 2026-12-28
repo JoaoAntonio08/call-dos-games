@@ -53,6 +53,7 @@ from .routes.vantagens import router as vantagens_router
 from .routes.baralho import router as baralho_router
 from .routes.guia import router as guia_router
 from .routes.avisos_call import router as avisos_call_router
+from .routes.guardar import router as guardar_router
 from .routes.cacadas import router as cacadas_router
 from .routes.eventos_servidor import birthday_loop, router as eventos_servidor_router
 
@@ -154,5 +155,5 @@ async def teapot() -> JSONResponse:
     return JSONResponse({"error": "Sou um bule de chá. Café, só em outro servidor.", "rfc": 2324}, status_code=418)
 
 
-for r in (auth_router, users_router, servers_router, messages_router, extras_router, session_router, files_router, realtime_router, voz_router, extras2_router, comandos_router, bots_router, uso_router, musica_router, discord_router, noites_router, templates_router, conquistas_router, minigames_router, recados_router, retro_router, loja_router, fantasy_router, ouvindo_router, chat_extra_router, painel_router, moderacao_router, acesso_router, vantagens_router, baralho_router, guia_router, avisos_call_router, eventos_servidor_router, cacadas_router):
+for r in (auth_router, users_router, servers_router, messages_router, extras_router, session_router, files_router, realtime_router, voz_router, extras2_router, comandos_router, bots_router, uso_router, musica_router, discord_router, noites_router, templates_router, conquistas_router, minigames_router, recados_router, retro_router, loja_router, fantasy_router, ouvindo_router, chat_extra_router, painel_router, moderacao_router, acesso_router, vantagens_router, baralho_router, guia_router, avisos_call_router, eventos_servidor_router, cacadas_router, guardar_router):
     app.include_router(r)

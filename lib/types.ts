@@ -293,6 +293,8 @@ export interface Message {
   attachments: Attachment[];
   /** está no mural de fixadas do canal */
   pinned?: boolean;
+  /** encaminhada: o texto original (o content é o comentário de quem encaminhou). O canal só vem dentro do mesmo servidor */
+  forward?: { text: string; channel_id: string | null; channel_name: string | null };
   /** votação ao vivo (/votar) */
   poll?: Poll;
   /** cartões que vieram do Discord pela ponte */

@@ -990,3 +990,15 @@ ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS mute_until JSONB NOT NUL
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS messages BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS mentions BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS hide_text BOOLEAN NOT NULL DEFAULT false;
+
+-- mensagem encaminhada: o texto original fica separado do comentário de quem encaminhou (NULL = não é encaminhada)
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS forward_text TEXT;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS forward_from BIGINT;
+-- mensagens salvas: lista particular de cada pessoa. Apagou a mensagem, some daqui também
+CREATE TABLE IF NOT EXISTS saved_messages (
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id  BIGINT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    saved_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS saved_messages_message ON saved_messages (message_id);
