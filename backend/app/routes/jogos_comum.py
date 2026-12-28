@@ -34,7 +34,7 @@ async def remember(user_id: int, name: str) -> None:
         await con.execute(
             """INSERT INTO played_games (user_id, key, name) VALUES ($1, $2, $3)
                ON CONFLICT (user_id, key) DO UPDATE SET last_at = now(), name = EXCLUDED.name""",
-            user_id, key, name[:80],
+            user_id, key, name.replace("\x00", "")[:80],
         )
         await con.execute(
             "DELETE FROM played_games WHERE user_id = $1 AND key IN (SELECT key FROM played_games WHERE user_id = $1 ORDER BY last_at DESC OFFSET $2)",
