@@ -15,7 +15,7 @@ import { AnimImg, Avatar, Popover, useAnchor } from "./bits";
 import { byPosition, placeCategory, placeChannel, sectionsOf, stepCategory, stepChannel, typed, type Section } from "@/lib/ordem-canais";
 import { saveLayout } from "@/lib/salvar-canais";
 import { canModerate, dragProps, moveToChannel, useDropTarget } from "./user-menu";
-import { isMuted, toggleChannelMute, useSilence } from "./avisos";
+import { isChannelMuted, isMuted, muteItems, useSilence } from "./avisos";
 import { openContextMenu } from "./context-menu";
 import { useMine } from "./guia";
 import { ActivityIcon, activityLine } from "./friends";
@@ -75,7 +75,9 @@ export function HomeSidebar({ activeDm }: { activeDm: string | null }) {
   );
 }
 
-function DmRow({ dm, active, unread }: { dm: Dm; active: boolean; unread: boolean }) {
+function DmRow({ dm, active, unread: rawUnread }: { dm: Dm; active: boolean; unread: boolean }) {
+  const muted = useSilence((s) => isChannelMuted(s, dm.id));
+  const unread = rawUnread && !muted;
   const other = dm.recipients[0];
   const user = useUser(other?.id) ?? other;
   const status = usePresence(other?.id);
@@ -88,6 +90,13 @@ function DmRow({ dm, active, unread }: { dm: Dm; active: boolean; unread: boolea
   return (
     <Link
       href={`/app/dm/${dm.id}`}
+      onContextMenu={(e) =>
+        openContextMenu(
+          e,
+          [{ label: "Marcar como lida", onClick: () => markRead(dm.id, dm.last_message_id) }, ...muteItems(e, "conversa", dm.id)],
+          user.display_name,
+        )
+      }
       className={`group flex h-11 items-center gap-3 rounded-[10px] px-2 ${active ? "bg-cocoa-4 text-oat" : unread ? "text-oat hover:bg-cocoa-3" : "text-oat/60 hover:bg-cocoa-3 hover:text-oat"}`}
       style={{ ["--dot-ring" as string]: active ? "var(--color-cocoa-4)" : "var(--color-cocoa-2)" }}
     >
@@ -104,6 +113,7 @@ function DmRow({ dm, active, unread }: { dm: Dm; active: boolean; unread: boolea
         )}
       </span>
       {voiceHere && <Volume2 className="size-4 text-moss" aria-label="Em call" />}
+      {muted && <BellOff className="size-3.5 shrink-0 text-oat/40" aria-label="Silenciada" />}
       {unread && <span className="size-2 rounded-full bg-oat" />}
     </Link>
   );
@@ -602,7 +612,7 @@ function TextRow({
           e,
           [
             { label: "Marcar como lida", onClick: () => markRead(channel.id, channel.last_message_id) },
-            { label: useSilence.getState().channels.includes(channel.id) ? "Tirar o silêncio do canal" : "Silenciar canal", onClick: () => toggleChannelMute(channel.id) },
+            ...muteItems(e, "canal", channel.id),
             { label: "Copiar link", onClick: () => void navigator.clipboard?.writeText(`${location.origin}/app/s/${server.id}/${channel.id}`).then(() => toast("Link copiado.")), sep: true },
             ...adminItems,
           ],

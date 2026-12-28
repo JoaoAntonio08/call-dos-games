@@ -10,5 +10,5 @@ test("aviso de amigo jogando: chega na tela, tem opção própria e segue para o
   assert.match(a, /cdg:friend-playing/);
   assert.match(a, /kind: "friend", title: "Amigos jogando"/);
   assert.match(a, /friends: sil\.friend !== "nada"/);
-  assert.match(a, /s\.friend === prev\.friend/);
+  assert.match(a, /"friend", "dm", "mention", "hideText"\] as const\)\.every\(\(k\) => s\[k\] === prev\[k\]\)/);
 });

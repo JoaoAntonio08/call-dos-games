@@ -12,6 +12,8 @@ import { toast, useRoute } from "@/lib/ui";
 import type { Me, Media, Message, User } from "@/lib/types";
 import { Avatar, Toggle } from "./bits";
 import { Barra } from "@/components/app/lista";
+import { openMenuAt, type MenuItem } from "./context-menu";
+import { channelMutedAt, cleanUntil, MUTE_FOR, mutedAt, nextExpiry, pruneMutes, serverMutedAt, untilOf, untilText, withMute, withoutMute, type MuteFor, type Mutes } from "@/lib/silencio";
 
 /* ------------------------------------------------------------------ */
 /* Avisos de mensagem: som e pop-up por tipo, silenciar, marcar lida    */
@@ -27,6 +29,8 @@ interface Silence {
   enabled: boolean;
   servers: string[];
   channels: string[];
+  /** silêncio com hora para acabar: id -> até quando (ms) */
+  until: Record<string, number>;
   dm: AlertMode;
   mention: AlertMode;
   server: AlertMode;
@@ -40,12 +44,15 @@ interface Silence {
   volume: number;
   /** com o app minimizado ou em outra janela, usa o aviso do Windows */
   osPopup: boolean;
+  /** com o app fechado, o aviso diz só quem mandou, sem o texto */
+  hideText: boolean;
 }
 
 const DEFAULTS: Silence = {
   enabled: true,
   servers: [],
   channels: [],
+  until: {},
   dm: "ambos",
   mention: "ambos",
   server: "ambos",
@@ -55,6 +62,7 @@ const DEFAULTS: Silence = {
   serverSound: "gota",
   volume: 0.6,
   osPopup: true,
+  hideText: false,
 };
 const KEY = "cdg:avisos";
 const MODES: AlertMode[] = ["ambos", "som", "popup", "nada"];
@@ -67,6 +75,9 @@ function load(): Silence {
     for (const k of ["dm", "mention", "server", "call", "friend"] as const) if (!MODES.includes(s[k])) s[k] = DEFAULTS[k];
     if (!(s.dmSound in SOUNDS)) s.dmSound = DEFAULTS.dmSound;
     if (!(s.serverSound in SOUNDS)) s.serverSound = DEFAULTS.serverSound;
+    s.until = cleanUntil(s.until);
+    const now = pruneMutes(s, Date.now());
+    if (now) Object.assign(s, now);
     s.volume = Math.max(0, Math.min(1, Number(s.volume) || 0));
     return s;
   } catch {
@@ -83,20 +94,40 @@ function save(next: Partial<Silence>) {
   }
 }
 
-export const isMuted = (s: Pick<Silence, "servers" | "channels">, serverId: string | null | undefined, channelId: string) =>
-  s.channels.includes(channelId) || (!!serverId && s.servers.includes(serverId));
+export const isMuted = (s: Mutes, serverId: string | null | undefined, channelId: string) => mutedAt(s, serverId, channelId, Date.now());
+export const isServerMuted = (s: Mutes, serverId: string) => serverMutedAt(s, serverId, Date.now());
+export const isChannelMuted = (s: Mutes, channelId: string) => channelMutedAt(s, channelId, Date.now());
 
-export function toggleServerMute(serverId: string) {
-  const s = useSilence.getState();
-  const on = !s.servers.includes(serverId);
-  save({ servers: on ? [...s.servers, serverId] : s.servers.filter((x) => x !== serverId) });
-  toast(on ? "Servidor silenciado: sem aviso e sem bolinha de não lida." : "Servidor sem silêncio de novo.");
+type MuteWhat = "servidor" | "canal" | "conversa";
+const listOf = (what: MuteWhat) => (what === "servidor" ? "servers" : "channels");
+const MUTE_LABEL: Record<MuteFor, string> = { "1h": "Por 1 hora", "8h": "Por 8 horas", amanha: "Até amanhã, 8h", sempre: "Sempre" };
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+/** "Servidor silenciado", "Conversa silenciada" */
+const quiet = (what: MuteWhat) => `${cap(what)} silenciad${what === "conversa" ? "a" : "o"}`;
+
+export function mute(what: MuteWhat, id: string, how: MuteFor) {
+  const now = Date.now();
+  const until = untilOf(how, now);
+  save(withMute(useSilence.getState(), listOf(what), id, until));
+  toast(`${quiet(what)} ${until === null ? "até você tirar" : untilText(until, now)}: sem aviso e sem bolinha de não lida.`);
 }
-export function toggleChannelMute(channelId: string) {
+export function unmute(what: MuteWhat, id: string) {
+  save(withoutMute(useSilence.getState(), listOf(what), id));
+  toast(`${cap(what)} sem silêncio de novo.`);
+}
+
+/** Itens de silêncio para o menu do botão direito: escolher por quanto tempo, mudar depois ou tirar. */
+export function muteItems(e: React.MouseEvent, what: MuteWhat, id: string, title?: string): MenuItem[] {
+  const { clientX: x, clientY: y } = e;
   const s = useSilence.getState();
-  const on = !s.channels.includes(channelId);
-  save({ channels: on ? [...s.channels, channelId] : s.channels.filter((x) => x !== channelId) });
-  toast(on ? "Canal silenciado." : "Canal sem silêncio de novo.");
+  const on = what === "servidor" ? isServerMuted(s, id) : isChannelMuted(s, id);
+  const pick = () => openMenuAt(x, y, MUTE_FOR.map((how) => ({ label: MUTE_LABEL[how], onClick: () => mute(what, id, how) })), title ? `Silenciar ${title}` : `Silenciar ${what}`);
+  if (!on) return [{ label: `Silenciar ${what}…`, onClick: pick }];
+  const until = untilText(s.until[id], Date.now());
+  return [
+    { label: until ? `Tirar o silêncio (${until})` : "Tirar o silêncio", onClick: () => unmute(what, id) },
+    { label: "Mudar o tempo do silêncio…", onClick: pick },
+  ];
 }
 
 /** Marca como lido tudo de um servidor (ou um canal). */
@@ -394,13 +425,37 @@ export function MessageAlerts() {
     // ao abrir: a inscrição deste navegador passa para a sessão de agora
     void syncPush();
     const unsub = useSilence.subscribe((s, prev) => {
-      if (s.servers === prev.servers && s.channels === prev.channels && s.call === prev.call && s.friend === prev.friend) return;
+      if ((["servers", "channels", "until", "call", "friend", "dm", "mention", "hideText"] as const).every((k) => s[k] === prev[k])) return;
       window.clearTimeout(t);
       t = window.setTimeout(() => void syncPush(), 800);
     });
     return () => {
       unsub();
       window.clearTimeout(t);
+    };
+  }, []);
+
+  // silêncio com hora marcada: na hora certa ele sai sozinho (e a bolinha de não lida volta)
+  useEffect(() => {
+    let t: number | undefined;
+    const arm = () => {
+      window.clearTimeout(t);
+      const next = nextExpiry(useSilence.getState());
+      if (next !== null) t = window.setTimeout(tick, Math.min(Math.max(next - Date.now(), 0) + 50, 2 ** 31 - 1));
+    };
+    const tick = () => {
+      const left = pruneMutes(useSilence.getState(), Date.now());
+      if (left) save(left);
+      else arm();
+    };
+    tick();
+    const unsub = useSilence.subscribe((s, prev) => s.until !== prev.until && arm());
+    // o computador dormiu: o relógio do navegador atrasa, então confere ao voltar
+    window.addEventListener("focus", tick);
+    return () => {
+      unsub();
+      window.clearTimeout(t);
+      window.removeEventListener("focus", tick);
     };
   }, []);
 
@@ -481,14 +536,18 @@ export function NotificationsTab() {
   const me = useStore((s) => s.me);
   const [perm, setPerm] = useState(alertPermission);
   const mobile = clientKind() === "mobile";
-  const mutedServers = sil.servers.filter((id) => servers[id]);
+  const dms = useStore((s) => s.dms);
+  const mutedServers = sil.servers.filter((id) => servers[id] && isServerMuted(sil, id));
   const mutedChannels = sil.channels
+    .filter((id) => isChannelMuted(sil, id))
     .map((id) => {
+      const dm = dms.find((d) => d.id === id);
+      if (dm) return { id, label: dm.recipients.map((u) => u.display_name).join(", ") || "Conversa", what: "conversa" as const };
       const sv = Object.values(servers).find((s) => s.channels.some((c) => c.id === id));
       const ch = sv?.channels.find((c) => c.id === id);
-      return sv && ch ? { id, label: `#${ch.name} · ${sv.name}` } : null;
+      return sv && ch ? { id, label: `#${ch.name} · ${sv.name}`, what: "canal" as const } : null;
     })
-    .filter((x): x is { id: string; label: string } => !!x);
+    .filter((x) => !!x);
 
   async function askPermission() {
     if (alertPermission() === "default") await Notification.requestPermission().catch(() => {});
@@ -592,23 +651,27 @@ export function NotificationsTab() {
 
       <section>
         <p className="label mb-2 text-oat/55">Silenciados</p>
-        <p className="mb-3 text-[12.5px] text-oat/45">Clique com o botão direito num servidor ou canal para silenciar: sem aviso e sem bolinha de não lida.</p>
+        <p className="mb-3 text-[12.5px] text-oat/45">Clique com o botão direito num servidor, canal ou conversa (no celular, segure o dedo) e escolha por quanto tempo: sem aviso e sem bolinha de não lida.</p>
         {mutedServers.length + mutedChannels.length === 0 ? (
           <p className="text-[13.5px] text-oat/40">Nada silenciado.</p>
         ) : (
           <ul className="space-y-1.5">
             {mutedServers.map((id) => (
               <li key={id} className="flex items-center justify-between rounded-[10px] bg-cocoa-3 px-3 py-2 text-[14px]">
-                {servers[id].name}
-                <button type="button" onClick={() => toggleServerMute(id)} className="text-[12.5px] font-semibold text-ember-2 hover:underline">
+                <span className="min-w-0 truncate">
+                  {servers[id].name} <MutedUntil until={sil.until[id]} />
+                </span>
+                <button type="button" onClick={() => unmute("servidor", id)} className="shrink-0 pl-3 text-[12.5px] font-semibold text-ember-2 hover:underline">
                   Tirar o silêncio
                 </button>
               </li>
             ))}
             {mutedChannels.map((c) => (
               <li key={c.id} className="flex items-center justify-between rounded-[10px] bg-cocoa-3 px-3 py-2 text-[14px]">
-                {c.label}
-                <button type="button" onClick={() => toggleChannelMute(c.id)} className="text-[12.5px] font-semibold text-ember-2 hover:underline">
+                <span className="min-w-0 truncate">
+                  {c.label} <MutedUntil until={sil.until[c.id]} />
+                </span>
+                <button type="button" onClick={() => unmute(c.what, c.id)} className="shrink-0 pl-3 text-[12.5px] font-semibold text-ember-2 hover:underline">
                   Tirar o silêncio
                 </button>
               </li>
@@ -618,6 +681,11 @@ export function NotificationsTab() {
       </section>
     </div>
   );
+}
+
+function MutedUntil({ until }: { until?: number }) {
+  // eslint-disable-next-line react-hooks/purity -- só escolhe entre "hoje" e "amanhã"
+  return <span className="text-[12.5px] text-oat/45">{until ? untilText(until, Date.now()) : "sempre"}</span>;
 }
 
 /** O outro lado do "Amigos jogando": se os meus amigos ficam sabendo quando eu começo um jogo. */
@@ -673,7 +741,8 @@ async function sendSub(sub: PushSubscription) {
   const j = sub.toJSON();
   const sil = useSilence.getState();
   await api("/push/inscrever", {
-    json: { endpoint: sub.endpoint, p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "", calls: sil.call !== "nada", friends: sil.friend !== "nada", muted_servers: sil.servers, muted_channels: sil.channels },
+    json: { endpoint: sub.endpoint, p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "", calls: sil.call !== "nada", friends: sil.friend !== "nada", muted_servers: sil.servers, muted_channels: sil.channels,
+      mute_until: sil.until, messages: sil.dm !== "nada", mentions: sil.mention !== "nada", hide_text: sil.hideText },
   });
 }
 
@@ -695,6 +764,7 @@ function fromB64u(s: string) {
 export function PushSection() {
   const [state, setState] = useState<"carregando" | "sem-suporte" | "sem-chave" | "ligado" | "desligado">("carregando");
   const [busy, setBusy] = useState(false);
+  const hideText = useSilence((s) => s.hideText);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -760,9 +830,18 @@ export function PushSection() {
         <label className="flex items-center justify-between gap-4 py-1">
           <span>
             <span className="block text-[14.5px] font-medium">Avisar mesmo com o app fechado</span>
-            <span className="block text-[12.5px] text-oat/45">Calls que abrem e minijogos que começam, neste navegador ou celular. Respeita os silêncios e o Não perturbe.</span>
+            <span className="block text-[12.5px] text-oat/45">Mensagem direta, menção, call que abre, minijogo e amigo jogando, neste navegador ou celular. Se você já estiver lendo a conversa em outro aparelho, este fica quieto. Respeita os silêncios e o Não perturbe.</span>
           </span>
           <Toggle checked={state === "ligado"} disabled={busy || state === "carregando"} onChange={(v) => void (v ? turnOn() : turnOff())} label="Avisar mesmo com o app fechado" />
+        </label>
+      )}
+      {state === "ligado" && (
+        <label className="mt-3 flex items-center justify-between gap-4 py-1">
+          <span>
+            <span className="block text-[14.5px] font-medium">Esconder o texto da mensagem</span>
+            <span className="block text-[12.5px] text-oat/45">O aviso diz só quem mandou. Bom para a tela bloqueada.</span>
+          </span>
+          <Toggle checked={hideText} onChange={(v) => save({ hideText: v })} label="Esconder o texto da mensagem" />
         </label>
       )}
     </section>

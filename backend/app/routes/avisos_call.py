@@ -44,8 +44,9 @@ def _cool(cid: int, kind: str, now: float | None = None) -> bool:
     return True
 
 
-async def recipients(cid: int, by: int) -> tuple[Any, list[int]]:
-    """Canal (com nome do servidor) e quem pode ver o canal, tirando quem começou e quem já está na call."""
+async def recipients(cid: int, by: int, *, inside: bool = False) -> tuple[Any, list[int]]:
+    """Canal (com nome do servidor) e quem pode ver o canal, tirando quem começou e quem já está na call
+    (com inside=True, quem está na call também conta: é o caso da mensagem)."""
     ch = await pool().fetchrow(
         "SELECT c.id, c.name, c.server_id, c.view_roles, s.name AS server_name FROM channels c JOIN servers s ON s.id = c.server_id WHERE c.id = $1",
         cid,
@@ -57,11 +58,11 @@ async def recipients(cid: int, by: int) -> tuple[Any, list[int]]:
            FROM members m WHERE m.server_id = $1""",
         ch["server_id"],
     )
-    inside = set(hub.voice.get(cid, {}))
+    in_call = set() if inside else set(hub.voice.get(cid, {}))
     view = set(ch["view_roles"] or [])
     out = [
         r["user_id"] for r in rows
-        if r["user_id"] != by and r["user_id"] not in inside and (not view or r["role"] != "member" or view & set(r["roles"]))
+        if r["user_id"] != by and r["user_id"] not in in_call and (not view or r["role"] != "member" or view & set(r["roles"]))
     ]
     return ch, out
 
@@ -101,7 +102,7 @@ async def _push(uids: list[int], data: dict) -> None:
     subs = await pool().fetch(
         f"""SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
            WHERE p.user_id = ANY($1::bigint[]) AND p.calls AND u.status <> 'dnd' AND {_CLOSED}
-             AND NOT $4 = ANY(p.muted_servers) AND NOT $5 = ANY(p.muted_channels)""",
+             AND NOT {muted_sql('muted_servers', 4)} AND NOT {muted_sql('muted_channels', 5)}""",
         uids, *_open_now(uids), s, c,
     )
     await _deliver(subs, payload)
@@ -111,17 +112,25 @@ async def _push(uids: list[int], data: dict) -> None:
 _CLOSED = "((p.session_id IS NOT NULL AND p.session_id <> ALL($2::bigint[])) OR (p.session_id IS NULL AND p.user_id <> ALL($3::bigint[])))"
 
 
+def muted_sql(column: str, n: int) -> str:
+    """O id do parâmetro n está em silêncio neste aparelho? Com hora marcada em mute_until (ms), só até ela."""
+    return (
+        f"(${n}::bigint = ANY(p.{column}) AND COALESCE((p.mute_until->>(${n}::bigint)::text)::bigint, 9223372036854775807)"
+        " > (extract(epoch FROM now()) * 1000)::bigint)"
+    )
+
+
 def _open_now(uids: list[int]) -> tuple[list[int], list[int]]:
     """Sessões com o app aberto e pessoas com algum aparelho conectado."""
     return list(set(hub.session_of.values())), [u for u in uids if hub.online(u)]
 
 
-async def _deliver(subs: list[Any], payload: bytes) -> None:
+async def _deliver(subs: list[Any], payload: bytes, ttl: int = 600) -> None:
     gate = asyncio.Semaphore(PUSH_PARALLEL)
 
     async def one(r: Any) -> int:
         async with gate:
-            return await webpush.send(r["endpoint"], r["p256dh"], r["auth"], payload)
+            return await webpush.send(r["endpoint"], r["p256dh"], r["auth"], payload, ttl)
 
     results = await asyncio.gather(*(one(r) for r in subs), return_exceptions=True)
     dead = [r["endpoint"] for r, code in zip(subs, results) if code in (404, 410)]
@@ -224,6 +233,12 @@ class SubIn(BaseModel):
     friends: bool = True
     muted_servers: list[str] = []
     muted_channels: list[str] = []
+    # id -> até quando (ms); quem não está aqui fica em silêncio até a pessoa tirar
+    mute_until: dict[str, int] = {}
+    # app antigo não manda: só liga a mensagem quando o aparelho sabe mostrar
+    messages: bool = False
+    mentions: bool = False
+    hide_text: bool = False
 
 
 @router.post("/push/inscrever")
@@ -236,17 +251,22 @@ async def subscribe(body: SubIn, me: Auth = CurrentUser) -> dict:
         raise err(400, "Chaves do aparelho inválidas.")
     servers = [parse_id(x) for x in body.muted_servers[:500]]
     channels = [parse_id(x) for x in body.muted_channels[:2000]]
+    quiet = {str(i) for i in (*servers, *channels)}
+    until = {k: v for k, v in body.mute_until.items() if k in quiet and 0 < v < 2**53}
     if await pool().fetchval("SELECT count(*) FROM push_subscriptions WHERE user_id = $1 AND endpoint <> $2", me.id, body.endpoint) >= 10:
         await pool().execute(
             "DELETE FROM push_subscriptions WHERE endpoint = (SELECT endpoint FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at LIMIT 1)", me.id
         )
     await pool().execute(
-        """INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, calls, muted_servers, muted_channels, session_id, friends)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        """INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, calls, muted_servers, muted_channels, session_id, friends,
+             mute_until, messages, mentions, hide_text)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13)
            ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
              calls = EXCLUDED.calls, muted_servers = EXCLUDED.muted_servers, muted_channels = EXCLUDED.muted_channels,
-             session_id = EXCLUDED.session_id, friends = EXCLUDED.friends""",
+             session_id = EXCLUDED.session_id, friends = EXCLUDED.friends, mute_until = EXCLUDED.mute_until,
+             messages = EXCLUDED.messages, mentions = EXCLUDED.mentions, hide_text = EXCLUDED.hide_text""",
         body.endpoint, me.id, body.p256dh, body.auth, body.calls, servers, channels, me.session_id, body.friends,
+        json.dumps(until), body.messages, body.mentions, body.hide_text,
     )
     return {"ok": True}
 

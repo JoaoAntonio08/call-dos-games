@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from ..core import Auth, CurrentUser, err, new_id, parse_id, pool, sid
 from ..moderacao import check_text
 from ..perms import member as perms_member
+from . import avisos_mensagem
 from .messages import MAX_LEN, emit, fetch_messages, message_by_id, persist_message, post_message, require_channel
 
 log = logging.getLogger("chat_extra")
@@ -316,6 +317,7 @@ async def _deliver_scheduled(row: Any) -> bool:
         msg = await message_by_id(mid, row["author_id"])
         if msg:
             await emit(row["channel_id"], None, "message_create", msg)
+            avisos_mensagem.schedule(row["channel_id"], row["author_id"], mid)
     except Exception as e:  # noqa: BLE001 — já está gravada: aparece ao abrir o canal, e repetir duplicaria
         log.warning("agendada gravada, mas o aviso ao vivo falhou (%s)", type(e).__name__)
     return True

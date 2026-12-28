@@ -214,6 +214,10 @@ async def post_message(
     msg = await message_by_id(mid, author_id)
     assert msg
     await emit(channel_id, author_id if private else None, "message_create", msg)
+    if not private and kind == "default":
+        from . import avisos_mensagem  # aqui para não dar ciclo
+
+        avisos_mensagem.schedule(channel_id, author_id, mid)
     return msg
 
 

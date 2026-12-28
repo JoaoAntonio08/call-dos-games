@@ -983,3 +983,10 @@ CREATE INDEX IF NOT EXISTS push_subscriptions_session ON push_subscriptions (ses
 -- "Fulano está jogando X" para os amigos: quem joga escolhe se avisa; cada aparelho escolhe se recebe com o app fechado
 ALTER TABLE users ADD COLUMN IF NOT EXISTS share_playing BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS friends BOOLEAN NOT NULL DEFAULT true;
+
+-- mensagem no celular com o app fechado (conversa direta e menção), sem mostrar o texto se a pessoa preferir;
+-- mute_until: {"id do servidor ou canal": até quando, em ms}. Sem hora marcada, o silêncio vale até a pessoa tirar
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS mute_until JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS messages BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS mentions BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS hide_text BOOLEAN NOT NULL DEFAULT false;

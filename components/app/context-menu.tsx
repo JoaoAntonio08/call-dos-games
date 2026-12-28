@@ -22,6 +22,8 @@ export function openContextMenu(e: React.MouseEvent, items: MenuItem[], title?: 
   e.stopPropagation();
   useMenu.setState({ menu: { x: e.clientX, y: e.clientY, items, title } });
 }
+/** Abre um menu num ponto da tela (o segundo passo de "Silenciar…", por exemplo). */
+export const openMenuAt = (x: number, y: number, items: MenuItem[], title?: string) => useMenu.setState({ menu: { x, y, items, title } });
 const close = () => useMenu.setState({ menu: null });
 
 export function ContextMenuHost() {
@@ -56,7 +58,7 @@ export function ContextMenuHost() {
   }, [menu]);
 
   if (!menu) return null;
-  const w = 220;
+  const w = 264;
   const h = menu.items.length * 36 + (menu.title ? 32 : 0) + 12;
   const left = Math.min(menu.x, window.innerWidth - w - 8);
   const top = Math.min(menu.y, window.innerHeight - h - 8);
