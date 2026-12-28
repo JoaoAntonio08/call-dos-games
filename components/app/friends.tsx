@@ -7,6 +7,7 @@ import { api, errorText } from "@/lib/api";
 import { useStore, usePresence, useClient } from "@/lib/store";
 import { openProfile, toast, useUI } from "@/lib/ui";
 import type { Dm, Friend, Game, Listening, User } from "@/lib/types";
+import { HuntSpot } from "./cacada";
 import { Avatar, FormError, statusLabel } from "./bits";
 
 type Tab = "online" | "all" | "pending" | "add";
@@ -25,7 +26,8 @@ export function FriendsView() {
   const list = needle ? base.filter((f) => `${f.user.display_name} ${f.user.username}`.toLowerCase().includes(needle)) : base;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <HuntSpot place="amigos" />
       <header className="flex h-12 shrink-0 items-center gap-1 overflow-x-auto border-b border-cocoa-0/50 px-3 sm:px-4">
         <button type="button" onClick={() => useUI.setState({ navOpen: true })} className="press -ml-1 mr-1 rounded-md p-1.5 text-oat/60 md:hidden" aria-label="Abrir menu">
           <Hash className="size-5" />

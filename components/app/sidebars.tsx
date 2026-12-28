@@ -9,6 +9,7 @@ import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, us
 import { ask, openModal, openProfile, openUserMenu, toast, useUI, type ServerPage } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
 import type { Category, Channel, DiscordVoiceMember, Dm, NowPlaying, Server, VoiceMember } from "@/lib/types";
+import { HuntSpot } from "./cacada";
 import type { MenuItem as ContextItem } from "./context-menu";
 import { AnimImg, Avatar, Popover, useAnchor } from "./bits";
 import { canModerate, dragProps, moveToChannel, useDropTarget } from "./user-menu";
@@ -129,7 +130,8 @@ export function ServerSidebar({ server, activeId, page }: { server: Server; acti
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <HuntSpot place="canais" />
       {/* capa do servidor */}
       <button
         type="button"

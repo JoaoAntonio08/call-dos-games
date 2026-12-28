@@ -515,6 +515,8 @@ export interface UnlockEvent {
   secret?: boolean;
   /** código da secreta (para mostrar o selo direto da carta) */
   code?: string;
+  /** item da caçada das datas (lib/cacadas.ts) */
+  caca?: string;
   rarity?: Rarity;
   rewards?: RewardInfo[];
 }
@@ -528,6 +530,8 @@ export interface Achievements {
   secrets_total?: number;
   /** vêm da conta (ex.: Pioneiro da turma); a pessoa escolhe se mostra */
   specials?: SecretAchievement[];
+  /** caçada das datas: uma por data; a carta só vem depois de achar */
+  cacadas?: { id: string; date: string; live: boolean; unlocked: boolean; card?: SecretAchievement }[];
 }
 
 /** Evento temático de um servidor (o servidor confere tudo: backend/app/routes/eventos_servidor.py). */

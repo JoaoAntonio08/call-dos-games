@@ -27,6 +27,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
+from . import cacadas
 from .core import Auth, CurrentUser, err, pool
 from .realtime import hub
 
@@ -105,6 +106,8 @@ REWARD_INFO: dict[str, tuple[str, str]] = {
     # especiais
     "plate:pioneiro": ("Placa Pioneiro da turma", "epico"),
     "nameplate:pioneiro": ("Fundo Pioneiro", "epico"),
+    # caçada das datas
+    **cacadas.REWARDS,
 }
 REWARDS = {r: name for r, (name, _) in REWARD_INFO.items()}
 RARITY_ORDER = ("comum", "raro", "epico", "lendario")
@@ -211,7 +214,8 @@ async def my_achievements(me: Auth = CurrentUser) -> dict:
         log.warning("conquistas: não deu para olhar o Fantasy (%s)", type(e).__name__)
     got = await secrets_of(me.id)
     special = await specials_of(me.id)
-    unlocked = unlocked_from(values) + secret_rewards(got) + special_rewards(special)
+    hunts = await hunts_of(me.id)
+    unlocked = unlocked_from(values) + secret_rewards(got) + special_rewards(special) + [cacadas.reward_of(h) for h in hunts]
     flair = parse_flair(await pool().fetchval("SELECT flair FROM users WHERE id = $1", me.id))
     tracks = [
         {
@@ -229,7 +233,25 @@ async def my_achievements(me: Auth = CurrentUser) -> dict:
     ]
     hidden = [_card(c, SECRETS[c]) for c in SECRETS if c in got]
     specials = [_card(c, SPECIALS[c]) for c in SPECIALS if c in special]
-    return {"tracks": tracks, "unlocked": unlocked, "flair": flair, "secrets": hidden, "secrets_total": len(SECRETS), "specials": specials}
+    return {"tracks": tracks, "unlocked": unlocked, "flair": flair, "secrets": hidden, "secrets_total": len(SECRETS), "specials": specials, "cacadas": _hunt_cards(hunts)}
+
+
+def _hunt_cards(found: list[str]) -> list[dict]:
+    """Uma por data. O que está escondido só aparece depois de achar."""
+    from .routes.eventos_servidor import today_br
+
+    live = cacadas.live_on(today_br())
+    out = []
+    for h, x in cacadas.HUNTS.items():
+        row: dict[str, Any] = {"id": h, "date": x.date, "live": h in live, "unlocked": h in found}
+        if h in found:
+            r = cacadas.reward_of(h)
+            row["card"] = {
+                "code": f"{cacadas.PREFIX}{h}", "name": x.title, "group": "cacada", "how": f"{x.how}.", "reward": r, "label": REWARDS[r],
+                "rewards": [{"reward": r, "label": REWARDS[r], "rarity": rarity_of(r)}], "rarity": rarity_of(r), "unlocked": True,
+            }
+        out.append(row)
+    return out
 
 
 def _card(code: str, entry: tuple[tuple[str, ...], str, str]) -> dict:
@@ -273,9 +295,15 @@ async def secrets_of(user_id: int) -> list[str]:
     return [r["code"] for r in rows if r["code"] in SECRETS]
 
 
+async def hunts_of(user_id: int) -> list[str]:
+    rows = await pool().fetch("SELECT code FROM user_secrets WHERE user_id = $1 AND starts_with(code, $2)", user_id, cacadas.PREFIX)
+    return cacadas.found_in(r["code"] for r in rows)
+
+
 async def unlocked_for(user_id: int) -> list[str]:
-    """Tudo que a pessoa pode usar: trilhas + secretas."""
-    return unlocked_from(await values_of(user_id)) + secret_rewards(await secrets_of(user_id)) + special_rewards(await specials_of(user_id))
+    """Tudo que a pessoa pode usar: trilhas + secretas + especiais + caçadas."""
+    base = unlocked_from(await values_of(user_id)) + secret_rewards(await secrets_of(user_id)) + special_rewards(await specials_of(user_id))
+    return base + [cacadas.reward_of(h) for h in await hunts_of(user_id)]
 
 
 _known_secrets: set[tuple[int, str]] = set()
@@ -476,6 +504,14 @@ async def badge_of(user_id: int, code: str) -> str:
     code = (code or "").strip()
     if not code:
         return ""
+    if code.startswith(cacadas.PREFIX):
+        hunt = code[len(cacadas.PREFIX):]
+        first = await pool().fetchval(
+            "SELECT min(unlocked_at) FROM user_secrets WHERE user_id = $1 AND starts_with(code, $2)", user_id, f"{code}-"
+        ) if hunt in cacadas.HUNTS else None
+        if first is None:
+            raise err(400, "Você ainda não achou esse item.")
+        return json.dumps({"code": code, "name": cacadas.HUNTS[hunt].title, "at": first.date().isoformat()})
     when = await pool().fetchval("SELECT unlocked_at FROM user_secrets WHERE user_id = $1 AND code = $2", user_id, code)
     if code not in SECRETS or when is None:
         raise err(400, "Você ainda não achou essa conquista secreta.")

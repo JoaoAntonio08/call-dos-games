@@ -66,6 +66,8 @@ import { pickSavedDevice } from "@/lib/devices";
 import { shareLink } from "@/lib/share";
 import { MicTest } from "@/components/room/mic-test";
 import { DevicesSection } from "./aparelhos";
+import { HuntSpot } from "./cacada";
+import { HuntArt } from "./cacada-itens";
 import { EventPrefsSection, ServerEventsEditor } from "./efeitos";
 import { Lista } from "@/components/app/lista";
 import { Cor } from "@/components/app/seletores";
@@ -714,6 +716,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
         </div>
       )}
       {tab === "plataforma" && platform && <PlatformTab />}
+      <HuntSpot place={`config:${tab}`} flow />
     </SettingsFrame>
   );
 }
@@ -1120,13 +1123,14 @@ function useAchievements() {
 
 const fmtAmount = (n: number, unit: string) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")}${unit ? ` ${unit}` : ""}`;
 
-type AchFilter = "todas" | "call" | "jogos" | "fantasy" | "secretas";
+type AchFilter = "todas" | "call" | "jogos" | "fantasy" | "secretas" | "cacadas";
 const ACH_FILTERS: { id: AchFilter; label: string }[] = [
   { id: "todas", label: "Todas" },
   { id: "call", label: "Call e tela" },
   { id: "jogos", label: "Jogos" },
   { id: "fantasy", label: "Fantasy" },
   { id: "secretas", label: "Secretas" },
+  { id: "cacadas", label: "Caçadas" },
 ];
 
 /** A etapa trancada mais perto de sair (pela fração que falta), para o "próxima" do topo. */
@@ -1160,10 +1164,11 @@ function AchievementsTab() {
       secrets.filter((s) => (s.rarity ?? rarityOf(s.reward)) === r).length,
   }));
   const next = nextStep(tracks);
-  const shownTracks = filter === "todas" ? tracks : filter === "secretas" || filter === "fantasy" ? [] : tracks.filter((t) => (t.group ?? "call") === filter);
+  const hunts = data?.cacadas ?? [];
+  const shownTracks = filter === "todas" ? tracks : filter === "secretas" || filter === "cacadas" || filter === "fantasy" ? [] : tracks.filter((t) => (t.group ?? "call") === filter);
   const shownSecrets = filter === "todas" || filter === "secretas" ? secrets : secrets.filter((s) => (s.group ?? "jogos") === filter);
   const showMystery = filter === "todas" || filter === "secretas";
-  const opened = [...secrets, ...(data?.specials ?? [])].find((s) => s.code === open);
+  const opened = [...secrets, ...(data?.specials ?? []), ...hunts.flatMap((h) => h.card ?? [])].find((s) => s.code === open);
   const pct = total ? done / total : 0;
   return (
     <div className="max-w-3xl">
@@ -1236,7 +1241,7 @@ function AchievementsTab() {
               ))}
             </div>
           )}
-          {(!!shownSecrets.length || showMystery) && (
+          {(filter !== "cacadas" && (!!shownSecrets.length || showMystery)) && (
             <section className="mb-4">
               <div className="mb-2 flex items-baseline justify-between gap-3">
                 <h3 className="text-[15px] font-semibold">Secretas</h3>
@@ -1274,6 +1279,32 @@ function AchievementsTab() {
               </div>
             </section>
           )}
+          {(filter === "todas" || filter === "cacadas") && !!hunts.length && (
+            <section className="mb-4">
+              <div className="mb-1 flex items-baseline justify-between gap-3">
+                <h3 className="text-[15px] font-semibold">Caçada das datas</h3>
+                <span className="text-[12.5px] text-oat/50">
+                  {hunts.filter((h) => h.unlocked).length} de {hunts.length} encontradas
+                </span>
+              </div>
+              <p className="mb-2 text-[13px] text-oat/55">Em cada data tem um item escondido em algum canto do app, só com a pontinha aparecendo.</p>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {hunts.map((h) =>
+                  h.card ? (
+                    <SecretTile key={h.id} card={h.card} hunt={h.id} open={open === h.card.code} onClick={() => setOpen(open === h.card!.code ? null : h.card!.code)} />
+                  ) : (
+                    <div key={h.id} className="ach-mystery grid min-h-[92px] place-items-center rounded-[14px] p-3 text-center">
+                      <span>
+                        <Lock className="mx-auto size-5 text-oat/30" aria-hidden />
+                        <span className="mt-1.5 block text-[12px] font-semibold text-oat/55">{h.date}</span>
+                        {h.live && <span className="block text-[11.5px] font-semibold text-ember-2">Escondido agora</span>}
+                      </span>
+                    </div>
+                  ),
+                )}
+              </div>
+            </section>
+          )}
           {opened && (
             <div className="mb-4">
               <SecretCard card={opened} me={me} />
@@ -1286,7 +1317,7 @@ function AchievementsTab() {
 }
 
 /** Secreta encontrada na galeria: nome e como liberou; tocar abre a carta com a prévia dos enfeites. */
-function SecretTile({ card, open, onClick }: { card: SecretAchievement; open: boolean; onClick: () => void }) {
+function SecretTile({ card, open, onClick, hunt }: { card: SecretAchievement; open: boolean; onClick: () => void; hunt?: string }) {
   const rarity: Rarity = card.rarity ?? rarityOf(card.reward);
   return (
     <button
@@ -1298,7 +1329,8 @@ function SecretTile({ card, open, onClick }: { card: SecretAchievement; open: bo
       <span className={`relative block h-full min-h-[89px] overflow-hidden rounded-[13px] p-3 ${open ? "bg-cocoa-4" : "bg-cocoa-2"}`}>
         <span className="ach-glow" aria-hidden />
         <b className="relative block text-[13.5px] font-semibold leading-snug">{card.name}</b>
-        <span className="relative mt-1 line-clamp-2 block text-[11.5px] text-oat/55">{card.how}</span>
+        <span className={`relative mt-1 line-clamp-2 block text-[11.5px] text-oat/55 ${hunt ? "pr-9" : ""}`}>{card.how}</span>
+        {hunt && <HuntArt id={hunt} className="absolute bottom-2 right-2 size-9" />}
       </span>
     </button>
   );
