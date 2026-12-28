@@ -6,7 +6,7 @@ import { Sparkles } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
-import { EFFECTS, nameStyle, RARITY, rarityOf, rewardLabel } from "@/lib/badges";
+import { EFFECTS, nameStyle, plateOfSecret, RARITY, rarityOf, rewardLabel } from "@/lib/badges";
 import { MemberRow } from "./members";
 import type { Flair, Me, Rarity, RewardInfo, UnlockEvent, User } from "@/lib/types";
 import { Avatar } from "./bits";
@@ -99,17 +99,19 @@ export function RewardPreview({ reward, user }: { reward: string; user: User }) 
 /* ------------------------------------------------------------------ */
 
 /** Selo holográfico da conquista secreta, ao lado do nome. Passar o mouse (ou tocar) mostra o nome e quando achou. */
-export function SecretBadge({ badge, className = "" }: { badge?: User["secret_badge"]; className?: string }) {
+export function SecretBadge({ badge, className = "", card = false }: { badge?: User["secret_badge"]; className?: string; /** no cartão de perfil: abre a placa inteira, na largura do nome (o pai precisa ser relative) */ card?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!badge?.code) return null;
   const when = /^\d{4}-\d{2}-\d{2}$/.test(badge.at) ? badge.at.split("-").reverse().join("/") : "";
   const hunt = badge.code.startsWith("caca:");
+  const plate = card ? plateOfSecret(badge.code) : undefined;
   return (
     <span
-      className={`secret-badge relative inline-flex shrink-0 align-middle ${className}`}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
+      className={`secret-badge ${plate ? "" : "relative"} inline-flex shrink-0 align-middle ${className}`}
+      // no toque, só o clique vale: o celular simula mouse e foco junto, e o selo abria e fechava na hora
+      onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)}
+      onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
+      onFocus={(e) => e.target.matches(":focus-visible") && setOpen(true)}
       onBlur={() => setOpen(false)}
     >
       <button
@@ -123,7 +125,12 @@ export function SecretBadge({ badge, className = "" }: { badge?: User["secret_ba
       >
         <Sparkles className="size-[11px]" aria-hidden />
       </button>
-      {open && (
+      {open && plate && (
+        <span role="tooltip" className="absolute inset-x-0 bottom-full z-50 mb-1 block rounded-[12px] bg-cocoa-0 text-left font-sans font-normal tracking-normal [-webkit-text-fill-color:currentcolor] [text-shadow:none]">
+          <Plate id={plate} className="shadow-xl" />
+        </span>
+      )}
+      {open && !plate && (
         <span role="tooltip" className="glass absolute bottom-full left-1/2 z-50 mb-2 w-[200px] -translate-x-1/2 rounded-[12px] px-3 py-2.5 text-left shadow-xl">
           <span className="secret-badge-label block text-[10.5px] font-bold uppercase tracking-[0.14em]">{hunt ? "Caçada das datas" : "Conquista secreta"}</span>
           <span className="mt-0.5 block text-[14px] font-semibold leading-tight text-oat">{badge.name}</span>

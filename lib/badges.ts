@@ -306,3 +306,16 @@ export function nameplateOf(u: Pick<User, "flair"> | null | undefined): string {
   const v = u?.flair?.nameplate;
   return v && v in NAMEPLATES ? v : "";
 }
+
+/** A placa da conquista que está no selo ("ouvido" → "ouvido", "caca:dia-gamer" → "caca_dia_gamer"). */
+export function plateOfSecret(code?: string): string | undefined {
+  if (!code) return undefined;
+  const id = code === "mais99" ? "sempiedade" : code.replace(/[:-]/g, "_");
+  return PLATES[id] ? id : undefined;
+}
+
+/** Placa fixa do cartão: a da mesma conquista do selo não repete, fica guardada nele. */
+export function plateShown(u: Pick<User, "flair" | "secret_badge">): string | undefined {
+  const plate = u.flair?.plate;
+  return plate && plate === plateOfSecret(u.secret_badge?.code) ? undefined : plate;
+}

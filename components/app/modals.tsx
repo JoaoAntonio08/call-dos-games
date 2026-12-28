@@ -12,7 +12,7 @@ import { logout, setMe, useStore } from "@/lib/store";
 import { ask, closeModal, openModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
 import { withServerLook, type AchievementTrack, type Achievements, type Flair, type Me, type Rarity, type SecretAchievement, type Server } from "@/lib/types";
-import { BADGES, cardLookOf, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass } from "@/lib/badges";
+import { BADGES, cardLookOf, FLAIR_SLOTS, MAX_BADGES, nameStyle, plateShown, RARITY, rarityOf, rewardLabel, ringClass } from "@/lib/badges";
 import { MemberRow } from "./members";
 import { BadgeIcon, BadgeRow, Plate } from "./badges";
 import { ProfileEffect, RarityTag, RewardPreview, SecretBadge } from "./flair";
@@ -1448,7 +1448,7 @@ function FlairSection() {
     <Section title="Enfeites de conquista" hint="A cor do pontinho é a raridade. Ganhe mais em Configurações → Conquistas.">
       {!!badges.length && (
         <div className="mb-3">
-          <p className="mb-1.5 text-[13px] text-oat/60">Selo de conquista secreta ou de caçada, ao lado do seu nome</p>
+          <p className="mb-1.5 text-[13px] text-oat/60">Selo de conquista secreta ou de caçada, ao lado do seu nome. A placa da mesma conquista fica guardada nele: aparece ao passar o mouse ou tocar.</p>
           <div className="flex flex-wrap gap-1.5">
             <button type="button" aria-pressed={!me.secret_badge} onClick={() => void save({ secret_badge: "" })} className={chip(!me.secret_badge)}>
               Nenhum
@@ -1751,11 +1751,11 @@ function ProfileTab() {
               <Avatar name={f.display_name || me.display_name} avatar={me.avatar} accent={me.accent} size={72} status={me.status} play deco={me.flair?.deco} />
             </span>
             <BadgeRow user={me} className="mt-1" />
-            <Plate id={me.flair?.plate} className="mt-2" />
+            <Plate id={plateShown(me)} className="mt-2" />
             <div className={`relative mt-2 rounded-[14px] p-3 ${look.panel}`}>
-              <p className={`font-display text-[22px] font-semibold leading-tight ${nameStyle(me).className}`} style={{ ...nameStyle(me).style, color: me.name_color || undefined }}>
+              <p className={`relative font-display text-[22px] font-semibold leading-tight ${nameStyle(me).className}`} style={{ ...nameStyle(me).style, color: me.name_color || undefined }}>
                 {f.display_name || " "}
-                <SecretBadge badge={me.secret_badge} className="ml-2 -translate-y-0.5" />
+                <SecretBadge card badge={me.secret_badge} className="mb-1 ml-2" />
               </p>
               <p className="text-[13px] text-oat/55">
                 @{me.username}
