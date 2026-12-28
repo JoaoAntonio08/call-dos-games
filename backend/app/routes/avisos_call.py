@@ -1,9 +1,11 @@
-"""Avisos de call e de minijogo: "Fulano entrou em Jogando" e "Fulano começou um Stop em Jogando".
+"""Avisos de call, de minijogo e de amigo jogando: "Fulano entrou em Jogando", "Fulano começou um Stop", "Fulano está jogando X".
 
 - Só avisa quando a call estava vazia (a primeira pessoa entra) e quando um minijogo começa.
 - No máximo um aviso de cada tipo por call a cada 10 minutos, e nunca para quem já está nela ou não vê o canal.
+- Amigo jogando: só para amigos, uma vez por jogo a cada 3 horas, e só se o jogo continuar aberto depois de uns segundos.
 - Com o app aberto, vai pelo WebSocket (o app decide se mostra, conforme os silêncios do aparelho);
-  com o app fechado, vai por Web Push para quem ativou, respeitando os silêncios que o aparelho mandou.
+  nos aparelhos em que o app está fechado, vai por Web Push para quem ativou, respeitando os silêncios de cada um
+  (com o PC aberto e o celular no bolso, chega nos dois).
 """
 
 from __future__ import annotations
@@ -85,9 +87,8 @@ async def notify(kind: str, cid: int, by: int, game: str = "") -> int:
     }
     online = [u for u in uids if hub.online(u)]
     await hub.send(online, "call_alert", data)
-    away = [u for u in uids if not hub.online(u)]
-    if away and webpush.public_key():
-        await _push(away, data)
+    if webpush.public_key():
+        await _push(uids, data)
     return len(uids)
 
 
@@ -98,11 +99,24 @@ async def _push(uids: list[int], data: dict) -> None:
     payload = json.dumps({"title": title, "body": body, "tag": f"call-{data['channel_id']}", "url": f"/app/s/{data['server_id']}/{data['channel_id']}"}).encode()
     s, c = int(data["server_id"]), int(data["channel_id"])
     subs = await pool().fetch(
-        """SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
-           WHERE p.user_id = ANY($1::bigint[]) AND p.calls AND u.status <> 'dnd'
-             AND NOT $2 = ANY(p.muted_servers) AND NOT $3 = ANY(p.muted_channels)""",
-        uids, s, c,
+        f"""SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
+           WHERE p.user_id = ANY($1::bigint[]) AND p.calls AND u.status <> 'dnd' AND {_CLOSED}
+             AND NOT $4 = ANY(p.muted_servers) AND NOT $5 = ANY(p.muted_channels)""",
+        uids, *_open_now(uids), s, c,
     )
+    await _deliver(subs, payload)
+
+
+# aparelho com o app aberto já recebe pelo WebSocket; inscrição antiga (sem sessão) só vale com a pessoa fora do ar
+_CLOSED = "((p.session_id IS NOT NULL AND p.session_id <> ALL($2::bigint[])) OR (p.session_id IS NULL AND p.user_id <> ALL($3::bigint[])))"
+
+
+def _open_now(uids: list[int]) -> tuple[list[int], list[int]]:
+    """Sessões com o app aberto e pessoas com algum aparelho conectado."""
+    return list(set(hub.session_of.values())), [u for u in uids if hub.online(u)]
+
+
+async def _deliver(subs: list[Any], payload: bytes) -> None:
     gate = asyncio.Semaphore(PUSH_PARALLEL)
 
     async def one(r: Any) -> int:
@@ -129,6 +143,73 @@ def schedule(kind: str, cid: int, by: int, game: str = "") -> None:
     t.add_done_callback(_tasks.discard)
 
 
+# ------------------------------------------------------------------ amigo começou um jogo no PC
+PLAY_COOLDOWN = 3 * 3600  # o mesmo jogo da mesma pessoa
+PLAY_SETTLE = 20.0  # abriu e fechou, ou trocou logo em seguida: não avisa
+PLAY_QUIET_START = 300.0  # a API reiniciou: os apps contam de novo o jogo que já estava aberto
+_started = time.monotonic()
+_played: dict[tuple[int, str], float] = {}
+
+
+def _play_ok(uid: int, game: str, now: float | None = None) -> bool:
+    now = time.monotonic() if now is None else now
+    key = (uid, game.lower())
+    recent = now - _played.get(key, -1e9) < PLAY_COOLDOWN
+    if recent:
+        return False
+    _played[key] = now
+    if len(_played) > 5000:
+        for k in [k for k, t in _played.items() if now - t > PLAY_COOLDOWN]:
+            _played.pop(k, None)
+    return now - _started >= PLAY_QUIET_START
+
+
+async def friend_playing(uid: int, game: str) -> int:
+    """Avisa os amigos. Devolve quantos foram avisados."""
+    now = hub.games.get(uid)
+    if not now or now.get("name") != game or not _play_ok(uid, game):
+        return 0
+    if not await pool().fetchval("SELECT share_playing FROM users WHERE id = $1", uid):
+        return 0
+    rows = await pool().fetch(
+        """SELECT addressee_id AS id FROM friendships WHERE requester_id = $1 AND status = 'accepted'
+           UNION SELECT requester_id FROM friendships WHERE addressee_id = $1 AND status = 'accepted'""",
+        uid,
+    )
+    # quem está em "não perturbe" automático (jogando em tela cheia) também não recebe
+    uids = [r["id"] for r in rows if hub.auto_status.get(r["id"]) != "dnd"]
+    user = await fetch_user(uid) if uids else None
+    if not user:
+        return 0
+    by = user_out(user)
+    await hub.send([u for u in uids if hub.online(u)], "friend_playing", {"game": game, "by": by})
+    if webpush.public_key():
+        payload = json.dumps({"title": f"🎮 {by['display_name']} está jogando {game}", "body": "Chama para jogar junto?", "tag": f"jogo-{uid}", "url": "/app"}).encode()
+        subs = await pool().fetch(
+            f"""SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
+               WHERE p.user_id = ANY($1::bigint[]) AND p.friends AND u.status <> 'dnd' AND {_CLOSED}""",
+            uids, *_open_now(uids),
+        )
+        await _deliver(subs, payload)
+    return len(uids)
+
+
+def _game_started(uid: int, game: str) -> None:
+    async def run() -> None:
+        try:
+            await asyncio.sleep(PLAY_SETTLE)
+            await friend_playing(uid, game)
+        except Exception:  # noqa: BLE001 — aviso nunca derruba o "jogando agora"
+            log.exception("aviso de amigo jogando falhou")
+
+    t = asyncio.create_task(run())
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+
+
+hub.on_game_start = _game_started
+
+
 # ------------------------------------------------------------------ inscrição do aparelho
 @router.get("/push/chave")
 async def push_key() -> dict:
@@ -140,6 +221,7 @@ class SubIn(BaseModel):
     p256dh: str
     auth: str
     calls: bool = True
+    friends: bool = True
     muted_servers: list[str] = []
     muted_channels: list[str] = []
 
@@ -159,12 +241,12 @@ async def subscribe(body: SubIn, me: Auth = CurrentUser) -> dict:
             "DELETE FROM push_subscriptions WHERE endpoint = (SELECT endpoint FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at LIMIT 1)", me.id
         )
     await pool().execute(
-        """INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, calls, muted_servers, muted_channels, session_id)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        """INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, calls, muted_servers, muted_channels, session_id, friends)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
            ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
              calls = EXCLUDED.calls, muted_servers = EXCLUDED.muted_servers, muted_channels = EXCLUDED.muted_channels,
-             session_id = EXCLUDED.session_id""",
-        body.endpoint, me.id, body.p256dh, body.auth, body.calls, servers, channels, me.session_id,
+             session_id = EXCLUDED.session_id, friends = EXCLUDED.friends""",
+        body.endpoint, me.id, body.p256dh, body.auth, body.calls, servers, channels, me.session_id, body.friends,
     )
     return {"ok": True}
 
