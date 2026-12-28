@@ -2071,3 +2071,20 @@ html[data-event-name] .msg-author {
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Enfeite parado não gasta o PC                                       */
+/* Numa mensagem ou linha de lista (.group), só se mexe com o mouse em cima: antes, cada mensagem na tela  */
+/* redesenhava nome, moldura e selo sem parar. No cartão de perfil continuam animados.                     */
+/* ------------------------------------------------------------------ */
+.group:not(:hover) :is(.fx-name-rgb, .fx-name-neon, .fx-name-glitch, .role-holo, .bday-name, .secret-badge-chip, .deco-spin, .deco-blink, .deco-twinkle, .nplate-brasa),
+.group:not(:hover) :is(.fx-ring-pulse, .fx-ring-live)::before,
+.group:not(:hover) :is(.fx-ring-pulse, .fx-ring-live)::after {
+  animation: none;
+}
+/* janela sem foco (lib/longe.ts): tudo que é enfeite descansa */
+html[data-longe] :is(.fx-name-rgb, .fx-name-neon, .fx-name-glitch, .role-holo, .bday-name, .secret-badge-chip, .deco-spin, .deco-blink, .deco-twinkle, .nplate-brasa, .plate-shine, .plate-stars, .pfx-aurora-a, .pfx-aurora-b, .pfx-aurora-c, .pfx-fly),
+html[data-longe] :is(.fx-ring-pulse, .fx-ring-live, .plate-lenda)::before,
+html[data-longe] :is(.fx-ring-pulse, .fx-ring-live, .fx-banner-shine)::after {
+  animation-play-state: paused;
+}

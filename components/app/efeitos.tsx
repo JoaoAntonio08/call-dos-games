@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { lighter } from "@/lib/aparencia";
 import { EFFECTS, liveEffects, pickEvent, useActiveEvent, useEventPrefs, type EffectId, type ThemedEvent } from "@/lib/efeitos";
+import { isAway } from "@/lib/longe";
 import { api, errorText } from "@/lib/api";
 import { toast } from "@/lib/ui";
 import type { Server, ServerThemeEvent } from "@/lib/types";
@@ -190,7 +191,7 @@ function Ambient({ kind, colors }: { kind: EffectId; colors: string[] }) {
     let w = 0;
     let h = 0;
     const fit = () => {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = Math.min(1.5, window.devicePixelRatio || 1);
       w = innerWidth;
       h = innerHeight;
       c.width = w * dpr;
@@ -218,18 +219,22 @@ function Ambient({ kind, colors }: { kind: EffectId; colors: string[] }) {
     let list = Array.from({ length: count }, () => make(true));
     let frame = 0;
     let t = 0;
-    const draw = () => {
+    let before = 0;
+    const draw = (now = 0) => {
       frame = requestAnimationFrame(draw);
-      if (document.hidden) return;
-      t += 1;
+      // 30 quadros por segundo bastam para algo tão lento; com a janela sem foco, descansa
+      if (document.hidden || isAway() || now - before < 31) return;
+      const dt = before ? Math.min(4, (now - before) / 16.7) : 1;
+      before = now;
+      t += dt;
       g.clearRect(0, 0, w, h);
       list = list.map((q) => {
         if (kind === "nevoa") {
-          q.x += q.v;
+          q.x += q.v * dt;
           if (q.x - q.s > w) q.x = -q.s;
         } else {
-          q.y += q.v;
-          q.x += Math.sin(t / 60 + q.p) * 0.3;
+          q.y += q.v * dt;
+          q.x += Math.sin(t / 60 + q.p) * 0.3 * dt;
         }
         return q.y < -20 || q.y > h + 20 ? make(false) : q;
       });

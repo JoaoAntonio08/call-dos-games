@@ -1,4 +1,4 @@
-import { HUNTS, type HuntId } from "./cacadas";
+import { HUNTS, type HuntId } from "./cacadas.ts";
 import type { Flair, Rarity, User } from "./types";
 
 /** Insígnias que cada pessoa escolhe para o perfil (a API aceita só estes ids, até 4).
@@ -73,12 +73,13 @@ export function cardLookOf(u: Pick<User, "theme" | "theme_style" | "banner" | "a
       bg: bottom,
       fullImage: true,
       // imagem: a cor do tema vira vinheta nas bordas e escurece embaixo; transparente: só um véu para ler o texto
+      // (sem desfoque nas caixas: por cima de banner animado, ele é refeito a cada quadro)
       overlay:
         style === "imagem"
           ? `radial-gradient(130% 85% at 50% 28%, transparent 35%, color-mix(in srgb, ${top} 60%, ${bottom}) 100%), linear-gradient(180deg, transparent 50%, color-mix(in srgb, ${bottom} 80%, transparent) 100%)`
           : "linear-gradient(180deg, transparent 40%, rgba(0,0,0,.5) 100%)",
       ring: style === "imagem" ? bottom : "rgba(0,0,0,.45)",
-      panel: style === "imagem" ? "bg-black/30 backdrop-blur-md" : "bg-black/15 backdrop-blur-[2px] [text-shadow:0_1px_3px_rgba(0,0,0,.85)]",
+      panel: style === "imagem" ? "bg-black/50" : "bg-black/30 [text-shadow:0_1px_3px_rgba(0,0,0,.85)]",
     };
   }
   if (style === "cheio" || ((style === "imagem" || style === "transparente") && !u.banner)) {
@@ -98,7 +99,7 @@ export function cardLookOf(u: Pick<User, "theme" | "theme_style" | "banner" | "a
     fullImage: false,
     bannerBg: themeBg ? "transparent" : `color-mix(in srgb, ${accent} 65%, #18191c)`,
     ring: themeBg ? t![0] : undefined,
-    panel: themeBg ? "bg-black/40 backdrop-blur-sm" : "bg-cocoa-2",
+    panel: themeBg ? "bg-black/40" : "bg-cocoa-2",
   };
 }
 

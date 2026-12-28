@@ -13,6 +13,7 @@ import { accentVars } from "@/lib/theme";
 import { FONTS, lighter, paletteVars, themeImageUrl, tintColor, useLook } from "@/lib/aparencia";
 import { todayBR } from "@/lib/efeitos";
 import { appEventsFor } from "@/lib/eventos-app";
+import { watchAway } from "@/lib/longe";
 import { serverEvents } from "@/lib/eventos-servidor";
 import { EventBanner, EventLayer } from "./efeitos";
 import { ServerRail } from "./rail";
@@ -170,6 +171,9 @@ export function Shell() {
     return () => window.clearInterval(t);
   }, []);
   const appEvents = useMemo(() => [...serverEvents(server, todayBR(hour * 3600000)), ...appEventsFor(hour * 3600000)], [hour, server]);
+
+  // janela sem foco: os enfeites param (html[data-longe])
+  useEffect(() => watchAway(), []);
 
   // título da aba
   useEffect(() => {

@@ -52,10 +52,11 @@ async function report(force = false) {
 
 /** Fica ligado no app inteiro: manda o jogo aberto no PC (se a pessoa deixar). */
 export function GameReporter() {
-  const me = useStore((s) => s.me);
+  // só o id: com o perfil inteiro, cada mudança nele religava tudo aqui
+  const meId = useStore((s) => s.me?.id);
   useEffect(() => {
     const d = desktop();
-    if (!me || !d?.onGame) return;
+    if (!meId || !d?.onGame) return;
     lastSent = undefined;
     const off = d.onGame((name) => {
       detected = name || null;
@@ -68,7 +69,7 @@ export function GameReporter() {
       off();
       window.clearInterval(t);
     };
-  }, [me]);
+  }, [meId]);
   return null;
 }
 

@@ -45,10 +45,11 @@ async function report(force = false) {
 
 /** Fica ligado no app inteiro: manda a música que toca no PC (se a pessoa deixar). */
 export function MusicReporter() {
-  const me = useStore((s) => s.me);
+  // só o id: com o perfil inteiro, cada mudança nele religava tudo aqui
+  const meId = useStore((s) => s.me?.id);
   useEffect(() => {
     const d = desktop();
-    if (!me || !d?.onMusic) return;
+    if (!meId || !d?.onMusic) return;
     lastSent = undefined;
     const off = d.onMusic((now) => {
       detected = now?.title ? now : null;
@@ -61,7 +62,7 @@ export function MusicReporter() {
       off();
       window.clearInterval(t);
     };
-  }, [me]);
+  }, [meId]);
   return null;
 }
 

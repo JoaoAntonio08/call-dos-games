@@ -15,18 +15,18 @@ import { Lista } from "@/components/app/lista";
 
 export function SteamSettings() {
   const enabled = useStore((s) => s.features.steam);
-  const me = useStore((s) => s.me);
+  const meId = useStore((s) => s.me?.id);
   const [steam, setSteam] = useState<SteamProfile | null | undefined>(undefined);
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!me || !enabled) return;
-    api<{ steam: SteamProfile | null }>(`/users/${me.id}/steam`)
+    if (!meId || !enabled) return;
+    api<{ steam: SteamProfile | null }>(`/users/${meId}/steam`)
       .then((r) => setSteam(r.steam))
       .catch(() => setSteam(null));
-  }, [me, enabled]);
+  }, [meId, enabled]);
 
   async function save(profile: string) {
     setBusy(true);
