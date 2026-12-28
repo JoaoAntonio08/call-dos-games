@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { BADGES, badgesOf, PLATES, type BadgeIconName } from "@/lib/badges";
 import type { User } from "@/lib/types";
+import { HuntArt } from "./cacada-itens";
 
 const BADGE_ICON: Record<BadgeIconName, typeof Gamepad2> = {
   gamepad: Gamepad2, sparkles: Sparkles, headphones: Headphones, palette: Palette, video: Video, moon: Moon, coffee: Coffee,
@@ -67,13 +68,13 @@ export function Plate({ id, className = "" }: { id?: string; className?: string 
       {(p.tone === "holo" || p.tone === "lenda") && <span className="plate-shine" aria-hidden />}
       {p.tone === "cosmos" && <span className="plate-stars" aria-hidden />}
       <span className="plate-icon relative grid size-9 shrink-0 place-items-center rounded-full">
-        <Icon className="size-5" aria-hidden />
+        {p.hunt ? <HuntArt id={p.hunt} className="size-7" /> : <Icon className="size-5" aria-hidden />}
       </span>
       <span className="relative min-w-0 flex-1">
         <b className="block truncate text-[14px] font-semibold">{p.title}</b>
         <span className="block truncate text-[11.5px] opacity-80">{p.sub}</span>
       </span>
-      {p.tone === "lenda" && <span className="plate-tag relative shrink-0">Secreta</span>}
+      {p.tone === "lenda" && <span className="plate-tag relative shrink-0">{p.hunt ? "Caçada" : "Secreta"}</span>}
     </div>
   );
 }

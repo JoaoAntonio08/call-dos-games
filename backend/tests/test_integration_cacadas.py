@@ -1,0 +1,93 @@
+"""Achar o item: vale só na data, uma vez por ano, libera placa e selo, e conta nos servidores da pessoa."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from datetime import date
+
+import httpx
+import pytest
+
+pytestmark = pytest.mark.skipif(os.environ.get("RUN_INTEGRATION") != "1", reason="requer PostgreSQL sintético isolado")
+
+
+@pytest.mark.asyncio
+async def test_hunt(monkeypatch):
+    from app import core
+    from app.main import app
+    from app.realtime import hub
+    from app.routes import cacadas as rc, eventos_servidor as ev
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            tag = core.new_id()
+            h = []
+            for n in (1, 2):
+                r = await client.post("/auth/register", json={
+                    "email": f"caca-{tag}-{n}@example.invalid", "username": f"caca{tag % 10**8}{n}",
+                    "display_name": f"Pessoa {n}", "password": "correct horse battery staple",
+                })
+                h.append({"Authorization": f"Bearer {r.json()['token']}"})
+            servers = [int((await client.post("/servers", headers=h[0], json={"name": f"Turma {i}"})).json()["id"]) for i in (1, 2)]
+            outro = int((await client.post("/servers", headers=h[1], json={"name": "Outra"})).json()["id"])
+            # no segundo servidor não há canal aberto para todos: ninguém anuncia ali
+            await core.pool().execute("UPDATE channels SET view_roles = ARRAY[1]::bigint[] WHERE server_id = $1", servers[1])
+
+            async def jokes(s):
+                rows = await core.pool().fetch(
+                    "SELECT m.content FROM messages m JOIN channels c ON c.id = m.channel_id WHERE c.server_id = $1 AND m.webhook_id = $2 ORDER BY m.id", s, ev.SYSTEM_BOT_ID)
+                return [r["content"] for r in rows]
+
+            async def settle():
+                await asyncio.gather(*list(rc._tasks))
+
+            cards = []
+            real = hub.send
+
+            async def spy(uids, kind, data):
+                if kind == "conquista" and data.get("caca"):
+                    cards.append(data)
+                return await real(uids, kind, data)
+
+            monkeypatch.setattr(hub, "send", spy)
+            monkeypatch.setattr(rc, "today_br", lambda: date(2027, 3, 28))
+            monkeypatch.setattr(ev, "today_br", lambda now=None: date(2027, 3, 28))
+
+            assert (await client.get("/me/caca", headers=h[0])).json() == {"hidden": ["pascoa"]}
+            assert (await client.post("/me/caca", headers=h[0], json={"id": "natal"})).status_code == 400
+            assert (await client.post("/me/caca", headers=h[0], json={"id": "x"})).status_code == 400
+            before = (await client.get("/me/conquistas", headers=h[0])).json()
+            egg = next(x for x in before["cacadas"] if x["id"] == "pascoa")
+            assert len(before["cacadas"]) == 17 and egg == {"id": "pascoa", "date": "Páscoa", "live": True, "unlocked": False}
+            assert (await client.patch("/me", headers=h[0], json={"secret_badge": "caca:pascoa"})).status_code == 400
+
+            # dois cliques ao mesmo tempo valem um
+            rs = await asyncio.gather(*(client.post("/me/caca", headers=h[0], json={"id": "pascoa"}) for _ in range(2)))
+            assert sorted(r.json()["new"] for r in rs) == [False, True]
+            await settle()
+            assert len(cards) == 1 and cards[0]["code"] == "caca:pascoa" and cards[0]["reward"] == "plate:caca_pascoa"
+            assert await jokes(servers[0]) == ["🥚 **Pessoa 1** caiu de boca no ovo."]
+            assert await jokes(servers[1]) == [] and await jokes(outro) == []
+            assert (await client.get("/me/caca", headers=h[0])).json() == {"hidden": []}
+            assert (await client.get("/me/caca", headers=h[1])).json() == {"hidden": ["pascoa"]}
+
+            # placa e selo passam a valer
+            after = (await client.get("/me/conquistas", headers=h[0])).json()
+            assert "plate:caca_pascoa" in after["unlocked"] and next(x for x in after["cacadas"] if x["id"] == "pascoa")["card"]["name"] == "Caçador de Ovos"
+            me = (await client.patch("/me", headers=h[0], json={"flair": {"plate": "caca_pascoa"}, "secret_badge": "caca:pascoa"})).json()
+            assert me["flair"]["plate"] == "caca_pascoa" and me["secret_badge"]["name"] == "Caçador de Ovos"
+            assert (await client.patch("/me", headers=h[0], json={"secret_badge": "caca:%"})).status_code == 400
+
+            # no ano seguinte dá para achar de novo
+            monkeypatch.setattr(rc, "today_br", lambda: date(2028, 4, 16))
+            assert (await client.post("/me/caca", headers=h[0], json={"id": "pascoa"})).json() == {"new": True}
+            await settle()
+            assert len(await jokes(servers[0])) == 2
+
+            # invisível acha em silêncio
+            await client.patch("/me", headers=h[1], json={"status": "invisible"})
+            assert (await client.post("/me/caca", headers=h[1], json={"id": "pascoa"})).json() == {"new": True}
+            await settle()
+            assert await jokes(outro) == []

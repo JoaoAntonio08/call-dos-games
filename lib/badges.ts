@@ -1,3 +1,4 @@
+import { HUNTS, type HuntId } from "./cacadas";
 import type { Flair, Rarity, User } from "./types";
 
 /** Insígnias que cada pessoa escolhe para o perfil (a API aceita só estes ids, até 4).
@@ -158,6 +159,23 @@ export const REWARD_RARITY: Record<string, Rarity> = {
   "plate:soquenao": "lendario",
   "plate:pioneiro": "epico",
   "nameplate:pioneiro": "epico",
+  "plate:caca_carnaval": "lendario",
+  "plate:caca_pascoa": "lendario",
+  "plate:caca_mentira": "lendario",
+  "plate:caca_tiradentes": "lendario",
+  "plate:caca_trabalho": "lendario",
+  "plate:caca_maes": "lendario",
+  "plate:caca_namorados": "lendario",
+  "plate:caca_junina": "lendario",
+  "plate:caca_amigo": "lendario",
+  "plate:caca_pais": "lendario",
+  "plate:caca_dia_gamer": "lendario",
+  "plate:caca_independencia": "lendario",
+  "plate:caca_criancas": "lendario",
+  "plate:caca_terror": "lendario",
+  "plate:caca_republica": "lendario",
+  "plate:caca_natal": "lendario",
+  "plate:caca_virada": "lendario",
 };
 /** Só aparecem no seletor depois de liberadas (secretas e especiais). */
 const HIDDEN_UNTIL_UNLOCKED = new Set([
@@ -165,6 +183,23 @@ const HIDDEN_UNTIL_UNLOCKED = new Set([
   "plate:ouvido", "deco:notas", "name:neon", "plate:globo", "deco:orbita", "plate:pioneiro", "nameplate:pioneiro",
   "plate:truco", "plate:allin", "plate:sempiedade", "plate:stop", "plate:telepata", "plate:mito", "plate:campeao", "nameplate:gramado",
   "plate:notivago", "plate:ecletico", "plate:rabisco", "plate:soquenao",
+  "plate:caca_carnaval",
+  "plate:caca_pascoa",
+  "plate:caca_mentira",
+  "plate:caca_tiradentes",
+  "plate:caca_trabalho",
+  "plate:caca_maes",
+  "plate:caca_namorados",
+  "plate:caca_junina",
+  "plate:caca_amigo",
+  "plate:caca_pais",
+  "plate:caca_dia_gamer",
+  "plate:caca_independencia",
+  "plate:caca_criancas",
+  "plate:caca_terror",
+  "plate:caca_republica",
+  "plate:caca_natal",
+  "plate:caca_virada",
 ]);
 export const rarityOf = (reward: string): Rarity => REWARD_RARITY[reward] ?? "comum";
 
@@ -172,7 +207,7 @@ export const rarityOf = (reward: string): Rarity => REWARD_RARITY[reward] ?? "co
 export type PlateIcon =
   | "crown" | "radio" | "users" | "moon" | "timer" | "mask" | "music" | "globe" | "rocket"
   | "trophy" | "spade" | "coins" | "flame" | "pencil" | "brain" | "star";
-export const PLATES: Record<string, { title: string; sub: string; tone: "prata" | "ouro" | "holo" | "lenda" | "cosmos"; icon: PlateIcon }> = {
+export const PLATES: Record<string, { title: string; sub: string; tone: "prata" | "ouro" | "holo" | "lenda" | "cosmos"; icon: PlateIcon; /** item da caçada: vai no lugar do ícone */ hunt?: HuntId }> = {
   live: { title: "Na tela", sub: "1 h transmitindo", tone: "prata", icon: "radio" },
   streamer: { title: "Streamer", sub: "25 h transmitindo", tone: "holo", icon: "radio" },
   crowd: { title: "Plateia", sub: "3 h assistindo a tela da turma", tone: "prata", icon: "users" },
@@ -198,6 +233,9 @@ export const PLATES: Record<string, { title: string; sub: string; tone: "prata" 
   ecletico: { title: "Eclético", sub: "Venceu em 8 jogos diferentes", tone: "lenda", icon: "star" },
   rabisco: { title: "Traço fino", sub: "Venceu 10 partidas de Rabisco", tone: "lenda", icon: "pencil" },
   soquenao: { title: "Cara de pau", sub: "Venceu 10 partidas de Só Que Não", tone: "lenda", icon: "mask" },
+  ...Object.fromEntries(
+    (Object.keys(HUNTS) as HuntId[]).map((id) => [`caca_${id.replace("-", "_")}`, { title: HUNTS[id].title, sub: HUNTS[id].how, tone: "lenda" as const, icon: "star" as const, hunt: id }]),
+  ),
 };
 
 /** Molduras da foto (components/app/deco.tsx desenha cada uma). */
