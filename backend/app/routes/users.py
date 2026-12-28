@@ -246,6 +246,9 @@ async def get_user(user_id: str, me: Auth = CurrentUser) -> dict:
     out["fantasy_trophies"] = await trophies(pool(), uid, [r["id"] for r in rows])
     rel = await relation(me.id, uid)
     out["relation"] = rel
+    from .pessoal import note_of  # noqa: PLC0415
+
+    out["note"] = await note_of(me.id, uid)
     return out
 
 
@@ -342,7 +345,7 @@ async def remove_friend(user_id: str, me: Auth = CurrentUser) -> dict:
 # ------------------------------------------------------------------ conversas diretas
 async def dm_out(channel_id: int, viewer: int) -> dict:
     row = await pool().fetchrow("SELECT id, last_message_id, created_at FROM channels WHERE id = $1", channel_id)
-    rows = await pool().fetch("SELECT user_id FROM dm_participants WHERE channel_id = $1", channel_id)
+    rows = await pool().fetch("SELECT user_id, pinned FROM dm_participants WHERE channel_id = $1", channel_id)
     others = [r["user_id"] for r in rows if r["user_id"] != viewer]
     users = [await public_user(u) for u in others]
     return {
@@ -350,6 +353,8 @@ async def dm_out(channel_id: int, viewer: int) -> dict:
         "type": "dm",
         "recipients": users,
         "last_message_id": sid(row["last_message_id"]) if row else None,
+        # fixada no topo por quem está vendo (a outra pessoa não fica sabendo)
+        "pinned": any(r["pinned"] for r in rows if r["user_id"] == viewer),
     }
 
 
@@ -455,6 +460,10 @@ async def export_me(me: Auth = CurrentUser) -> Response:
 
     saved = await saved_ids(me.id)
 
+    notes = await db.fetch(
+        "SELECT u.username, n.text, n.updated_at FROM user_notes n JOIN users u ON u.id = n.target_id WHERE n.user_id = $1 ORDER BY n.updated_at", me.id
+    )
+
     def attachments(raw: Any) -> list[dict]:
         items = json.loads(raw) if isinstance(raw, str) else (raw or [])
         return [{"nome": a.get("name"), "url": file_url(int(a["id"])) if str(a.get("id", "")).isdigit() else a.get("url")} for a in items if isinstance(a, dict)]
@@ -493,6 +502,7 @@ async def export_me(me: Auth = CurrentUser) -> Response:
             }
             for r in messages
         ],
+        "anotacoes": [{"sobre": r["username"], "texto": r["text"], "em": _iso(r["updated_at"])} for r in notes],
         # só o número da mensagem: o texto é de quem escreveu
         "mensagens_salvas": [sid(m) for m in saved],
         "figurinhas": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in stickers],

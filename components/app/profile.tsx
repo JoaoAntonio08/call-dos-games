@@ -4,7 +4,7 @@ import { bannerClass, cardLookOf, nameStyle, ringClass } from "@/lib/badges";
 import { BadgeRow, Plate } from "./badges";
 import { ProfileEffect, SecretBadge } from "./flair";
 import { SteamCard } from "./integracoes";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageCircle, Music2, Pause, Pencil, Play, UserCheck, UserPlus } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore, usePresence, useClient } from "@/lib/store";
@@ -24,6 +24,8 @@ import type { YTPlayer } from "@/lib/use-youtube-sync";
 type Full = User & {
   relation: Relation;
   mutual_servers: { id: string; name: string }[];
+  /** o que eu anotei sobre a pessoa (só eu leio) */
+  note?: string;
   /** troféus de zoeira do Fantasy, nos servidores em comum */
   fantasy_trophies?: { key: string; emoji: string; name: string; rule: string; count: number }[];
 };
@@ -141,6 +143,7 @@ export function ProfilePopover() {
                 {full.mutual_servers.map((s) => s.name).join(", ")}
               </p>
             )}
+            {full && !isMe && !u.bot && <Note key={u.id} userId={u.id} initial={full.note ?? ""} name={u.display_name} />}
           </div>
 
           <div className="mt-3 flex gap-2">
@@ -177,6 +180,54 @@ export function ProfilePopover() {
         </div>
       </div>
     </Popover>
+  );
+}
+
+const NOTE_MAX = 500;
+
+/** Anotação particular: salva sozinha ao sair do campo (ou ao fechar o cartão). */
+function Note({ userId, initial, name }: { userId: string; initial: string; name: string }) {
+  const [text, setText] = useState(initial);
+  const [state, setState] = useState<"" | "salva" | "erro">("");
+  const latest = useRef({ text: initial, saved: initial });
+  const save = useCallback(async () => {
+    const t = latest.current.text.trim();
+    if (t === latest.current.saved.trim()) return;
+    const before = latest.current.saved;
+    latest.current.saved = t;
+    try {
+      await api(`/users/${userId}/nota`, { method: "PUT", json: { text: t } });
+      setState("salva");
+    } catch (e) {
+      latest.current.saved = before;
+      setState("erro");
+      toast(errorText(e));
+    }
+  }, [userId]);
+  useEffect(() => () => void save(), [save]);
+  return (
+    <label className="mt-3 block">
+      <span className="flex items-baseline justify-between gap-2">
+        <span className="label text-oat/40">Anotação</span>
+        <span className="text-[11.5px] text-oat/40" aria-live="polite">
+          {state === "salva" ? "Salva" : state === "erro" ? "Não salvou" : "Só você vê"}
+        </span>
+      </span>
+      <textarea
+        value={text}
+        maxLength={NOTE_MAX}
+        rows={Math.min(5, Math.max(1, text.split("\n").length, Math.ceil(text.length / 38)))}
+        onChange={(e) => {
+          setText(e.target.value);
+          setState("");
+          latest.current.text = e.target.value;
+        }}
+        onBlur={() => void save()}
+        placeholder="Toque para anotar"
+        aria-label={`Anotação sobre ${name}, só você vê`}
+        className="mt-1 block w-full resize-none rounded-[8px] bg-transparent px-2 py-1.5 text-[13.5px] leading-snug text-oat/85 outline-none transition-colors placeholder:text-oat/35 hover:bg-oat/[0.05] focus:bg-oat/[0.07]"
+      />
+    </label>
   );
 }
 

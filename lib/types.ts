@@ -246,6 +246,8 @@ export interface Dm {
   type: "dm";
   recipients: User[];
   last_message_id: string | null;
+  /** fixada no topo da lista (só para mim) */
+  pinned?: boolean;
 }
 
 export interface Attachment {

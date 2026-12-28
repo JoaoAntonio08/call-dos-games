@@ -1002,3 +1002,15 @@ CREATE TABLE IF NOT EXISTS saved_messages (
     PRIMARY KEY (user_id, message_id)
 );
 CREATE INDEX IF NOT EXISTS saved_messages_message ON saved_messages (message_id);
+
+-- conversa direta fixada no topo da lista (só para quem fixou)
+ALTER TABLE dm_participants ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT false;
+-- anotação particular sobre uma pessoa: só quem escreveu lê
+CREATE TABLE IF NOT EXISTS user_notes (
+    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    target_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    text        TEXT NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, target_id)
+);
+CREATE INDEX IF NOT EXISTS user_notes_target ON user_notes (target_id);

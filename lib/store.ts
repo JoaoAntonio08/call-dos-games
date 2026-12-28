@@ -490,6 +490,9 @@ function handleEvent(t: string, d: any) {
         users: rememberUsers(d.recipients, { ...s.users }),
       }));
       break;
+    case "dm_pin":
+      set((s) => ({ dms: s.dms.map((x) => (x.id === d.id ? { ...x, pinned: d.pinned } : x)) }));
+      break;
     case "server_create":
     case "server_update":
       set((s) => ({
