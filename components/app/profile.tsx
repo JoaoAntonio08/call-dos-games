@@ -17,6 +17,7 @@ import { AnimImg, Avatar, Popover, statusLabel } from "./bits";
 import { useOpenDm } from "./friends";
 import { InviteToPlay, InviteToStream } from "./hype";
 import { ServerTag } from "./estilo-cargo";
+import { EventBadges, type EventBadge } from "./selos";
 import { useVoice } from "@/lib/voice";
 import { loadApi } from "@/components/room/youtube-stage";
 import type { YTPlayer } from "@/lib/use-youtube-sync";
@@ -28,6 +29,8 @@ type Full = User & {
   note?: string;
   /** jogos que nós dois já abrimos (só entre amigos) */
   common_games?: string[];
+  /** datas em que a pessoa esteve na call com a turma */
+  event_badges?: EventBadge[];
   /** troféus de zoeira do Fantasy, nos servidores em comum */
   fantasy_trophies?: { key: string; emoji: string; name: string; rule: string; count: number }[];
 };
@@ -135,6 +138,7 @@ export function ProfilePopover() {
             <div className="my-3 h-px bg-oat/[0.08]" />
             <p className="label mb-1 text-oat/40">Na turma desde</p>
             <p className="text-[13.5px] text-oat/80">{sinceOf(u.created_at)}</p>
+            <EventBadges list={full?.event_badges} className="mt-3" />
             {!isMe && !u.bot && <InviteToPlay userId={u.id} name={u.display_name} />}
             {!isMe && !u.bot && <InviteToStream userId={u.id} name={u.display_name} />}
             <ListeningCard userId={u.id} />

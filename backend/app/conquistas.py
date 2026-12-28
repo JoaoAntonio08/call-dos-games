@@ -478,6 +478,13 @@ async def stats_loop() -> None:
         except Exception as e:  # noqa: BLE001
             log.warning("conquistas: não deu para somar o painel (%s)", type(e).__name__)
         try:
+            from . import selos  # noqa: PLC0415
+            from .routes.eventos_servidor import today_br  # noqa: PLC0415
+
+            await selos.tick(step, today_br())
+        except Exception as e:  # noqa: BLE001
+            log.warning("selos: não deu para somar o tempo (%s)", type(e).__name__)
+        try:
             await add_month(step)
             now = time.time()
             for uid, code in night_and_marathon(hub.voice, now):

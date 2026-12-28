@@ -110,6 +110,12 @@ function yearEvents(y: number): ThemedEvent[] {
 }
 const length = (e: ThemedEvent) => Date.parse(e.end) - Date.parse(e.start);
 
+/** Nome e ícone de uma data do calendário, para o selo de participação. */
+export function dateInfo(id: string, year: number): { name: string; icon: string } | null {
+  const r = CALENDAR.find((x) => x.id === id);
+  return r ? { name: typeof r.name === "function" ? r.name(year) : r.name, icon: r.icon } : null;
+}
+
 /** Estreias e datas que só acontecem uma vez (com ano certo). A referência é só de clima: cor, metal, runas, estalo. */
 const ONE_OFF: ThemedEvent[] = [
   {

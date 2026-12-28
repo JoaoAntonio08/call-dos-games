@@ -255,6 +255,9 @@ async def get_user(user_id: str, me: Auth = CurrentUser) -> dict:
     from .pessoal import note_of  # noqa: PLC0415
 
     out["note"] = await note_of(me.id, uid)
+    from ..selos import badges_of  # noqa: PLC0415
+
+    out["event_badges"] = await badges_of(uid)
     from .jogos_comum import in_common  # noqa: PLC0415
 
     out["common_games"] = await in_common(me.id, uid) if rel == "friends" else []
@@ -476,6 +479,8 @@ async def export_me(me: Auth = CurrentUser) -> Response:
     games = await db.fetch("SELECT name, last_at FROM played_games WHERE user_id = $1 ORDER BY last_at", me.id)
     gifs = await db.fetch("SELECT title, url FROM favorite_gifs WHERE user_id = $1 ORDER BY saved_at", me.id)
 
+    selos = await db.fetch("SELECT event, year, earned_at FROM event_badges WHERE user_id = $1 AND earned_at IS NOT NULL ORDER BY year, event", me.id)
+
     def attachments(raw: Any) -> list[dict]:
         items = json.loads(raw) if isinstance(raw, str) else (raw or [])
         return [{"nome": a.get("name"), "url": file_url(int(a["id"])) if str(a.get("id", "")).isdigit() else a.get("url")} for a in items if isinstance(a, dict)]
@@ -516,6 +521,7 @@ async def export_me(me: Auth = CurrentUser) -> Response:
         ],
         "jogos": [{"nome": r["name"], "ultima_vez": _iso(r["last_at"])} for r in games],
         "gifs_favoritos": [{"titulo": r["title"], "url": r["url"]} for r in gifs],
+        "selos_de_eventos": [{"evento": r["event"], "ano": r["year"], "em": _iso(r["earned_at"])} for r in selos],
         "anotacoes": [{"sobre": r["username"], "texto": r["text"], "em": _iso(r["updated_at"])} for r in notes],
         # só o número da mensagem: o texto é de quem escreveu
         "mensagens_salvas": [sid(m) for m in saved],

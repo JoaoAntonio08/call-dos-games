@@ -6,6 +6,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { BarChart3, CalendarClock, FileText, Hash, MessageSquare, Forward, Mic, MoreHorizontal, Paperclip, Pencil, Phone, PhoneOff, Pin, PinOff, Plus, Reply, Search, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
 import { todayBR } from "@/lib/efeitos";
+import { useShownName } from "./trote";
 import { idGt, loadMessages, markRead, sendMessage, sendTyping, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openProfile, toast, useUI } from "@/lib/ui";
 import { useVoice } from "@/lib/voice";
@@ -392,6 +393,8 @@ const MessageItem = memo(function MessageItem({
   const nick = authorMember?.nickname;
   const look = author ? withServerLook(author, authorMember) : author;
   const name = nick || author?.display_name || "Alguém que saiu";
+  const shownName = useShownName(serverId, author?.id, name);
+  const replyName = useShownName(serverId, msg.reply_to?.author_id, msg.reply_to?.author_name ?? "");
   const welcome = useStore((s) => (serverId ? s.servers[serverId]?.welcome_lines : undefined));
 
   const serverRoles = useStore((s) => (serverId ? s.servers[serverId]?.roles : undefined));
@@ -517,7 +520,7 @@ const MessageItem = memo(function MessageItem({
           className="mb-1 ml-[52px] flex max-w-full items-center gap-1.5 truncate text-[12.5px] text-oat/50 hover:text-oat/80"
         >
           <span className="h-2.5 w-5 shrink-0 rounded-tl-md border-l-2 border-t-2 border-oat/20" />
-          <span className="font-semibold">{msg.reply_to.author_name}</span>
+          <span className="font-semibold">{replyName}</span>
           <span className="truncate">{msg.reply_to.content || (msg.reply_to.has_attachments ? "📎 anexo" : "")}</span>
         </button>
       )}
@@ -544,7 +547,7 @@ const MessageItem = memo(function MessageItem({
                 className={`msg-author truncate text-[15px] font-semibold hover:underline ${authorLook.className} ${birthday ? "bday-name" : ""}`}
                 style={authorLook.style}
               >
-                {name}
+                {shownName}
               </button>
               <RoleIcon role={topRoleOf} />
               {author && !author.bot && <SecretBadge badge={author.secret_badge} className="self-center" />}
