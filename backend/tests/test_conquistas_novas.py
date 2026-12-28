@@ -35,7 +35,7 @@ def test_front_knows_every_reward_with_the_same_rarity():
 def test_front_hides_exactly_the_secret_and_special_rewards():
     src = BADGES_TS.read_text(encoding="utf-8")
     hidden = set(re.findall(r'"([a-z_]+:[a-z_]+)"', _block(src, "const HIDDEN_UNTIL_UNLOCKED", "]);")))
-    assert hidden == set(cq.secret_rewards(list(cq.SECRETS)) + cq.special_rewards(list(cq.SPECIALS)))
+    assert hidden == set(cq.secret_rewards(list(cq.SECRETS)) + cq.special_rewards(list(cq.SPECIALS)) + list(cq.cacadas.REWARDS))
 
 
 def test_every_track_and_secret_has_a_group():

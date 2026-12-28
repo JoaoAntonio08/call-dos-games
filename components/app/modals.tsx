@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
 import { logout, setMe, useStore } from "@/lib/store";
-import { ask, closeModal, toast, useUI } from "@/lib/ui";
+import { ask, closeModal, openModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
 import { withServerLook, type AchievementTrack, type Achievements, type Flair, type Me, type Rarity, type SecretAchievement, type Server } from "@/lib/types";
 import { BADGES, cardLookOf, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass } from "@/lib/badges";
@@ -26,7 +26,7 @@ import { keyName } from "./user-bar";
 import { BotsTab, DiscordTab, SteamSettings } from "./integracoes";
 import { DesktopAppSettings, DesktopGameSettings, hasDesktopApp } from "./jogo-app";
 import { ListeningSettings } from "./ouvindo";
-import { ChannelAccess, RolesTab } from "./cargos";
+import { RolesTab } from "./cargos";
 import { AccessTab, InvitesTab } from "./acesso";
 import { BANNER_COLORS, GamesEditor, ServerPreviewCard, TraitsEditor } from "./vitrine";
 import { ROLE_ICONS, ServerTag } from "./estilo-cargo";
@@ -66,6 +66,9 @@ import { pickSavedDevice } from "@/lib/devices";
 import { shareLink } from "@/lib/share";
 import { MicTest } from "@/components/room/mic-test";
 import { DevicesSection } from "./aparelhos";
+import { HuntSpot } from "./cacada";
+import { HuntArt } from "./cacada-itens";
+import { ChannelsEditor } from "./canais-config";
 import { EventPrefsSection, ServerEventsEditor } from "./efeitos";
 import { Lista } from "@/components/app/lista";
 import { Cor } from "@/components/app/seletores";
@@ -80,9 +83,9 @@ export function Modals() {
     case "invite":
       return servers[modal.serverId] ? <Invite server={servers[modal.serverId]} /> : null;
     case "create-channel":
-      return servers[modal.serverId] ? <CreateChannel server={servers[modal.serverId]} type={modal.type} categoryId={modal.categoryId} /> : null;
+      return servers[modal.serverId] ? <CreateChannel server={servers[modal.serverId]} type={modal.type} categoryId={modal.categoryId} back={modal.back} /> : null;
     case "category":
-      return servers[modal.serverId] ? <CategoryForm server={servers[modal.serverId]} categoryId={modal.categoryId} /> : null;
+      return servers[modal.serverId] ? <CategoryForm server={servers[modal.serverId]} categoryId={modal.categoryId} back={modal.back} /> : null;
     case "guide":
       return servers[modal.serverId] ? <GuideModal server={servers[modal.serverId]} /> : null;
     case "settings":
@@ -315,8 +318,12 @@ function ActiveInvites({ server, current }: { server: Server; current: string })
 /* criar canal                                                         */
 /* ------------------------------------------------------------------ */
 
-function CreateChannel({ server, type: initial, categoryId }: { server: Server; type: "text" | "voice"; categoryId?: string }) {
+/** Aberto pela tela Canais das configurações, fechar volta para ela. */
+const closerOf = (serverId: string, back?: boolean) => () => (back ? openModal({ kind: "server-settings", serverId, tab: "canais" }) : closeModal());
+
+function CreateChannel({ server, type: initial, categoryId, back }: { server: Server; type: "text" | "voice"; categoryId?: string; back?: boolean }) {
   const router = useRouter();
+  const close = closerOf(server.id, back);
   const [type, setType] = useState(initial);
   const [category, setCategory] = useState(categoryId ?? "");
   const categories = server.categories ?? [];
@@ -324,7 +331,7 @@ function CreateChannel({ server, type: initial, categoryId }: { server: Server; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <Modal open onClose={closeModal} label="Criar canal" className="w-[min(440px,100%)]">
+    <Modal open onClose={close} label="Criar canal" className="w-[min(440px,100%)]">
       <form
         className="p-6"
         onSubmit={async (e) => {
@@ -332,8 +339,8 @@ function CreateChannel({ server, type: initial, categoryId }: { server: Server; 
           setBusy(true);
           try {
             const c = await api<{ id: string }>(`/servers/${server.id}/channels`, { json: { name, type, category_id: category || null } });
-            closeModal();
-            router.push(`/app/s/${server.id}/${c.id}`);
+            close();
+            if (!back) router.push(`/app/s/${server.id}/${c.id}`);
           } catch (err) {
             setError(errorText(err));
             setBusy(false);
@@ -342,7 +349,7 @@ function CreateChannel({ server, type: initial, categoryId }: { server: Server; 
       >
         <div className="flex items-start justify-between">
           <h2 className="font-display text-[28px]">Canal novo</h2>
-          <CloseButton onClick={closeModal} />
+          <CloseButton onClick={close} />
         </div>
         <div className="mt-4 grid grid-cols-2 gap-2">
           {(["text", "voice"] as const).map((t) => (
@@ -387,13 +394,14 @@ function CreateChannel({ server, type: initial, categoryId }: { server: Server; 
 }
 
 /** Criar ou renomear uma categoria de canais. */
-function CategoryForm({ server, categoryId }: { server: Server; categoryId?: string }) {
+function CategoryForm({ server, categoryId, back }: { server: Server; categoryId?: string; back?: boolean }) {
+  const close = closerOf(server.id, back);
   const current = server.categories?.find((c) => c.id === categoryId);
   const [name, setName] = useState(current?.name ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <Modal open onClose={closeModal} label={current ? "Renomear categoria" : "Criar categoria"} className="w-[min(400px,100%)]">
+    <Modal open onClose={close} label={current ? "Renomear categoria" : "Criar categoria"} className="w-[min(400px,100%)]">
       <form
         className="p-6"
         onSubmit={async (e) => {
@@ -402,7 +410,7 @@ function CategoryForm({ server, categoryId }: { server: Server; categoryId?: str
           try {
             if (current) await api(`/categories/${current.id}`, { method: "PATCH", json: { name } });
             else await api(`/servers/${server.id}/categories`, { json: { name } });
-            closeModal();
+            close();
           } catch (err) {
             setError(errorText(err));
             setBusy(false);
@@ -411,7 +419,7 @@ function CategoryForm({ server, categoryId }: { server: Server; categoryId?: str
       >
         <div className="flex items-start justify-between">
           <h2 className="font-display text-[26px]">{current ? "Renomear categoria" : "Categoria nova"}</h2>
-          <CloseButton onClick={closeModal} />
+          <CloseButton onClick={close} />
         </div>
         <p className="mt-1 text-[13.5px] text-oat/55">Agrupa canais de texto e voz. Cada um recolhe as categorias só para si.</p>
         <label className="mt-4 block">
@@ -714,6 +722,7 @@ function UserSettings({ tab: initial }: { tab?: string }) {
         </div>
       )}
       {tab === "plataforma" && platform && <PlatformTab />}
+      <HuntSpot place={`config:${tab}`} flow />
     </SettingsFrame>
   );
 }
@@ -1120,13 +1129,14 @@ function useAchievements() {
 
 const fmtAmount = (n: number, unit: string) => `${Number.isInteger(n) ? n : n.toFixed(1).replace(".", ",")}${unit ? ` ${unit}` : ""}`;
 
-type AchFilter = "todas" | "call" | "jogos" | "fantasy" | "secretas";
+type AchFilter = "todas" | "call" | "jogos" | "fantasy" | "secretas" | "cacadas";
 const ACH_FILTERS: { id: AchFilter; label: string }[] = [
   { id: "todas", label: "Todas" },
   { id: "call", label: "Call e tela" },
   { id: "jogos", label: "Jogos" },
   { id: "fantasy", label: "Fantasy" },
   { id: "secretas", label: "Secretas" },
+  { id: "cacadas", label: "Caçadas" },
 ];
 
 /** A etapa trancada mais perto de sair (pela fração que falta), para o "próxima" do topo. */
@@ -1160,10 +1170,11 @@ function AchievementsTab() {
       secrets.filter((s) => (s.rarity ?? rarityOf(s.reward)) === r).length,
   }));
   const next = nextStep(tracks);
-  const shownTracks = filter === "todas" ? tracks : filter === "secretas" || filter === "fantasy" ? [] : tracks.filter((t) => (t.group ?? "call") === filter);
+  const hunts = data?.cacadas ?? [];
+  const shownTracks = filter === "todas" ? tracks : filter === "secretas" || filter === "cacadas" || filter === "fantasy" ? [] : tracks.filter((t) => (t.group ?? "call") === filter);
   const shownSecrets = filter === "todas" || filter === "secretas" ? secrets : secrets.filter((s) => (s.group ?? "jogos") === filter);
   const showMystery = filter === "todas" || filter === "secretas";
-  const opened = [...secrets, ...(data?.specials ?? [])].find((s) => s.code === open);
+  const opened = [...secrets, ...(data?.specials ?? []), ...hunts.flatMap((h) => h.card ?? [])].find((s) => s.code === open);
   const pct = total ? done / total : 0;
   return (
     <div className="max-w-3xl">
@@ -1236,7 +1247,7 @@ function AchievementsTab() {
               ))}
             </div>
           )}
-          {(!!shownSecrets.length || showMystery) && (
+          {(filter !== "cacadas" && (!!shownSecrets.length || showMystery)) && (
             <section className="mb-4">
               <div className="mb-2 flex items-baseline justify-between gap-3">
                 <h3 className="text-[15px] font-semibold">Secretas</h3>
@@ -1274,6 +1285,32 @@ function AchievementsTab() {
               </div>
             </section>
           )}
+          {(filter === "todas" || filter === "cacadas") && !!hunts.length && (
+            <section className="mb-4">
+              <div className="mb-1 flex items-baseline justify-between gap-3">
+                <h3 className="text-[15px] font-semibold">Caçada das datas</h3>
+                <span className="text-[12.5px] text-oat/50">
+                  {hunts.filter((h) => h.unlocked).length} de {hunts.length} encontradas
+                </span>
+              </div>
+              <p className="mb-2 text-[13px] text-oat/55">Em cada data tem um item escondido em algum canto do app, só com a pontinha aparecendo.</p>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {hunts.map((h) =>
+                  h.card ? (
+                    <SecretTile key={h.id} card={h.card} hunt={h.id} open={open === h.card.code} onClick={() => setOpen(open === h.card!.code ? null : h.card!.code)} />
+                  ) : (
+                    <div key={h.id} className="ach-mystery grid min-h-[92px] place-items-center rounded-[14px] p-3 text-center">
+                      <span>
+                        <Lock className="mx-auto size-5 text-oat/30" aria-hidden />
+                        <span className="mt-1.5 block text-[12px] font-semibold text-oat/55">{h.date}</span>
+                        {h.live && <span className="block text-[11.5px] font-semibold text-ember-2">Escondido agora</span>}
+                      </span>
+                    </div>
+                  ),
+                )}
+              </div>
+            </section>
+          )}
           {opened && (
             <div className="mb-4">
               <SecretCard card={opened} me={me} />
@@ -1286,7 +1323,7 @@ function AchievementsTab() {
 }
 
 /** Secreta encontrada na galeria: nome e como liberou; tocar abre a carta com a prévia dos enfeites. */
-function SecretTile({ card, open, onClick }: { card: SecretAchievement; open: boolean; onClick: () => void }) {
+function SecretTile({ card, open, onClick, hunt }: { card: SecretAchievement; open: boolean; onClick: () => void; hunt?: string }) {
   const rarity: Rarity = card.rarity ?? rarityOf(card.reward);
   return (
     <button
@@ -1298,7 +1335,8 @@ function SecretTile({ card, open, onClick }: { card: SecretAchievement; open: bo
       <span className={`relative block h-full min-h-[89px] overflow-hidden rounded-[13px] p-3 ${open ? "bg-cocoa-4" : "bg-cocoa-2"}`}>
         <span className="ach-glow" aria-hidden />
         <b className="relative block text-[13.5px] font-semibold leading-snug">{card.name}</b>
-        <span className="relative mt-1 line-clamp-2 block text-[11.5px] text-oat/55">{card.how}</span>
+        <span className={`relative mt-1 line-clamp-2 block text-[11.5px] text-oat/55 ${hunt ? "pr-9" : ""}`}>{card.how}</span>
+        {hunt && <HuntArt id={hunt} className="absolute bottom-2 right-2 size-9" />}
       </span>
     </button>
   );
@@ -1397,6 +1435,8 @@ function FlairSection() {
   const { data } = useAchievements();
   const save = useSaveMe();
   const unlocked = new Set(data?.unlocked ?? []);
+  // secretas e caçadas já achadas: qualquer uma pode ser o selo do nome
+  const badges = [...(data?.secrets ?? []), ...(data?.cacadas ?? []).flatMap((h) => h.card ?? [])];
   const flair: Flair = me.flair ?? {};
   const needs = (reward: string) => {
     for (const t of data?.tracks ?? []) for (const st of t.steps) if (st.reward === reward) return `${fmtAmount(st.at, t.unit)} · ${t.name.toLowerCase()}`;
@@ -1406,14 +1446,14 @@ function FlairSection() {
     `press inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] disabled:cursor-not-allowed disabled:opacity-45 ${on ? "bg-ember text-white" : "bg-cocoa-0 text-oat/70 hover:text-oat"}`;
   return (
     <Section title="Enfeites de conquista" hint="A cor do pontinho é a raridade. Ganhe mais em Configurações → Conquistas.">
-      {!!data?.secrets?.length && (
+      {!!badges.length && (
         <div className="mb-3">
-          <p className="mb-1.5 text-[13px] text-oat/60">Selo de conquista secreta, ao lado do seu nome</p>
+          <p className="mb-1.5 text-[13px] text-oat/60">Selo de conquista secreta ou de caçada, ao lado do seu nome</p>
           <div className="flex flex-wrap gap-1.5">
             <button type="button" aria-pressed={!me.secret_badge} onClick={() => void save({ secret_badge: "" })} className={chip(!me.secret_badge)}>
               Nenhum
             </button>
-            {data.secrets.map((s) => {
+            {badges.map((s) => {
               const on = me.secret_badge?.code === s.code;
               return (
                 <button key={s.code} type="button" aria-pressed={on} onClick={() => void save({ secret_badge: s.code })} className={chip(on)}>
@@ -2975,12 +3015,7 @@ function ChannelsTab({ server }: { server: Server }) {
   return (
     <div className="max-w-xl">
       <PagesSection server={server} />
-      <H>Canais</H>
-      <div className="space-y-2">
-        {server.channels.map((c) => (
-          <ChannelRow key={c.id} server={server} id={c.id} name={c.name} topic={c.topic} type={c.type} limit={c.user_limit ?? 0} />
-        ))}
-      </div>
+      <ChannelsEditor server={server} />
     </div>
   );
 }
@@ -3084,52 +3119,6 @@ function DiscordTemplateTab({ server }: { server: Server }) {
       )}
       {error && <p role="alert" className="text-[13px] text-rust">{error}</p>}
       {result && <p role="status" className="text-[13px] text-oat">{result}</p>}
-    </div>
-  );
-}
-
-function ChannelRow({ server, id, name, topic, type, limit }: { server: Server; id: string; name: string; topic: string; type: "text" | "voice"; limit: number }) {
-  const [f, setF] = useState({ name, topic, user_limit: limit });
-  const dirty = f.name !== name || f.topic !== topic || f.user_limit !== limit;
-  return (
-    <div className="rounded-[12px] bg-cocoa-3 p-3">
-      <div className="flex items-center gap-2">
-        {type === "text" ? <Hash className="size-4 text-oat/45" /> : <Volume2 className="size-4 text-oat/45" />}
-        <input className="field h-9 flex-1 !py-0" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-label="Nome do canal" />
-        <button
-          type="button"
-          onClick={async () => {
-            if (!(await ask({ title: `Apagar ${type === "text" ? "#" : ""}${name}?`, text: "As mensagens vão junto.", ok: "Apagar", danger: true }))) return;
-            await api(`/channels/${id}`, { method: "DELETE" }).catch((e) => toast(errorText(e)));
-          }}
-          aria-label="Apagar canal"
-          className="press grid size-9 place-items-center rounded-[10px] text-rust hover:bg-rust/15"
-        >
-          <Trash2 className="size-4" />
-        </button>
-      </div>
-      {type === "text" && <input className="field mt-2 h-9 !py-0 text-[13.5px]" value={f.topic} placeholder="Tópico do canal" onChange={(e) => setF({ ...f, topic: e.target.value })} />}
-      {type === "voice" && (
-        <label className="mt-2 flex items-center gap-2 text-[13px] text-oat/60">
-          Limite de pessoas
-          <input
-            type="number"
-            min={0}
-            max={99}
-            className="field h-8 !w-16 !py-0 text-center text-[13.5px]"
-            value={f.user_limit}
-            onChange={(e) => setF({ ...f, user_limit: Math.max(0, Math.min(99, Number(e.target.value) || 0)) })}
-            aria-label={`Limite de pessoas em ${name}`}
-          />
-          <span className="text-[12px] text-oat/40">0 = sem limite. Admins e quem modera a call entram mesmo cheia.</span>
-        </label>
-      )}
-      {dirty && (
-        <button type="button" onClick={() => void api(`/channels/${id}`, { method: "PATCH", json: f }).catch((e) => toast(errorText(e)))} className="btn-ember mt-2 h-8 px-3 text-[13px]">
-          Salvar
-        </button>
-      )}
-      <ChannelAccess server={server} channelId={id} />
     </div>
   );
 }

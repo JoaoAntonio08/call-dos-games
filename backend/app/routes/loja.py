@@ -26,7 +26,8 @@ from .uso import is_platform_admin, require_platform
 router = APIRouter()
 
 PACK_MAX = 40
-ITEMS_PER_USER = 12
+# quantos itens cada pessoa pode ter na loja, por tipo (tema é só um texto pequeno; coleção carrega figurinhas)
+ITEMS_PER_USER = {"pack": 12, "theme": 40}
 HIDE_AT_REPORTS = 3
 MAX_FOLDERS = 20
 HEX = re.compile(r"^#[0-9a-f]{6}$", re.I)
@@ -180,9 +181,10 @@ async def store_item(item_id: str, me: Auth = CurrentUser) -> dict:
     return await _item_out(r, me.id, prev.get(iid))
 
 
-async def _room_to_publish(uid: int) -> None:
-    if await pool().fetchval("SELECT count(*) FROM store_items WHERE user_id = $1", uid) >= ITEMS_PER_USER:
-        raise err(400, f"Você já publicou {ITEMS_PER_USER} itens. Tire algum antes.")
+async def _room_to_publish(uid: int, kind: str) -> None:
+    most = ITEMS_PER_USER[kind]
+    if await pool().fetchval("SELECT count(*) FROM store_items WHERE user_id = $1 AND kind = $2", uid, kind) >= most:
+        raise err(400, f"Você já publicou {most} {'temas' if kind == 'theme' else 'coleções'}. Tire um da loja antes.")
 
 
 class PackIn(BaseModel):
@@ -196,7 +198,7 @@ class PackIn(BaseModel):
 @router.post("/store/packs")
 async def publish_pack(body: PackIn, me: Auth = CurrentUser) -> dict:
     """Publica uma pasta da sua coleção como está agora."""
-    await _room_to_publish(me.id)
+    await _room_to_publish(me.id, "pack")
     name = clean_name(body.name, 32)
     if len(name) < 2:
         raise err(400, "Dê um nome para a coleção.")
@@ -261,7 +263,7 @@ async def theme_image(file: UploadFile, me: Auth = CurrentUser) -> dict:
 
 @router.post("/store/themes")
 async def publish_theme(body: ThemeIn, me: Auth = CurrentUser) -> dict:
-    await _room_to_publish(me.id)
+    await _room_to_publish(me.id, "theme")
     name = clean_name(body.name, 32)
     if len(name) < 2:
         raise err(400, "Dê um nome para o tema.")
