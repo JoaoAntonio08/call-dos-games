@@ -149,13 +149,59 @@ def test_slow_tls_is_cut(monkeypatch, sent):
         peer.close()
 
     threading.Thread(target=serve, daemon=True).start()
-    monkeypatch.setattr(outbound, "public_https_target", lambda url: outbound.PublicTarget("a.com", "127.0.0.1", server.getsockname()[1], "/"))
+    monkeypatch.setattr(outbound, "public_https_target", lambda url, deadline=None: outbound.PublicTarget("a.com", "127.0.0.1", server.getsockname()[1], "/"))
     start = time.monotonic()
     with pytest.raises((OSError, ValueError)):
         outbound.get_public_https("https://a.com/", 100, headers={}, deadline=start + 0.4)
     stop.set()
     server.close()
     assert time.monotonic() - start < 2
+
+
+def test_slow_dns_does_not_hold_the_worker(monkeypatch):
+    """O getaddrinfo não aceita prazo: quem busca desiste na hora, e as consultas presas têm um teto."""
+    import threading
+
+    stuck, asked, slots = threading.Event(), [], threading.BoundedSemaphore(2)
+
+    def resolve(host, port, **_):
+        asked.append(host)
+        stuck.wait(10)
+        return [(2, 1, 6, "", ("93.184.216.34", port))]
+
+    monkeypatch.setattr(outbound.socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(outbound, "_dns_slots", slots)
+    try:
+        for n in range(3):
+            start = time.monotonic()
+            with pytest.raises(TimeoutError):
+                outbound.get_public_https(f"https://{n}.com/", 100, headers={}, deadline=start + 0.2)
+            assert time.monotonic() - start < 1
+        assert asked == ["0.com", "1.com"], "a terceira nem abre outra thread"
+    finally:
+        stuck.set()
+    assert slots.acquire(timeout=2) and slots.acquire(timeout=2), "as vagas voltam quando o DNS responde"
+    slots.release(2)
+    assert outbound.public_https_target("https://ok.com/", time.monotonic() + 2).ip == "93.184.216.34"
+
+    def missing(*_, **__):
+        raise OSError("não existe")
+
+    monkeypatch.setattr(outbound.socket, "getaddrinfo", missing)
+    with pytest.raises(ValueError):
+        outbound.public_https_target("https://a.com/", time.monotonic() + 2)
+
+
+def test_off_unless_asked():
+    import os
+    import subprocess
+    import sys
+
+    for value, on in ((None, "False"), ("0", "False"), ("", "False"), ("1", "True")):
+        env = {k: v for k, v in os.environ.items() if k != "LINK_PREVIEWS"} | ({} if value is None else {"LINK_PREVIEWS": value})
+        code = "import dotenv; dotenv.load_dotenv = lambda *a, **k: False; from app import previa; print(previa.ENABLED)"
+        out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(__file__)))
+        assert out.stdout.strip() == on, (value, out.stderr[-500:])
 
 
 def test_one_budget_for_page_and_picture(monkeypatch):

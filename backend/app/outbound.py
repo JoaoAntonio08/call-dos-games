@@ -9,10 +9,13 @@ import socket
 import ssl
 import threading
 import time
+from concurrent.futures import Future
 from dataclasses import dataclass
 from urllib.parse import urldefrag, urljoin, urlparse, urlunsplit
 
 MAX_RESPONSE = 64 * 1024
+# consultas de DNS com prazo: cada uma na sua thread, e só estas ao mesmo tempo, contando as que ficaram para trás
+_dns_slots = threading.BoundedSemaphore(16)
 
 
 @dataclass(frozen=True)
@@ -46,8 +49,36 @@ def _public_ip(raw: str) -> str | None:
     return str(address) if address.is_global else None
 
 
-def public_https_target(url: str) -> PublicTarget:
-    """Resolve uma única vez e rejeita destinos locais, privados e reservados."""
+def _resolve(host: str, port: int, deadline: float | None) -> list:
+    """getaddrinfo não aceita prazo. Com deadline, quem espera desiste na hora certa e a consulta termina sozinha atrás."""
+
+    def ask() -> list:
+        return socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+
+    if deadline is None:
+        return ask()
+    if not _dns_slots.acquire(timeout=max(0.0, deadline - time.monotonic())):
+        raise TimeoutError("DNS ocupado")
+    answer: Future = Future()
+
+    def run() -> None:
+        try:
+            answer.set_result(ask())
+        except BaseException as exc:  # noqa: BLE001 — quem espera é que trata
+            answer.set_exception(exc)
+        finally:
+            _dns_slots.release()
+
+    try:
+        threading.Thread(target=run, daemon=True, name="previa-dns").start()
+    except RuntimeError:
+        _dns_slots.release()
+        raise
+    return answer.result(timeout=max(0.0, deadline - time.monotonic()))
+
+
+def public_https_target(url: str, deadline: float | None = None) -> PublicTarget:
+    """Resolve uma única vez e rejeita destinos locais, privados e reservados. deadline: o instante, em time.monotonic."""
     parsed = urlparse(url)
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
         raise ValueError("callback precisa ser uma URL HTTPS pública, sem credenciais ou fragmento")
@@ -59,7 +90,9 @@ def public_https_target(url: str) -> PublicTarget:
         raise ValueError("callback precisa usar a porta HTTPS padrão (443)")
     try:
         host = parsed.hostname.encode("idna").decode("ascii")
-        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+        infos = _resolve(host, port, deadline)
+    except TimeoutError:
+        raise
     except (OSError, UnicodeError) as exc:
         raise ValueError("não foi possível resolver o callback") from exc
     addresses = {_public_ip(info[4][0]) for info in infos}
@@ -122,7 +155,7 @@ def get_public_https(
     """
     for _ in range(redirects + 1):
         url = urldefrag(url).url
-        target = public_https_target(url)
+        target = public_https_target(url, deadline)
         left = deadline - time.monotonic()
         if left <= 0:
             raise TimeoutError("tempo esgotado")
