@@ -11,6 +11,7 @@ import { MemberRow } from "./members";
 import type { Flair, Me, Rarity, RewardInfo, UnlockEvent, User } from "@/lib/types";
 import { Avatar } from "./bits";
 import { Plate } from "./badges";
+import { HuntArt } from "./cacada-itens";
 
 /* ------------------------------------------------------------------ */
 /* efeito do cartão de perfil (enfeite "effect")                        */
@@ -102,6 +103,7 @@ export function SecretBadge({ badge, className = "" }: { badge?: User["secret_ba
   const [open, setOpen] = useState(false);
   if (!badge?.code) return null;
   const when = /^\d{4}-\d{2}-\d{2}$/.test(badge.at) ? badge.at.split("-").reverse().join("/") : "";
+  const hunt = badge.code.startsWith("caca:");
   return (
     <span
       className={`secret-badge relative inline-flex shrink-0 align-middle ${className}`}
@@ -117,16 +119,16 @@ export function SecretBadge({ badge, className = "" }: { badge?: User["secret_ba
           setOpen((o) => !o);
         }}
         className="secret-badge-chip grid size-[18px] place-items-center rounded-[6px]"
-        aria-label={`Conquista secreta: ${badge.name}`}
+        aria-label={`${hunt ? "Caçada" : "Conquista secreta"}: ${badge.name}`}
       >
         <Sparkles className="size-[11px]" aria-hidden />
       </button>
       {open && (
         <span role="tooltip" className="glass absolute bottom-full left-1/2 z-50 mb-2 w-[200px] -translate-x-1/2 rounded-[12px] px-3 py-2.5 text-left shadow-xl">
-          <span className="secret-badge-label block text-[10.5px] font-bold uppercase tracking-[0.14em]">Conquista secreta</span>
+          <span className="secret-badge-label block text-[10.5px] font-bold uppercase tracking-[0.14em]">{hunt ? "Caçada das datas" : "Conquista secreta"}</span>
           <span className="mt-0.5 block text-[14px] font-semibold leading-tight text-oat">{badge.name}</span>
           {when && <span className="mt-1 block text-[12px] text-oat/55">Encontrada em {when}</span>}
-          <span className="mt-1 block text-[11.5px] text-oat/40">Como achar? Isso é segredo.</span>
+          <span className="mt-1 block text-[11.5px] text-oat/40">{hunt ? "Estava escondido no app." : "Como achar? Isso é segredo."}</span>
         </span>
       )}
     </span>
@@ -160,6 +162,7 @@ export function UnlockCelebration() {
   const items: RewardInfo[] = cur.rewards?.length ? cur.rewards : [{ reward: cur.reward, label: cur.label, rarity: cur.rarity ?? rarityOf(cur.reward) }];
   const rarity: Rarity = cur.rarity ?? items[0].rarity;
   const close = () => setQueue((q) => q.slice(1));
+  const kicker = cur.caca ? "Você achou!" : cur.secret ? "Conquista secreta encontrada" : "Conquista liberada";
   const equip = async () => {
     const flair: Record<string, string> = {};
     for (const it of items) {
@@ -197,7 +200,7 @@ export function UnlockCelebration() {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={cur.secret ? "Conquista secreta encontrada" : "Conquista liberada"}
+        aria-label={kicker}
         onClick={(e) => e.stopPropagation()}
         className={`unlock-card rar-${rarity} relative w-full max-w-[360px] overflow-hidden rounded-[22px] p-[2px]`}
         style={{ ["--rar" as string]: RARITY[rarity].color }}
@@ -206,8 +209,9 @@ export function UnlockCelebration() {
           <span className="unlock-rays" aria-hidden />
           {rarity === "lendario" && <ProfileEffect id="vagalumes" />}
           <p className="relative text-[12px] font-bold uppercase tracking-[0.14em]" style={{ color: RARITY[rarity].color }}>
-            {cur.secret ? "Conquista secreta encontrada" : "Conquista liberada"}
+            {kicker}
           </p>
+          {cur.caca && <HuntArt id={cur.caca} className="hunt-found relative mx-auto mt-3 size-24" />}
           <h2 className="relative mt-1.5 font-display text-[26px] font-semibold leading-tight text-oat">{cur.name || cur.label}</h2>
           <RarityTag rarity={rarity} className="relative mt-2" />
           {cur.how && <p className="relative mt-2 text-[13.5px] text-oat/65">{cur.how}</p>}
@@ -230,7 +234,7 @@ export function UnlockCelebration() {
               Usar agora
             </button>
           </div>
-          {cur.secret && cur.code && me.secret_badge?.code !== cur.code && (
+          {(cur.secret || cur.caca) && cur.code && me.secret_badge?.code !== cur.code && (
             <button type="button" disabled={busy} onClick={() => void showBadge()} className="press relative mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-oat/70 hover:text-oat">
               <Sparkles className="size-3.5" aria-hidden /> Mostrar o selo ao lado do meu nome
             </button>

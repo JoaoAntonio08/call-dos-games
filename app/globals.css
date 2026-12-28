@@ -14,7 +14,11 @@
   --font-sans: var(--font-figtree);
   --font-mono: var(--font-figtree);
   --font-display: var(--font-bricolage);
+}
 
+/* Sem "inline" aqui: com ele, bg-ember e bg-cocoa-* saem com a cor fixa no CSS e nenhum tema
+   (cor do servidor, Aparência, datas especiais) consegue trocar. */
+@theme static {
   /* cacau: do mais fundo ao mais claro */
   --color-cocoa-0: #111214;
   --color-cocoa-1: #18191c;
@@ -1976,11 +1980,17 @@ html[data-event] {
   --glass-tint: var(--event-tint) !important;
 }
 
+/* um toque da cor da data no alto da lateral, que some até o meio (com imagem de fundo, a imagem manda) */
+html[data-event]:not([data-theme-img]) .shell-side {
+  background-image: linear-gradient(180deg, color-mix(in srgb, var(--event-accent) 20%, transparent), transparent 42%);
+}
+
 html[data-event-name] .msg-author {
   background: linear-gradient(90deg, var(--color-oat) 0%, var(--event-accent, var(--color-ember)) 45%, var(--event-second, var(--color-oat)) 100%);
   -webkit-background-clip: text;
   background-clip: text;
-  color: transparent;
+  /* a cor do perfil ou do cargo vem no style do nome, e ganharia desta */
+  color: transparent !important;
 }
 
 .event-banner {
@@ -2023,6 +2033,41 @@ html[data-event-name] .msg-author {
 }
 @media (prefers-reduced-motion: reduce) {
   .bday-name {
+    animation: none;
+  }
+}
+
+/* caçada das datas: só a pontinha do item aparece na borda; perto do mouse ele sobe um pouco */
+.hunt-spot {
+  height: 24px;
+  overflow: clip;
+  pointer-events: none;
+}
+.hunt-item {
+  position: absolute;
+  top: 8px;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: transform 0.25s ease;
+}
+.hunt-item:hover,
+.hunt-item:focus-visible {
+  transform: translateY(-7px) rotate(-5deg);
+}
+.hunt-found {
+  animation: hunt-found 0.6s cubic-bezier(0.2, 1.5, 0.4, 1) both;
+}
+@keyframes hunt-found {
+  from {
+    transform: translateY(40px) scale(0.5) rotate(-14deg);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hunt-item {
+    transition: none;
+  }
+  .hunt-found {
     animation: none;
   }
 }

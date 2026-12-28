@@ -25,3 +25,9 @@ test("toda barra de arrastar tem o estilo do app: use <Barra> ou a classe range"
   });
   assert.deepEqual(plain, []);
 });
+
+test("cores do app ficam fora do @theme inline (senão nenhum tema consegue trocar)", () => {
+  const css = readFileSync(join(root, "app/globals.css"), "utf8");
+  const inline = css.match(/@theme inline \{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.ok(inline && !inline.includes("--color-"));
+});
