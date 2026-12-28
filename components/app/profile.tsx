@@ -26,6 +26,8 @@ type Full = User & {
   mutual_servers: { id: string; name: string }[];
   /** o que eu anotei sobre a pessoa (só eu leio) */
   note?: string;
+  /** jogos que nós dois já abrimos (só entre amigos) */
+  common_games?: string[];
   /** troféus de zoeira do Fantasy, nos servidores em comum */
   fantasy_trophies?: { key: string; emoji: string; name: string; rule: string; count: number }[];
 };
@@ -142,6 +144,18 @@ export function ProfilePopover() {
                 {full.mutual_servers.length === 1 ? "Servidor em comum: " : `${full.mutual_servers.length} servidores em comum: `}
                 {full.mutual_servers.map((s) => s.name).join(", ")}
               </p>
+            )}
+            {!!full?.common_games?.length && (
+              <div className="mt-3">
+                <p className="label mb-1.5 text-oat/40">Jogos em comum</p>
+                <p className="flex flex-wrap gap-1">
+                  {full.common_games.map((g) => (
+                    <span key={g} className="max-w-full truncate rounded-[7px] bg-oat/[0.07] px-2 py-0.5 text-[12.5px] text-oat/80">
+                      {g}
+                    </span>
+                  ))}
+                </p>
+              </div>
             )}
             {full && !isMe && !u.bot && <Note key={u.id} userId={u.id} initial={full.note ?? ""} name={u.display_name} />}
           </div>
