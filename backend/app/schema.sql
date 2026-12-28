@@ -1014,3 +1014,24 @@ CREATE TABLE IF NOT EXISTS user_notes (
     PRIMARY KEY (user_id, target_id)
 );
 CREATE INDEX IF NOT EXISTS user_notes_target ON user_notes (target_id);
+
+-- GIFs favoritos de cada pessoa (só endereços do GIPHY)
+CREATE TABLE IF NOT EXISTS favorite_gifs (
+    user_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    url       TEXT NOT NULL,
+    title     TEXT NOT NULL DEFAULT 'GIF',
+    preview   TEXT NOT NULL,
+    width     INT NOT NULL DEFAULT 200,
+    height    INT NOT NULL DEFAULT 200,
+    saved_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, url)
+);
+-- jogos que a pessoa já abriu, para "Jogos em comum" entre amigos; desligar apaga
+ALTER TABLE users ADD COLUMN IF NOT EXISTS share_games BOOLEAN NOT NULL DEFAULT true;
+CREATE TABLE IF NOT EXISTS played_games (
+    user_id  BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key      TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    last_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, key)
+);

@@ -46,6 +46,8 @@ export interface Me extends User {
   has_google: boolean;
   /** avisa os amigos quando começa um jogo no PC */
   share_playing?: boolean;
+  /** guarda os jogos que eu abro, para o "Jogos em comum" */
+  share_games?: boolean;
   /** admin da plataforma toda (vê o uso de todos os servidores) */
   platform_admin?: boolean;
 }

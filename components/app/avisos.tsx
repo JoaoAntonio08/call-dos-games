@@ -589,7 +589,12 @@ export function NotificationsTab() {
             <ModePicker value={sil[r.kind]} onChange={(m) => save({ [r.kind]: m })} label={r.title} />
           </div>
         ))}
-        <SharePlaying />
+        <GameChoice field="share_playing" title="Avisar meus amigos quando eu jogar" hint="Vale para os jogos que aparecem no seu perfil. Invisível, ninguém é avisado." />
+        <GameChoice
+          field="share_games"
+          title="Jogos em comum"
+          hint="Guarda o nome dos jogos que você abre, para mostrar no perfil de um amigo os que vocês dois jogam. Desligar apaga a sua lista."
+        />
       </section>
 
       <section className="mb-8 space-y-4">
@@ -688,14 +693,14 @@ function MutedUntil({ until }: { until?: number }) {
   return <span className="text-[12.5px] text-oat/45">{until ? untilText(until, Date.now()) : "sempre"}</span>;
 }
 
-/** O outro lado do "Amigos jogando": se os meus amigos ficam sabendo quando eu começo um jogo. */
-function SharePlaying() {
-  const on = useStore((s) => s.me?.share_playing !== false);
+/** O que os meus amigos ficam sabendo dos meus jogos: o aviso de quando eu começo e a lista de jogos em comum. */
+function GameChoice({ field, title, hint }: { field: "share_playing" | "share_games"; title: string; hint: string }) {
+  const on = useStore((s) => s.me?.[field] !== false);
   const [busy, setBusy] = useState(false);
   const change = async (v: boolean) => {
     setBusy(true);
     try {
-      const me = await api<Me>("/me", { method: "PATCH", json: { share_playing: v } });
+      const me = await api<Me>("/me", { method: "PATCH", json: { [field]: v } });
       useStore.setState({ me });
     } catch (e) {
       toast(errorText(e));
@@ -706,10 +711,10 @@ function SharePlaying() {
   return (
     <div className="flex items-center justify-between gap-4">
       <span>
-        <span className="block text-[14.5px] font-medium">Avisar meus amigos quando eu jogar</span>
-        <span className="block text-[12.5px] text-oat/45">Vale para os jogos que aparecem no seu perfil. Invisível, ninguém é avisado.</span>
+        <span className="block text-[14.5px] font-medium">{title}</span>
+        <span className="block text-[12.5px] text-oat/45">{hint}</span>
       </span>
-      <Toggle checked={on} disabled={busy} onChange={(v) => void change(v)} label="Avisar meus amigos quando eu jogar" />
+      <Toggle checked={on} disabled={busy} onChange={(v) => void change(v)} label={title} />
     </div>
   );
 }

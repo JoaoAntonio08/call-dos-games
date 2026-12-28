@@ -36,9 +36,9 @@ async def public_user(user_id: int) -> dict[str, Any]:
 async def me_out(user_id: int) -> dict[str, Any]:
     row = await fetch_user(user_id)
     assert row
-    extra = await pool().fetchrow("SELECT email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, share_playing FROM users WHERE id = $1", user_id)
+    extra = await pool().fetchrow("SELECT email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, share_playing, share_games FROM users WHERE id = $1", user_id)
     out = user_out(row)
-    out.update({"email": extra["email"], "has_password": extra["has_password"], "has_google": extra["has_google"], "share_playing": extra["share_playing"]})
+    out.update({"email": extra["email"], "has_password": extra["has_password"], "has_google": extra["has_google"], "share_playing": extra["share_playing"], "share_games": extra["share_games"]})
     from .uso import is_platform_admin
 
     out["platform_admin"] = is_platform_admin(user_id)
@@ -75,6 +75,8 @@ class MeIn(BaseModel):
     secret_badge: str | None = None
     # avisar os amigos quando começar um jogo no PC
     share_playing: bool | None = None
+    # guardar os jogos que eu abro, para o "Jogos em comum" do perfil
+    share_games: bool | None = None
 
 
 # insígnias que dá para escolher (o site tem a mesma lista em lib/badges.ts)
@@ -168,6 +170,10 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
         sets["flair"] = json.dumps(clean_flair(merged, unlocked))
     if body.share_playing is not None:
         sets["share_playing"] = body.share_playing
+    if body.share_games is not None:
+        from .jogos_comum import set_sharing  # noqa: PLC0415
+
+        await set_sharing(me.id, body.share_games)
     if body.secret_badge is not None:
         from ..conquistas import badge_of
 
@@ -249,6 +255,9 @@ async def get_user(user_id: str, me: Auth = CurrentUser) -> dict:
     from .pessoal import note_of  # noqa: PLC0415
 
     out["note"] = await note_of(me.id, uid)
+    from .jogos_comum import in_common  # noqa: PLC0415
+
+    out["common_games"] = await in_common(me.id, uid) if rel == "friends" else []
     return out
 
 
@@ -464,6 +473,9 @@ async def export_me(me: Auth = CurrentUser) -> Response:
         "SELECT u.username, n.text, n.updated_at FROM user_notes n JOIN users u ON u.id = n.target_id WHERE n.user_id = $1 ORDER BY n.updated_at", me.id
     )
 
+    games = await db.fetch("SELECT name, last_at FROM played_games WHERE user_id = $1 ORDER BY last_at", me.id)
+    gifs = await db.fetch("SELECT title, url FROM favorite_gifs WHERE user_id = $1 ORDER BY saved_at", me.id)
+
     def attachments(raw: Any) -> list[dict]:
         items = json.loads(raw) if isinstance(raw, str) else (raw or [])
         return [{"nome": a.get("name"), "url": file_url(int(a["id"])) if str(a.get("id", "")).isdigit() else a.get("url")} for a in items if isinstance(a, dict)]
@@ -502,6 +514,8 @@ async def export_me(me: Auth = CurrentUser) -> Response:
             }
             for r in messages
         ],
+        "jogos": [{"nome": r["name"], "ultima_vez": _iso(r["last_at"])} for r in games],
+        "gifs_favoritos": [{"titulo": r["title"], "url": r["url"]} for r in gifs],
         "anotacoes": [{"sobre": r["username"], "texto": r["text"], "em": _iso(r["updated_at"])} for r in notes],
         # só o número da mensagem: o texto é de quem escreveu
         "mensagens_salvas": [sid(m) for m in saved],

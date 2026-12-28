@@ -207,6 +207,10 @@ def _game_started(uid: int, game: str) -> None:
     async def run() -> None:
         try:
             await asyncio.sleep(PLAY_SETTLE)
+            if (hub.games.get(uid) or {}).get("name") == game:
+                from .jogos_comum import remember  # noqa: PLC0415
+
+                await remember(uid, game)
             await friend_playing(uid, game)
         except Exception:  # noqa: BLE001 — aviso nunca derruba o "jogando agora"
             log.exception("aviso de amigo jogando falhou")

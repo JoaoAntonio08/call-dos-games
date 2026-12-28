@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Bookmark, Loader2, Pencil, Plus, Search, Star, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { api, errorText, upload } from "@/lib/api";
+import { create } from "zustand";
 import { useStore } from "@/lib/store";
 import { openModal, toast } from "@/lib/ui";
 import type { Attachment, Gif, Sticker } from "@/lib/types";
@@ -55,6 +56,57 @@ export function playStickerSound(url: string) {
   } catch {
     /* sem áudio */
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* GIFs favoritos (a estrela); a lista é de quem está logado            */
+/* ------------------------------------------------------------------ */
+
+const useFavs = create<{ owner: string | null; list: Gif[] | null }>(() => ({ owner: null, list: null }));
+
+function useFavGifs() {
+  const me = useStore((s) => s.me?.id ?? null);
+  const favs = useFavs();
+  useEffect(() => {
+    if (!me || useFavs.getState().owner === me) return;
+    useFavs.setState({ owner: me, list: null });
+    api<Gif[]>("/me/gifs").then(
+      (list) => useFavs.getState().owner === me && useFavs.setState({ list }),
+      // não carregou: tenta de novo na próxima vez que abrir
+      () => useFavs.getState().owner === me && useFavs.setState({ owner: null, list: [] }),
+    );
+  }, [me]);
+  return favs.owner === me ? favs.list : null;
+}
+
+async function toggleFav(g: Pick<Gif, "url" | "title" | "preview" | "width" | "height">, on: boolean) {
+  const owner = useStore.getState().me?.id ?? null;
+  try {
+    const list = on ? await api<Gif[]>("/me/gifs", { method: "PUT", json: g }) : await api<Gif[]>("/me/gifs/tirar", { json: { url: g.url } });
+    if (useStore.getState().me?.id === owner) useFavs.setState({ owner, list });
+  } catch (e) {
+    toast(errorText(e));
+  }
+}
+
+function FavStar({ gif, className = "" }: { gif: Pick<Gif, "url" | "title" | "preview" | "width" | "height">; className?: string }) {
+  const on = !!useFavGifs()?.some((f) => f.url === gif.url);
+  const label = on ? "Tirar dos favoritos" : "Favoritar GIF";
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      onClick={(e) => {
+        e.stopPropagation();
+        void toggleFav(gif, !on);
+      }}
+      className={`press absolute right-1.5 top-1.5 grid size-7 place-items-center rounded-full bg-black/60 text-white transition-opacity focus-visible:opacity-100 group-hover/gif:opacity-100 [@media(hover:none)]:opacity-100 ${on ? "" : "opacity-0"} ${className}`}
+    >
+      <Star className={`size-4 ${on ? "fill-honey text-honey" : ""}`} />
+    </button>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -413,8 +465,13 @@ function GifSearch({ onPick }: { onPick: (g: Gif) => void }) {
   const [items, setItems] = useState<Gif[] | null>(null);
   const [error, setError] = useState("");
   const [kind, setKind] = useState<"gifs" | "stickers">("gifs");
+  const favs = useFavGifs();
+  const [onlyFavs, setOnlyFavs] = useState(false);
+  const needle = q.trim().toLowerCase();
+  const list = onlyFavs ? (favs?.filter((g) => !needle || g.title.toLowerCase().includes(needle)) ?? null) : items;
 
   useEffect(() => {
+    if (onlyFavs) return;
     let alive = true;
     const t = window.setTimeout(() => {
       setError("");
@@ -426,32 +483,49 @@ function GifSearch({ onPick }: { onPick: (g: Gif) => void }) {
       alive = false;
       window.clearTimeout(t);
     };
-  }, [q, kind]);
+  }, [q, kind, onlyFavs]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex gap-1.5">
         <label className="flex h-9 flex-1 items-center gap-2 rounded-[10px] bg-cocoa-3 px-3">
           <Search className="size-4 text-oat/40" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar no GIPHY" className="w-full bg-transparent text-[14px] outline-none placeholder:text-oat/30" autoFocus />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={onlyFavs ? "Buscar nos favoritos" : "Buscar no GIPHY"} className="w-full bg-transparent text-[14px] outline-none placeholder:text-oat/30" autoFocus />
         </label>
         <button
           type="button"
+          aria-pressed={onlyFavs}
+          aria-label="Só os favoritos"
+          title="Só os favoritos"
+          onClick={() => setOnlyFavs((v) => !v)}
+          className={`press grid size-9 shrink-0 place-items-center rounded-[10px] ${onlyFavs ? "bg-ember text-white" : "bg-cocoa-3 text-oat/70 hover:text-oat"}`}
+        >
+          <Star className="size-4" />
+        </button>
+        <button
+          type="button"
+          disabled={onlyFavs}
           onClick={() => setKind((k) => (k === "gifs" ? "stickers" : "gifs"))}
-          className="h-9 rounded-[10px] bg-cocoa-3 px-2.5 text-[12px] font-semibold text-oat/70 hover:text-oat"
+          className="h-9 rounded-[10px] bg-cocoa-3 px-2.5 text-[12px] font-semibold text-oat/70 hover:text-oat disabled:opacity-40"
           title="Alternar entre GIFs e figurinhas do GIPHY"
         >
           {kind === "gifs" ? "GIFs" : "Figurinhas"}
         </button>
       </div>
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-        {error && <p className="mt-6 text-center text-[13px] text-oat/55">{error}</p>}
-        {items === null && <Loader2 className="mx-auto mt-10 size-6 animate-spin text-oat/40" />}
+        {error && !onlyFavs && <p className="mt-6 text-center text-[13px] text-oat/55">{error}</p>}
+        {list === null && <Loader2 className="mx-auto mt-10 size-6 animate-spin text-oat/40" />}
+        {onlyFavs && list?.length === 0 && (
+          <p className="mx-auto mt-8 max-w-[260px] text-center text-[13px] text-oat/55">{needle ? "Nenhum favorito com esse nome." : "Nenhum GIF favorito ainda. Toque na estrela de um GIF, aqui ou no chat."}</p>
+        )}
         <div className="columns-2 gap-1.5">
-          {items?.map((g) => (
-            <button key={g.id} type="button" onClick={() => onPick(g)} className="press mb-1.5 block w-full overflow-hidden rounded-[10px] bg-cocoa-3" title={g.title}>
-              <img src={g.preview} alt={g.title} loading="lazy" className="w-full" style={{ aspectRatio: `${g.width} / ${g.height}` }} />
-            </button>
+          {list?.map((g) => (
+            <div key={g.id} className="group/gif relative mb-1.5 break-inside-avoid">
+              <button type="button" onClick={() => onPick(g)} className="press block w-full overflow-hidden rounded-[10px] bg-cocoa-3" title={g.title}>
+                <img src={g.preview} alt={g.title} loading="lazy" referrerPolicy="no-referrer" className="w-full" style={{ aspectRatio: `${g.width} / ${g.height}` }} />
+              </button>
+              <FavStar gif={g} />
+            </div>
           ))}
         </div>
       </div>
@@ -498,13 +572,9 @@ export function GifView({ a }: { a: Attachment }) {
   const h = a.height ?? 180;
   const scale = Math.min(1, 300 / w, 260 / h);
   return (
-    <img
-      src={a.url}
-      alt={a.name}
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      className="rounded-[12px] bg-cocoa-2"
-      style={{ width: Math.round(w * scale), maxWidth: "100%", aspectRatio: `${w} / ${h}` }}
-    />
+    <div className="group/gif relative max-w-full" style={{ width: Math.round(w * scale) }}>
+      <img src={a.url} alt={a.name} loading="lazy" referrerPolicy="no-referrer" className="w-full rounded-[12px] bg-cocoa-2" style={{ aspectRatio: `${w} / ${h}` }} />
+      <FavStar gif={{ url: a.url, title: a.name, preview: a.url, width: w, height: h }} />
+    </div>
   );
 }
