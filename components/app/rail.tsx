@@ -6,7 +6,7 @@ import { Plus } from "lucide-react";
 import { isUnread, useStore } from "@/lib/store";
 import { openModal, useRoute } from "@/lib/ui";
 import { ServerIcon } from "./bits";
-import { markServerRead, toggleServerMute, useSilence } from "./avisos";
+import { isChannelMuted, isServerMuted, markServerRead, muteItems, useSilence } from "./avisos";
 import { openContextMenu } from "./context-menu";
 
 /** Coluna da esquerda: casa (amigos e conversas) e a "estante" de servidores. */
@@ -21,7 +21,7 @@ export function ServerRail() {
   const voice = useStore((s) => s.voice);
 
   const homeActive = route.kind !== "server";
-  const dmUnread = dms.filter((d) => isUnread(d.id, d.last_message_id, reads)).length;
+  const dmUnread = dms.filter((d) => !isChannelMuted(silence, d.id) && isUnread(d.id, d.last_message_id, reads)).length;
 
   return (
     <nav aria-label="Servidores" className="shell-rail flex w-[72px] shrink-0 flex-col items-center gap-2 overflow-y-auto bg-cocoa-0 py-3">
@@ -37,8 +37,8 @@ export function ServerRail() {
         const s = servers[id];
         if (!s) return null;
         const active = route.kind === "server" && route.serverId === id;
-        const muted = silence.servers.includes(id);
-        const unread = !muted && s.channels.some((c) => c.type === "text" && !silence.channels.includes(c.id) && isUnread(c.id, c.last_message_id, reads));
+        const muted = isServerMuted(silence, id);
+        const unread = !muted && s.channels.some((c) => c.type === "text" && !isChannelMuted(silence, c.id) && isUnread(c.id, c.last_message_id, reads));
         const live = s.channels.some((c) => c.type === "voice" && (voice[c.id]?.length ?? 0) > 0);
         return (
           <RailItem
@@ -53,7 +53,7 @@ export function ServerRail() {
                 e,
                 [
                   { label: "Marcar como lida", onClick: () => markServerRead(id) },
-                  { label: muted ? "Tirar o silêncio do servidor" : "Silenciar servidor", onClick: () => toggleServerMute(id) },
+                  ...muteItems(e, "servidor", id),
                   { label: "Convidar pessoas", onClick: () => openModal({ kind: "invite", serverId: id }), sep: true },
                   { label: "Configurações do servidor", onClick: () => openModal({ kind: "server-settings", serverId: id }) },
                 ],
