@@ -9,7 +9,7 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any, Awaitable, Iterable
+from typing import Any, Awaitable, Callable, Iterable
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -49,6 +49,8 @@ class Hub:
         # o que cada um está jogando agora: a Steam tem preferência, depois o jogo que o app de Windows achou
         self.games: dict[int, dict[str, Any]] = {}
         self.steam_games: dict[int, dict[str, Any]] = {}
+        # chamado quando alguém começa um jogo diferente (routes/avisos_call.py avisa os amigos)
+        self.on_game_start: Callable[[int, str], None] | None = None
         self.app_games: dict[int, dict[str, Any]] = {}
         # o que cada um está ouvindo agora: a conta do Spotify ligada tem preferência, depois o app de Windows
         self.listening: dict[int, dict[str, Any]] = {}
@@ -129,6 +131,9 @@ class Hub:
         else:
             self.games.pop(user_id, None)
         await self.to_audience(user_id, "game", {"user_id": sid(user_id), "game": g})
+        name = g.get("name") if isinstance(g, dict) else ""
+        if name and self.on_game_start and name != (prev or {}).get("name"):
+            self.on_game_start(user_id, name)
 
     async def update_listening(self, user_id: int) -> None:
         """Recalcula o "ouvindo agora" da pessoa e avisa quem conhece ela, se mudou."""

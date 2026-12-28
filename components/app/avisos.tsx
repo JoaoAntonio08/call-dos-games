@@ -4,12 +4,12 @@ import { AutoStatusSettings } from "./auto-status";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { create } from "zustand";
-import { AtSign, Bell, MessageCircle, Play, Volume2, X } from "lucide-react";
+import { AtSign, Bell, Gamepad2, MessageCircle, Play, Volume2, X } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { alertPermission, systemAlert } from "@/lib/aviso-sistema";
 import { clientKind, markRead, nameInChannel, useStore } from "@/lib/store";
 import { toast, useRoute } from "@/lib/ui";
-import type { Media, Message, User } from "@/lib/types";
+import type { Me, Media, Message, User } from "@/lib/types";
 import { Avatar, Toggle } from "./bits";
 import { Barra } from "@/components/app/lista";
 
@@ -20,7 +20,7 @@ import { Barra } from "@/components/app/lista";
 /** O que fazer quando chega uma mensagem de um tipo. */
 export type AlertMode = "ambos" | "som" | "popup" | "nada";
 export type SoundId = "gota" | "cristal" | "bolha" | "arcade" | "sininho" | "classico";
-type Kind = "dm" | "mention" | "server" | "call";
+type Kind = "dm" | "mention" | "server" | "call" | "friend";
 
 interface Silence {
   /** legado: as versões antigas tinham só liga/desliga */
@@ -32,6 +32,8 @@ interface Silence {
   server: AlertMode;
   /** alguém abriu uma call vazia ou começou um minijogo */
   call: AlertMode;
+  /** um amigo começou um jogo no PC */
+  friend: AlertMode;
   dmSound: SoundId;
   serverSound: SoundId;
   /** 0 a 1 */
@@ -48,6 +50,7 @@ const DEFAULTS: Silence = {
   mention: "ambos",
   server: "ambos",
   call: "ambos",
+  friend: "ambos",
   dmSound: "cristal",
   serverSound: "gota",
   volume: 0.6,
@@ -61,7 +64,7 @@ function load(): Silence {
     const s = { ...DEFAULTS, ...saved };
     // quem tinha desligado os avisos na versão antiga continua sem aviso
     if (saved.enabled === false && !saved.dm) s.dm = s.mention = s.server = "nada";
-    for (const k of ["dm", "mention", "server", "call"] as const) if (!MODES.includes(s[k])) s[k] = DEFAULTS[k];
+    for (const k of ["dm", "mention", "server", "call", "friend"] as const) if (!MODES.includes(s[k])) s[k] = DEFAULTS[k];
     if (!(s.dmSound in SOUNDS)) s.dmSound = DEFAULTS.dmSound;
     if (!(s.serverSound in SOUNDS)) s.serverSound = DEFAULTS.serverSound;
     s.volume = Math.max(0, Math.min(1, Number(s.volume) || 0));
@@ -193,8 +196,8 @@ function pushPopup(p: Omit<Popup, "id" | "count">) {
 }
 const closePopup = (id: number) => usePopups.setState((s) => ({ list: s.list.filter((x) => x.id !== id) }));
 
-const KIND_LABEL: Record<Kind, string> = { dm: "Mensagem direta", mention: "Te mencionou", server: "Servidor", call: "Call" };
-const KIND_ICON = { dm: MessageCircle, mention: AtSign, server: Bell, call: Volume2 };
+const KIND_LABEL: Record<Kind, string> = { dm: "Mensagem direta", mention: "Te mencionou", server: "Servidor", call: "Call", friend: "Amigo jogando" };
+const KIND_ICON = { dm: MessageCircle, mention: AtSign, server: Bell, call: Volume2, friend: Gamepad2 };
 const LIFE = 6500;
 
 function PopupCard({ p, onOpen }: { p: Popup; onOpen: (p: Popup) => void }) {
@@ -364,13 +367,34 @@ export function MessageAlerts() {
     return () => window.removeEventListener("cdg:call-alert", on);
   }, [router]);
 
+  // um amigo começou um jogo no PC
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = (e as CustomEvent<{ game: string; by: User }>).detail;
+      const sil = useSilence.getState();
+      if (sil.friend === "nada" || useStore.getState().me?.status === "dnd") return;
+      if (soundOk(sil.friend)) playAlert(sil.serverSound, sil.volume);
+      if (!popupOk(sil.friend)) return;
+      const title = `${d.by.display_name} está jogando ${d.game}`;
+      const body = "Chama para jogar junto?";
+      const dm = useStore.getState().dms.find((x) => x.recipients.length === 1 && x.recipients[0].id === d.by.id);
+      const path = dm ? `/app/dm/${dm.id}` : "/app";
+      const inApp = () => pushPopup({ kind: "friend", channelId: `jogo-${d.by.id}`, title: `${d.by.display_name} está jogando`, where: d.game, body, path, avatar: d.by.avatar ?? null, accent: d.by.accent || "#5865f2", person: d.by.display_name });
+      const visible = document.hasFocus() && !document.hidden;
+      if (!visible && sil.osPopup) void systemAlert({ title, body, tag: `jogo-${d.by.id}`, path }, clientKind() === "mobile", (p) => router.push(p)).then((ok) => ok || inApp());
+      else inApp();
+    };
+    window.addEventListener("cdg:friend-playing", on);
+    return () => window.removeEventListener("cdg:friend-playing", on);
+  }, [router]);
+
   // com o app fechado vale o que o aparelho mandou: mudou silêncio ou o aviso de call, manda de novo
   useEffect(() => {
     let t: number | undefined;
     // ao abrir: a inscrição deste navegador passa para a sessão de agora
     void syncPush();
     const unsub = useSilence.subscribe((s, prev) => {
-      if (s.servers === prev.servers && s.channels === prev.channels && s.call === prev.call) return;
+      if (s.servers === prev.servers && s.channels === prev.channels && s.call === prev.call && s.friend === prev.friend) return;
       window.clearTimeout(t);
       t = window.setTimeout(() => void syncPush(), 800);
     });
@@ -448,6 +472,7 @@ const ROWS: { kind: Kind; title: string; hint: string }[] = [
   { kind: "mention", title: "Menções", hint: "Quando alguém escreve @seunome ou @todos num servidor." },
   { kind: "server", title: "Mensagens dos servidores", hint: "Qualquer mensagem nova nos canais que não estão silenciados." },
   { kind: "call", title: "Calls e minijogos", hint: "Quando alguém entra numa call vazia ou começa um minijogo. No máximo um aviso por call a cada 10 minutos." },
+  { kind: "friend", title: "Amigos jogando", hint: "Quando um amigo começa um jogo no PC. No máximo um aviso por jogo a cada 3 horas." },
 ];
 
 export function NotificationsTab() {
@@ -505,6 +530,7 @@ export function NotificationsTab() {
             <ModePicker value={sil[r.kind]} onChange={(m) => save({ [r.kind]: m })} label={r.title} />
           </div>
         ))}
+        <SharePlaying />
       </section>
 
       <section className="mb-8 space-y-4">
@@ -594,6 +620,32 @@ export function NotificationsTab() {
   );
 }
 
+/** O outro lado do "Amigos jogando": se os meus amigos ficam sabendo quando eu começo um jogo. */
+function SharePlaying() {
+  const on = useStore((s) => s.me?.share_playing !== false);
+  const [busy, setBusy] = useState(false);
+  const change = async (v: boolean) => {
+    setBusy(true);
+    try {
+      const me = await api<Me>("/me", { method: "PATCH", json: { share_playing: v } });
+      useStore.setState({ me });
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span>
+        <span className="block text-[14.5px] font-medium">Avisar meus amigos quando eu jogar</span>
+        <span className="block text-[12.5px] text-oat/45">Vale para os jogos que aparecem no seu perfil. Invisível, ninguém é avisado.</span>
+      </span>
+      <Toggle checked={on} disabled={busy} onChange={(v) => void change(v)} label="Avisar meus amigos quando eu jogar" />
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ avisos com o app fechado (Web Push) */
 
 interface CallAlert {
@@ -621,7 +673,7 @@ async function sendSub(sub: PushSubscription) {
   const j = sub.toJSON();
   const sil = useSilence.getState();
   await api("/push/inscrever", {
-    json: { endpoint: sub.endpoint, p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "", calls: sil.call !== "nada", muted_servers: sil.servers, muted_channels: sil.channels },
+    json: { endpoint: sub.endpoint, p256dh: j.keys?.p256dh ?? "", auth: j.keys?.auth ?? "", calls: sil.call !== "nada", friends: sil.friend !== "nada", muted_servers: sil.servers, muted_channels: sil.channels },
   });
 }
 

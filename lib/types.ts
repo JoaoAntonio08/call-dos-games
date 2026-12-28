@@ -44,6 +44,8 @@ export interface Me extends User {
   email: string | null;
   has_password: boolean;
   has_google: boolean;
+  /** avisa os amigos quando começa um jogo no PC */
+  share_playing?: boolean;
   /** admin da plataforma toda (vê o uso de todos os servidores) */
   platform_admin?: boolean;
 }

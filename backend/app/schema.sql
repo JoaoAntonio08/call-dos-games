@@ -979,3 +979,7 @@ CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
 -- o aviso no celular é do aparelho: a sessão acaba, ele para de chegar (NULL = inscrito antes desta coluna)
 ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS session_id BIGINT REFERENCES sessions(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS push_subscriptions_session ON push_subscriptions (session_id);
+
+-- "Fulano está jogando X" para os amigos: quem joga escolhe se avisa; cada aparelho escolhe se recebe com o app fechado
+ALTER TABLE users ADD COLUMN IF NOT EXISTS share_playing BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS friends BOOLEAN NOT NULL DEFAULT true;
