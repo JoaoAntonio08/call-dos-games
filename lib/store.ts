@@ -444,6 +444,18 @@ export function clientKind(): Client {
   return "web";
 }
 
+/** Devolve o objeto antigo quando o novo diz a mesma coisa. */
+export function keepSame<T extends object>(old: T, next: T): T {
+  const keys = new Set([...Object.keys(old), ...Object.keys(next)]) as Set<keyof T>;
+  for (const k of keys) if (old[k] !== next[k] && JSON.stringify(old[k]) !== JSON.stringify(next[k])) return next;
+  return old;
+}
+
+/** Guarda a resposta de /me sem redesenhar o que não mudou. */
+export function setMe(next: Me) {
+  useStore.setState((s) => ({ me: s.me ? keepSame(s.me, next) : next }));
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function handleEvent(t: string, d: any) {
   switch (t) {
@@ -456,10 +468,12 @@ function handleEvent(t: string, d: any) {
       });
       break;
     case "user_update":
-      set((s) => ({
-        users: { ...s.users, [d.id]: d },
-        me: s.me && s.me.id === d.id ? { ...s.me, ...d, status: s.me.status } : s.me,
-      }));
+      // o servidor confirma em dobro (resposta e evento): o que já está igual não redesenha a tela
+      set((s) => {
+        const known = s.users[d.id];
+        const me = s.me && s.me.id === d.id ? keepSame(s.me, { ...s.me, ...d, status: s.me.status }) : s.me;
+        return { ...(known && keepSame(known, d) === known ? {} : { users: { ...s.users, [d.id]: d } }), me };
+      });
       break;
     case "relation":
       set((s) => {

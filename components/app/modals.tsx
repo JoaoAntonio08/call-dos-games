@@ -8,16 +8,16 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
-import { logout, useStore } from "@/lib/store";
+import { logout, setMe, useStore } from "@/lib/store";
 import { ask, closeModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
 import { withServerLook, type AchievementTrack, type Achievements, type Flair, type Me, type Rarity, type SecretAchievement, type Server } from "@/lib/types";
-import { BADGES, bannerClass, cardLookOf, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass } from "@/lib/badges";
+import { BADGES, cardLookOf, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, ringClass } from "@/lib/badges";
 import { MemberRow } from "./members";
 import { BadgeIcon, BadgeRow, Plate } from "./badges";
-import { ProfileEffect, RarityTag, RewardPreview } from "./flair";
+import { ProfileEffect, RarityTag, RewardPreview, SecretBadge } from "./flair";
 import { ShortcutsTab } from "./shortcuts";
-import { ThemeSong } from "./profile";
+import { CardBanner, ThemeSong } from "./profile";
 import { GuideEditor, GuideModal } from "./guia";
 import { orderedPages, savePages } from "./sidebars";
 import { LojaTab } from "./loja";
@@ -1406,6 +1406,24 @@ function FlairSection() {
     `press inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] disabled:cursor-not-allowed disabled:opacity-45 ${on ? "bg-ember text-white" : "bg-cocoa-0 text-oat/70 hover:text-oat"}`;
   return (
     <Section title="Enfeites de conquista" hint="A cor do pontinho é a raridade. Ganhe mais em Configurações → Conquistas.">
+      {!!data?.secrets?.length && (
+        <div className="mb-3">
+          <p className="mb-1.5 text-[13px] text-oat/60">Selo de conquista secreta, ao lado do seu nome</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" aria-pressed={!me.secret_badge} onClick={() => void save({ secret_badge: "" })} className={chip(!me.secret_badge)}>
+              Nenhum
+            </button>
+            {data.secrets.map((s) => {
+              const on = me.secret_badge?.code === s.code;
+              return (
+                <button key={s.code} type="button" aria-pressed={on} onClick={() => void save({ secret_badge: s.code })} className={chip(on)}>
+                  <Sparkles className="size-3.5" aria-hidden /> {s.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {FLAIR_SLOTS.map(({ slot, title, options }) => {
         // secreta ou especial que você ainda não tem nem aparece
         const visible = options.filter((o) => unlocked.has(`${slot}:${o.value}`) || !o.secret);
@@ -1453,7 +1471,7 @@ function useSaveMe() {
   return async (patch: Record<string, unknown>) => {
     try {
       const me = await api<Me>("/me", { method: "PATCH", json: patch });
-      useStore.setState({ me });
+      setMe(me);
       return true;
     } catch (e) {
       toast(errorText(e));
@@ -1474,7 +1492,7 @@ function ProfileTab() {
     setBusy(kind);
     try {
       const out = file ? await upload<Me>(`/me/${kind}`, file) : await api<Me>(`/me/${kind}`, { method: "DELETE" });
-      useStore.setState({ me: out });
+      setMe(out);
     } catch (e) {
       toast(errorText(e));
     }
@@ -1683,18 +1701,12 @@ function ProfileTab() {
       <div className="lg:sticky lg:top-0 lg:self-start">
         <p className="label mb-3 text-oat/40">Prévia</p>
         <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: look.ring ?? "var(--color-cocoa-0)", background: look.bg }}>
-          {look.fullImage && me.banner && (
-            <>
-              <AnimImg media={me.banner} alt="" className="absolute inset-0 size-full object-cover" play />
-              <span className="absolute inset-0" style={{ background: look.overlay }} />
-            </>
-          )}
+          <CardBanner user={me} height={100} />
           <ProfileEffect id={me.flair?.effect} />
-          <div className={`relative h-[100px] ${look.fullImage ? "" : bannerClass(me)}`} style={{ background: look.fullImage ? "transparent" : look.bannerBg }}>
-            {me.banner && !look.fullImage && !look.hideBanner && <AnimImg media={me.banner} alt="" className="size-full object-cover" play />}
+          <div className="relative h-[100px]">
             {me.theme_song && <ThemeSong key={me.theme_song.video_id + me.theme_song.start} song={me.theme_song} autoplay={false} />}
           </div>
-          <div className="px-4 pb-4">
+          <div className="relative px-4 pb-4">
             <span className={`-mt-10 inline-block rounded-full p-1.5 ${ringClass(me)}`} style={{ background: look.ring ?? "var(--color-cocoa-0)" }}>
               <Avatar name={f.display_name || me.display_name} avatar={me.avatar} accent={me.accent} size={72} status={me.status} play deco={me.flair?.deco} />
             </span>
@@ -1703,6 +1715,7 @@ function ProfileTab() {
             <div className={`relative mt-2 rounded-[14px] p-3 ${look.panel}`}>
               <p className={`font-display text-[22px] font-semibold leading-tight ${nameStyle(me).className}`} style={{ ...nameStyle(me).style, color: me.name_color || undefined }}>
                 {f.display_name || " "}
+                <SecretBadge badge={me.secret_badge} className="ml-2 -translate-y-0.5" />
               </p>
               <p className="text-[13px] text-oat/55">
                 @{me.username}

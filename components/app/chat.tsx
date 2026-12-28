@@ -161,7 +161,10 @@ export function CallChat({ channel, server }: { channel: Channel; server: Server
 function MessageList({ channelId, server, channel, dm }: { channelId: string; server?: Server; channel?: Channel; dm?: Dm }) {
   const items = useStore((s) => s.messages[channelId]?.items) ?? EMPTY;
   const state = useStore((s) => s.messages[channelId]);
-  const me = useStore((s) => s.me)!;
+  // só o que as mensagens usam: com o perfil inteiro aqui, trocar uma cor refazia a conversa toda e travava o app
+  const myId = useStore((s) => s.me!.id);
+  const myUsername = useStore((s) => s.me!.username);
+  const me = useMemo(() => ({ id: myId, username: myUsername }), [myId, myUsername]);
   const ref = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const prevHeight = useRef(0);
@@ -371,7 +374,7 @@ const MessageItem = memo(function MessageItem({
 }: {
   msg: Message;
   grouped: boolean;
-  me: User;
+  me: Pick<User, "id" | "username">;
   emojis: CustomEmoji[];
   members?: Member[];
   serverId?: string;

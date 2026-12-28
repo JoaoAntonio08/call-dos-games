@@ -76,17 +76,9 @@ export function ProfilePopover() {
   return (
     <Popover anchor={profile.rect} onClose={closeProfile} side="right" className="w-[320px]">
       <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: look.ring ?? "var(--color-cocoa-0)", background: look.bg }}>
-        {/* imagem no cartão inteiro: o banner vira o fundo e a cor do tema faz a vinheta */}
-        {look.fullImage && u.banner && (
-          <>
-            <AnimImg media={u.banner} alt="" className="absolute inset-0 size-full object-cover" play />
-            <span className="absolute inset-0" style={{ background: look.overlay }} />
-          </>
-        )}
+        <CardBanner user={u} height={112} />
         <ProfileEffect id={u.flair?.effect} />
-        {/* banner: imagem ou faixa na cor do perfil */}
-        <div className={`relative h-[112px] ${look.fullImage ? "" : bannerClass(u)}`} style={{ background: look.fullImage ? "transparent" : look.bannerBg }}>
-          {u.banner && !look.fullImage && !look.hideBanner && <AnimImg media={u.banner} alt="" className="size-full object-cover" play />}
+        <div className="relative h-[112px]">
           {u.theme_song && <ThemeSong song={u.theme_song} />}
         </div>
         <div className="relative px-4 pb-4">
@@ -189,6 +181,22 @@ export function ProfilePopover() {
 }
 
 /**
+ * Banner do cartão: faixa no topo ou, conforme o estilo, o fundo do cartão todo. A imagem é sempre a mesma no lugar
+ * (só muda de tamanho): trocar de estilo não carrega nem abre de novo um GIF de vários MB.
+ */
+export function CardBanner({ user: u, height }: { user: User; height: number }) {
+  const look = cardLookOf(u);
+  return (
+    <>
+      <span className={`absolute inset-x-0 top-0 block overflow-hidden ${look.fullImage ? "" : bannerClass(u)}`} style={{ height: look.fullImage ? "100%" : height, background: look.fullImage ? undefined : look.bannerBg }}>
+        {u.banner && !look.hideBanner && <AnimImg media={u.banner} alt="" className="absolute inset-0 size-full object-cover" play />}
+      </span>
+      {look.fullImage && <span className="absolute inset-0" style={{ background: look.overlay }} />}
+    </>
+  );
+}
+
+/**
  * Tema musical: um trecho de até 1 minuto do YouTube, tocado só aqui, enquanto o cartão está aberto.
  * Quem não quer ouvir desliga em Voz e vídeo > Sons; o volume é o mesmo dos sons de entrada.
  */
@@ -218,7 +226,10 @@ function ThemeSongPlayer({ song, autoplay = true, joinVolume }: ThemeSongProps &
     let stop: number | undefined;
     const el = document.createElement("div");
     host.current.appendChild(el);
-    loadApi()
+    // o cartão aparece primeiro e a música vem logo depois: montar o player junto dava uma travada
+    const settled = new Promise((ok) => window.setTimeout(ok, 350));
+    settled
+      .then(() => loadApi())
       .then((YT) => {
         if (dead) return;
         player.current = new YT.Player(el, {
@@ -261,7 +272,7 @@ function ThemeSongPlayer({ song, autoplay = true, joinVolume }: ThemeSongProps &
         type="button"
         onClick={() => setWanted((w) => !w)}
         aria-label={wanted ? "Parar o tema musical" : "Tocar o tema musical"}
-        className="press flex min-w-0 items-center gap-1.5 rounded-full bg-black/45 py-1 pl-1.5 pr-2.5 text-[12px] font-semibold text-white backdrop-blur-md hover:bg-black/60"
+        className="press flex min-w-0 items-center gap-1.5 rounded-full bg-black/60 py-1 pl-1.5 pr-2.5 text-[12px] font-semibold text-white hover:bg-black/75"
       >
         <span className="grid size-5 shrink-0 place-items-center rounded-full bg-white/15">{wanted ? <Pause className="size-3" /> : <Play className="size-3" />}</span>
         <Music2 className={`size-3.5 shrink-0 ${playing ? "animate-pulse" : "opacity-70"}`} aria-hidden />

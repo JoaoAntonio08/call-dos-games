@@ -18,8 +18,10 @@ import type { Client } from "@/lib/store";
  */
 export function AnimImg({ media, alt, className = "", play }: { media: Media; alt: string; className?: string; play?: boolean }) {
   if (!media.animated) return <img src={media.url} alt={alt} className={className} draggable={false} />;
+  // com "absolute" vindo de fora, somar "relative" ganharia dele e a imagem perderia o tamanho do pai
+  const placed = /(^|\s)(absolute|fixed)(\s|$)/.test(className);
   return (
-    <span className={`anim-swap relative block ${play ? "playing" : ""} ${className}`}>
+    <span className={`anim-swap ${placed ? "" : "relative"} block ${play ? "playing" : ""} ${className}`}>
       <img src={media.still} alt={alt} className="still-when-anim size-full object-cover" draggable={false} />
       <img src={media.url} alt="" aria-hidden className="anim absolute inset-0 size-full object-cover" draggable={false} loading="lazy" />
     </span>
