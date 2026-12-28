@@ -117,4 +117,14 @@ export function liveEffects(ev: ThemedEvent | null, calm: boolean): Set<EffectId
 }
 
 /** O evento que está na tela agora (o shell escolhe; os efeitos leem daqui). */
-export const useActiveEvent = create<{ event: ThemedEvent | null; effects: Set<EffectId> }>(() => ({ event: null, effects: new Set() }));
+export const useActiveEvent = create<{ event: ThemedEvent | null; effects: Set<EffectId>; dates: string[] }>(() => ({ event: null, effects: new Set(), dates: [] }));
+
+/** Datas do calendário valendo hoje para esta pessoa ("natal", "mentira"…), mesmo que um evento de servidor esteja na frente. */
+export function liveDates(list: ThemedEvent[], prefs: Pick<EventPrefs, "app" | "hidden">, today = todayBR()): string[] {
+  if (!prefs.app) return [];
+  return list.flatMap((e) => {
+    const id = e.scope === "app" && isLive(e, today) && !prefs.hidden.includes(e.id) ? /^app:(.+)-\d{4}$/.exec(e.id)?.[1] : undefined;
+    return id ? [id] : [];
+  });
+}
+export const useDateLive = (id: string) => useActiveEvent((s) => s.dates.includes(id));

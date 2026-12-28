@@ -655,6 +655,7 @@ function handleEvent(t: string, d: any) {
     case "call_alert":
     case "friend_playing":
     case "salva":
+    case "selo":
       window.dispatchEvent(new CustomEvent(`cdg:${t.replace("_", "-")}`, { detail: d }));
       break;
   }

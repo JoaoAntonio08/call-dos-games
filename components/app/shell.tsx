@@ -16,6 +16,8 @@ import { appEventsFor } from "@/lib/eventos-app";
 import { watchAway } from "@/lib/longe";
 import { serverEvents } from "@/lib/eventos-servidor";
 import { EventBanner, EventLayer } from "./efeitos";
+import { SeloAlert } from "./selos";
+import { TroteBar } from "./trote";
 import { ServerRail } from "./rail";
 import { HomeSidebar, ServerSidebar } from "./sidebars";
 import { UserBar, VoiceBar } from "./user-bar";
@@ -231,6 +233,7 @@ export function Shell() {
 
       <main className="shell-main flex min-w-0 flex-1 flex-col bg-cocoa-3">
         <EventBanner />
+        <TroteBar />
         <UpdateBanner />
         {!connected && (
           <div className="bg-honey/90 px-4 py-1.5 text-center text-[12.5px] font-semibold text-cocoa-0">Reconectando ao servidor da turma…</div>
@@ -264,6 +267,7 @@ export function Shell() {
         <UserMenu />
         <HypeAlert />
         <EventLayer events={appEvents} />
+        <SeloAlert />
         <GameInviteAlert />
         <StreamInviteAlert />
         <ControleHost />

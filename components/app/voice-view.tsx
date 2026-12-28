@@ -1,5 +1,6 @@
 "use client";
 
+import { Gorro, useShownName } from "./trote";
 import { comboOf, keysOf, matches } from "@/lib/shortcuts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -184,9 +185,11 @@ function InsideAvatar({ id }: { id: string }) {
   const u = useUser(id);
   if (!u) return null;
   return (
-    <span className="rounded-full ring-4 ring-cocoa-1">
-      <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={52} />
-    </span>
+    <Gorro size={52}>
+      <span className="block rounded-full ring-4 ring-cocoa-1">
+        <Avatar name={u.display_name} avatar={u.avatar} accent={u.accent} size={52} className="block!" />
+      </span>
+    </Gorro>
   );
 }
 
@@ -680,7 +683,7 @@ function PipButton() {
 function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serverId?: string }) {
   const v = useVoice();
   const user = useUser(peer.identity);
-  const name = useNameInServer(serverId, peer.identity, peer.name);
+  const name = useShownName(serverId, peer.identity, useNameInServer(serverId, peer.identity, peer.name));
   const avatar = user?.avatar ?? peer.meta.avatar ?? null;
   const accent = user?.accent ?? peer.meta.accent ?? "#5865f2";
   const vol = v.voiceVol[peer.identity] ?? 1;
@@ -697,7 +700,9 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
         <TrackVideo track={peer.camera} mirror={peer.isLocal} className="size-full" />
       ) : (
         <div className="grid size-full place-items-center">
-          <Avatar name={name} avatar={avatar} accent={accent} size={compact ? 44 : 84} play={peer.speaking} ring={peer.speaking ? "var(--color-moss)" : undefined} />
+          <Gorro size={compact ? 44 : 84}>
+            <Avatar name={name} avatar={avatar} accent={accent} size={compact ? 44 : 84} play={peer.speaking} ring={peer.speaking ? "var(--color-moss)" : undefined} />
+          </Gorro>
         </div>
       )}
       {away && (

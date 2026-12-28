@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { lighter } from "@/lib/aparencia";
-import { EFFECTS, liveEffects, pickEvent, useActiveEvent, useEventPrefs, type EffectId, type ThemedEvent } from "@/lib/efeitos";
+import { EFFECTS, liveDates, liveEffects, pickEvent, useActiveEvent, useEventPrefs, type EffectId, type ThemedEvent } from "@/lib/efeitos";
 import { isAway } from "@/lib/longe";
 import { api, errorText } from "@/lib/api";
 import { toast } from "@/lib/ui";
@@ -288,6 +288,11 @@ export function EventLayer({ events }: { events: ThemedEvent[] }) {
     useActiveEvent.setState({ event: ev, effects: liveEffects(ev, prefs.calm) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evKey, effKey]);
+
+  const dates = liveDates(events, prefs).join(",");
+  useEffect(() => {
+    useActiveEvent.setState({ dates: dates ? dates.split(",") : [] });
+  }, [dates]);
 
   // cores do evento: destaque e vidro do app (some sozinho quando o evento acaba ou é desligado)
   useEffect(() => {

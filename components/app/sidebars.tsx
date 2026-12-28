@@ -1,5 +1,6 @@
 "use client";
 
+import { Gorro, useShownName } from "./trote";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -758,7 +759,7 @@ function VoiceMemberRow({ m, serverId }: { m: VoiceMember; serverId: string }) {
   const server = useStore((s) => s.servers[serverId]);
   const game = useStore((s) => s.games[m.user_id]);
   const speaking = v.call.peers.find((p) => p.identity === m.user_id)?.speaking;
-  const name = useNameInServer(serverId, m.user_id);
+  const name = useShownName(serverId, m.user_id, useNameInServer(serverId, m.user_id));
   if (!user) return null;
   // você pode se arrastar para outra sala; admin arrasta os outros
   const canDrag = m.user_id === me?.id || canModerate(server, me?.id, m.user_id);
@@ -772,7 +773,9 @@ function VoiceMemberRow({ m, serverId }: { m: VoiceMember; serverId: string }) {
         title={game ? `Jogando ${game.name}` : undefined}
         className="group flex h-8 w-full items-center gap-2 rounded-[8px] px-1.5 text-left text-[13.5px] text-oat/70 hover:bg-cocoa-3 hover:text-oat"
       >
-        <Avatar name={name} avatar={user.avatar} accent={user.accent} size={22} ring={speaking ? "var(--color-moss)" : undefined} />
+        <Gorro size={22}>
+          <Avatar name={name} avatar={user.avatar} accent={user.accent} size={22} ring={speaking ? "var(--color-moss)" : undefined} />
+        </Gorro>
         <span className="min-w-0 flex-1 truncate">{name}</span>
         {m.away && <Clock className="size-3.5 text-honey" aria-label="Já volto" />}
         {m.stream && <span className="rounded-[5px] bg-rust px-1 text-[9.5px] font-bold uppercase tracking-wide text-oat">ao vivo</span>}

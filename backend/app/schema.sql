@@ -1035,3 +1035,13 @@ CREATE TABLE IF NOT EXISTS played_games (
     last_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, key)
 );
+
+-- selo de participação: 10 minutos de call acompanhado durante uma data (app/selos.py)
+CREATE TABLE IF NOT EXISTS event_badges (
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    event      TEXT NOT NULL,
+    year       INT NOT NULL,
+    seconds    INT NOT NULL DEFAULT 0,
+    earned_at  TIMESTAMPTZ,
+    PRIMARY KEY (user_id, event, year)
+);
