@@ -364,7 +364,7 @@ export function MessageAlerts() {
       const chName = server?.channels.find((c) => c.id === m.channel_id)?.name ?? "canal";
       const where = dm ? KIND_LABEL.dm : `${kind === "mention" ? "Te mencionou · " : ""}#${chName} · ${server?.name ?? ""}`;
       const path = dm ? `/app/dm/${m.channel_id}` : `/app/s/${server?.id}/${m.channel_id}`;
-      const body = (m.content || (m.attachments?.length ? "📎 Anexo" : "Mensagem nova")).slice(0, 180);
+      const body = (m.content || m.forward?.text || (m.attachments?.length ? "📎 Anexo" : "Mensagem nova")).slice(0, 180);
       const { avatar, accent } = m.author;
       const inApp = () => pushPopup({ kind, channelId: m.channel_id, title, where, body, path, avatar: avatar ?? null, accent: accent || "#5865f2" });
       // app minimizado ou em outra janela: aviso do sistema (o som já tocou aqui, ele vem sem som)

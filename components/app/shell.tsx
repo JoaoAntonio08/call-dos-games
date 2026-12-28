@@ -21,6 +21,7 @@ import { HomeSidebar, ServerSidebar } from "./sidebars";
 import { UserBar, VoiceBar } from "./user-bar";
 import { ChatView } from "./chat";
 import { FriendsView } from "./friends";
+import { ForwardHost, SavedView } from "./salvas";
 import { VoiceView } from "./voice-view";
 import { HallView } from "./hall";
 import { ShowsView } from "./shows";
@@ -97,7 +98,7 @@ export function Shell() {
   }, [route, dm, dms.length, router]);
 
   // fecha a gaveta (celular) ao navegar
-  const navSpot = route.kind === "server" ? (route.channelId ?? route.page) : route.kind === "dm" ? route.id : "";
+  const navSpot = route.kind === "server" ? (route.channelId ?? route.page) : route.kind === "dm" ? route.id : (route.page ?? "");
   useEffect(() => {
     useUI.setState({ navOpen: false });
   }, [route.kind, navSpot]);
@@ -187,6 +188,7 @@ export function Shell() {
   }, [channel, server, dm, page]);
 
   let main: React.ReactNode = <FriendsView />;
+  if (route.kind === "home" && route.page === "salvas") main = <SavedView />;
   if (route.kind === "dm" && dm) main = <ChatView channelId={dm.id} dm={dm} />;
   if (channel?.type === "text") main = <ChatView channelId={channel.id} server={server} channel={channel} />;
   if (channel?.type === "voice" && server) main = <VoiceView channel={channel} server={server} />;
@@ -200,7 +202,7 @@ export function Shell() {
 
   const members = server && channel?.type === "text" && showMembers;
   // cada tela tem sua rede de proteção: se uma quebrar, a call (que mora acima) não cai junto
-  const screenKey = route.kind === "server" ? `s:${route.serverId}:${route.channelId ?? route.page ?? ""}` : route.kind === "dm" ? `d:${route.id}` : route.kind;
+  const screenKey = route.kind === "server" ? `s:${route.serverId}:${route.channelId ?? route.page ?? ""}` : route.kind === "dm" ? `d:${route.id}` : `h:${route.page ?? ""}`;
   // modo foco só vale na tela da call
   const focus = focusOn && channel?.type === "voice";
 
@@ -214,7 +216,7 @@ export function Shell() {
         <ServerRail />
         <div className="shell-side flex w-[248px] flex-col bg-cocoa-2">
           <ScreenGuard resetKey={screenKey}>
-            {server ? <ServerSidebar server={server} activeId={channel?.id ?? null} page={page} /> : <HomeSidebar activeDm={dm?.id ?? null} />}
+            {server ? <ServerSidebar server={server} activeId={channel?.id ?? null} page={page} /> : <HomeSidebar activeDm={dm?.id ?? null} page={route.kind === "home" ? route.page : undefined} />}
             {server && <GuideAuto server={server} />}
           </ScreenGuard>
           <ScreenGuard compact>
@@ -278,6 +280,7 @@ export function Shell() {
         <MusicReporter />
         <AutoStatus />
         <Modals />
+        <ForwardHost />
         <WhatsNew />
         <ShortcutsHost />
         <FirstSteps />

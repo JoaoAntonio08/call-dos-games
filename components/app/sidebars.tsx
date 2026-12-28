@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellOff, CalendarDays, Compass, EyeOff, ChevronDown, ChevronRight, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
+import { BellOff, Bookmark, CalendarDays, Compass, EyeOff, ChevronDown, ChevronRight, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, useUI, type ServerPage } from "@/lib/ui";
@@ -24,7 +24,7 @@ import { ActivityIcon, activityLine } from "./friends";
 /* início: amigos e conversas diretas                                  */
 /* ------------------------------------------------------------------ */
 
-export function HomeSidebar({ activeDm }: { activeDm: string | null }) {
+export function HomeSidebar({ activeDm, page }: { activeDm: string | null; page?: "salvas" }) {
   const dms = useStore((s) => s.dms);
   const reads = useStore((s) => s.reads);
   const pending = useStore((s) => s.friends.filter((f) => f.relation === "incoming").length);
@@ -39,10 +39,16 @@ export function HomeSidebar({ activeDm }: { activeDm: string | null }) {
       <div className="px-2">
         <Link
           href="/app"
-          className={`flex h-10 items-center gap-3 rounded-[10px] px-2.5 text-[14.5px] font-semibold ${!activeDm ? "bg-cocoa-4 text-oat" : "text-oat/60 hover:bg-cocoa-3 hover:text-oat"}`}
+          className={`flex h-10 items-center gap-3 rounded-[10px] px-2.5 text-[14.5px] font-semibold ${!activeDm && !page ? "bg-cocoa-4 text-oat" : "text-oat/60 hover:bg-cocoa-3 hover:text-oat"}`}
         >
           <Users className="size-[18px]" /> Amigos
           {pending > 0 && <span className="ml-auto rounded-full bg-rust px-1.5 text-[11px] font-bold">{pending}</span>}
+        </Link>
+        <Link
+          href="/app/salvas"
+          className={`flex h-10 items-center gap-3 rounded-[10px] px-2.5 text-[14.5px] font-semibold ${page === "salvas" ? "bg-cocoa-4 text-oat" : "text-oat/60 hover:bg-cocoa-3 hover:text-oat"}`}
+        >
+          <Bookmark className="size-[18px]" /> Salvas
         </Link>
         {(
           [

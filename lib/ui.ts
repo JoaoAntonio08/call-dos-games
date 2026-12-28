@@ -2,6 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { create } from "zustand";
+import type { Message } from "./types";
 
 /** Estado de interface que não vai para o servidor: modais, cartão de perfil, painel de membros. */
 interface UI {
@@ -26,6 +27,8 @@ interface UI {
   /** esconde servidores e canais para a call ocupar a tela */
   focus: boolean;
   toast: { id: number; text: string } | null;
+  /** mensagem sendo encaminhada: a janela de escolher para onde */
+  forward: Message | null;
   /** pergunta aberta (no lugar do confirm/prompt do navegador) */
   ask: (AskOptions & { resolve: (ok: boolean) => void }) | null;
 }
@@ -55,6 +58,7 @@ export const useUI = create<UI>(() => ({
   profile: null,
   userMenu: null,
   modal: null,
+  forward: null,
   ask: null,
   showMembers: true,
   membersSheet: false,
@@ -125,7 +129,7 @@ if (typeof window !== "undefined") {
 
 export type ServerPage = "hall" | "lista" | "noites" | "retro" | "fantasy" | "guia";
 export type Route =
-  | { kind: "home" }
+  | { kind: "home"; page?: "salvas" }
   | { kind: "dm"; id: string }
   | { kind: "server"; serverId: string; channelId: string | null; page?: ServerPage };
 
@@ -137,7 +141,7 @@ export function useRoute(): Route {
     if (slug[2] === "hall" || slug[2] === "lista" || slug[2] === "noites" || slug[2] === "retro" || slug[2] === "fantasy" || slug[2] === "guia") return { kind: "server", serverId: slug[1], channelId: null, page: slug[2] };
     return { kind: "server", serverId: slug[1], channelId: slug[2] ?? null };
   }
-  return { kind: "home" };
+  return slug[0] === "salvas" ? { kind: "home", page: "salvas" } : { kind: "home" };
 }
 
 // só em desenvolvimento: deixa o estado da tela à mão para os testes automáticos

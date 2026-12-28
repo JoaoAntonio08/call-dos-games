@@ -523,7 +523,7 @@ function Drawer({ title, onClose, children }: { title: React.ReactNode; onClose:
   );
 }
 
-function ResultCard({ m, onJump, extra, words }: { m: Message; onJump: () => void; extra?: React.ReactNode; words?: string[] }) {
+export function ResultCard({ m, onJump, extra, words, where }: { m: Message; onJump: () => void; extra?: React.ReactNode; words?: string[]; where?: string }) {
   const a = m.author;
   return (
     <div className="group rounded-[12px] bg-cocoa-2 p-3">
@@ -531,6 +531,7 @@ function ResultCard({ m, onJump, extra, words }: { m: Message; onJump: () => voi
         {a && <Avatar name={a.display_name} avatar={a.avatar} accent={a.accent} size={22} />}
         <span className="min-w-0 truncate text-[13.5px] font-semibold">{a?.display_name ?? "Alguém que saiu"}</span>
         <span className="shrink-0 text-[11.5px] text-oat/40">{stampOf(m.created_at)}</span>
+        {where && <span className="min-w-0 truncate text-[11.5px] text-oat/40">· {where}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-1">{extra}</span>
       </div>
       {m.kind === "poll" && m.poll ? (
@@ -540,6 +541,7 @@ function ResultCard({ m, onJump, extra, words }: { m: Message; onJump: () => voi
       ) : (
         m.content && <p className="line-clamp-4 whitespace-pre-wrap break-words text-[14px] leading-[1.45] text-oat/85">{highlight(m.content, words)}</p>
       )}
+      {m.forward?.text && <p className="mt-1 line-clamp-4 whitespace-pre-wrap break-words border-l-[3px] border-oat/15 pl-2.5 text-[13.5px] leading-[1.45] text-oat/70">{highlight(m.forward.text, words)}</p>}
       {m.attachments.length > 0 && (
         <p className="mt-1 flex items-center gap-1.5 text-[12.5px] text-oat/50">
           {m.attachments.some((x) => x.mime.startsWith("image/")) ? <ImageIcon className="size-3.5" /> : m.attachments.some(isVoiceNote) ? <Mic className="size-3.5" /> : <Link2 className="size-3.5" />}
