@@ -7,8 +7,10 @@ import ipaddress
 import json
 import socket
 import ssl
+import threading
+import time
 from dataclasses import dataclass
-from urllib.parse import urlparse, urlunsplit
+from urllib.parse import urldefrag, urljoin, urlparse, urlunsplit
 
 MAX_RESPONSE = 64 * 1024
 
@@ -25,6 +27,8 @@ class PublicTarget:
 class OutboundResponse:
     status: int
     content: bytes
+    content_type: str = ""
+    url: str = ""
 
     def json(self):
         return json.loads(self.content)
@@ -62,7 +66,7 @@ def public_https_target(url: str) -> PublicTarget:
     if not addresses or None in addresses:
         raise ValueError("callback resolveu para endereço não público")
     path = urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
-    return PublicTarget(host=host, ip=sorted(addresses)[0], port=port, path=path)
+    return PublicTarget(host=host, ip=min(addresses, key=lambda a: (":" in a, a)), port=port, path=path)
 
 
 class PinnedHTTPSConnection(http.client.HTTPSConnection):
@@ -93,3 +97,61 @@ def post_public_https(url: str, payload: bytes, headers: dict[str, str], timeout
         return OutboundResponse(response.status, content)
     finally:
         connection.close()
+
+
+def _cut(sock: socket.socket) -> None:
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def get_public_https(
+    url: str, limit: int, *, headers: dict[str, str], deadline: float = 8, redirects: int = 3, cut: bool = False, limits: dict[str, int] | None = None,
+) -> OutboundResponse:
+    """GET limitado em tamanho e em tempo total. Cada redirecionamento passa de novo por toda a validação do endereço.
+
+    cut: em vez de recusar o que passa do limite, fica com o começo (HTML: o cabeçalho vem primeiro). limits: teto por tipo de conteúdo.
+    """
+    end = time.monotonic() + deadline
+    for _ in range(redirects + 1):
+        url = urldefrag(url).url
+        target = public_https_target(url)
+        left = end - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("tempo esgotado")
+        connection = PinnedHTTPSConnection(target, left)
+        watch = None
+        try:
+            connection.connect()
+            # o timeout do socket vale por leitura; quem responde um byte por vez é cortado aqui
+            watch = threading.Timer(max(0.01, end - time.monotonic()), _cut, (connection.sock,))
+            watch.daemon = True
+            watch.start()
+            connection.request("GET", target.path, headers={"Accept-Encoding": "identity", **headers})
+            response = connection.getresponse()
+            if response.status in (301, 302, 303, 307, 308):
+                url = urljoin(url, response.headers.get("Location") or "")
+                continue
+            if response.headers.get("Content-Encoding", "identity") != "identity":
+                raise ValueError("resposta comprimida sem pedir")
+            kind = response.headers.get("Content-Type", "")
+            ceiling = (limits or {}).get(kind.split(";")[0].strip().lower(), limit)
+            body = bytearray()
+            while len(body) <= ceiling:
+                if time.monotonic() >= end:
+                    raise TimeoutError("tempo esgotado")
+                chunk = response.read1(min(64 * 1024, ceiling + 1 - len(body)))
+                if not chunk:
+                    break
+                body += chunk
+            if time.monotonic() >= end:
+                raise TimeoutError("tempo esgotado")
+            if len(body) > ceiling and not (cut and kind.lower().startswith(("text/html", "application/xhtml"))):
+                raise ValueError("resposta excedeu o limite")
+            return OutboundResponse(response.status, bytes(body[:ceiling]), kind, url)
+        finally:
+            if watch:
+                watch.cancel()
+            connection.close()
+    raise ValueError("redirecionamentos demais")

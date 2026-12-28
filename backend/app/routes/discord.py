@@ -42,6 +42,7 @@ CDN_HOSTS = {"cdn.discordapp.com", "media.discordapp.net", urlparse(API).hostnam
 # imagens de cartões (embeds) de sites de fora passam pelo proxy do Discord nestes endereços
 PROXY_HOSTS = frozenset({"images-ext-1.discordapp.net", "images-ext-2.discordapp.net"})
 MAX_EMBEDS = 4
+MAX_RECENT = 300
 # figurinha do Discord: 1 PNG, 2 APNG, 4 GIF (3 é Lottie, que não dá para mostrar como imagem)
 STICKER_EXT = {1: "png", 2: "png", 4: "gif"}
 
@@ -85,6 +86,8 @@ class _Ponte:
         # quem está nas calls do Discord: servidor -> pessoa -> estado (canal, nome, foto, mudo, sem som, bot)
         self.voice: dict[str, dict[str, dict]] = {}
         self.locks: dict[int, asyncio.Lock] = {}
+        # mensagem do Discord -> a daqui (só as últimas: serve para a prévia que chega depois)
+        self.recent: dict[str, asyncio.Future] = {}
         self.queue: asyncio.Queue = asyncio.Queue(maxsize=QUEUE_CAPACITY)
         self.workers: list[asyncio.Task] = []
         self.active = 0
@@ -384,6 +387,10 @@ def _dispatch(t: str, d: dict) -> None:
     elif t == "MESSAGE_CREATE":
         if str(d.get("channel_id")) in ponte.links or (d.get("content") or "").lstrip().lower().startswith("!ponte"):
             ponte.submit(_on_discord_message, d)
+    elif t == "MESSAGE_UPDATE":
+        # o Discord manda a mensagem primeiro e a prévia do link segundos depois, nesta atualização
+        if d.get("embeds") and str(d.get("channel_id")) in ponte.links and str(d.get("id")) in ponte.recent:
+            ponte.submit(_late_embeds, d)
 
 
 def _is_discord_admin(d: dict) -> bool:
@@ -420,9 +427,43 @@ async def _on_discord_message(d: dict) -> None:
             return  # canal não ligado, ou é a nossa própria mensagem voltando
         if d.get("type", 0) not in (0, 19):  # só mensagem normal e resposta
             return
-        await _to_app(link, d)
+        await _bring(link, d)
     except Exception:
         log.exception("ponte: falhou ao trazer mensagem do Discord")
+
+
+async def _bring(link: dict, d: dict) -> None:
+    done = asyncio.get_running_loop().create_future()
+    ponte.recent[str(d.get("id"))] = done
+    while len(ponte.recent) > MAX_RECENT:
+        ponte.recent.pop(next(iter(ponte.recent)))
+    try:
+        got = await _to_app(link, d)
+        done.set_result(int(got["id"]) if got else None)
+    finally:
+        if not done.done():
+            done.set_result(None)
+
+
+async def _late_embeds(d: dict) -> None:
+    """A prévia do link chegou depois da mensagem: entra na que já está aqui."""
+    from .messages import emit, message_by_id
+
+    link = ponte.links.get(str(d.get("channel_id")))
+    done = ponte.recent.get(str(d.get("id")))
+    mid = await asyncio.shield(done) if link and done else None
+    if not mid:
+        return
+    # o Discord repete a atualização inteira; só interessa quando traz cartão a mais
+    have = await pool().fetchval("SELECT jsonb_array_length(embeds) FROM messages WHERE id = $1", mid)
+    if have is None or len((d.get("embeds") or [])[:MAX_EMBEDS]) <= have:
+        return
+    embeds = await _embeds(d, link.get("created_by"))
+    row = await pool().fetchrow(
+        "UPDATE messages SET embeds = $1 WHERE id = $2 AND jsonb_array_length(embeds) < $3 RETURNING channel_id", json.dumps(embeds), mid, len(embeds)
+    )
+    if row:
+        await emit(row["channel_id"], None, "message_update", await message_by_id(mid, 0))
 
 
 async def _command(d: dict, arg: str) -> None:
@@ -653,7 +694,7 @@ async def _download(url: str, name: str, owner_id: int | None, extra_hosts: froz
         return None
 
 
-async def _to_app(link: dict, d: dict) -> None:
+async def _to_app(link: dict, d: dict) -> dict | None:
     from .messages import post_webhook_message
 
     author = d.get("author") or {}
@@ -680,8 +721,8 @@ async def _to_app(link: dict, d: dict) -> None:
     embeds = await _embeds(d, link.get("created_by"))
     content = content[:4000]
     if not content and not attachments and not embeds:
-        return
-    await post_webhook_message(
+        return None
+    return await post_webhook_message(
         link["channel_id"], link["channel_id"], _display(author, member), content,
         avatar=_avatar(author, member, str(d.get("guild_id"))), ext=str(author.get("id") or ""), attachments=attachments, embeds=embeds,
     )

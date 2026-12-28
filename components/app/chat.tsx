@@ -25,6 +25,8 @@ import { CallStage } from "./voice-view";
 import { PinsPanel, PollCard, PollDialog, ScheduleDialog, SearchPanel, VoiceNote, VoiceRecorder, isVoiceNote } from "./chat-extras";
 import { SecretBadge } from "./flair";
 import { openMenuAt } from "./context-menu";
+import { isGifPage, playerOf, playersOf } from "@/lib/links";
+import { PlayerCard } from "./previa-link";
 import { isSaved, loadSaved, toggleSaved } from "./salvas";
 
 const EMPTY: Message[] = [];
@@ -612,13 +614,7 @@ const MessageItem = memo(function MessageItem({
               ))}
             </div>
           )}
-          {!!msg.embeds?.length && (
-            <div className="mt-1.5 flex flex-col gap-2">
-              {msg.embeds.map((e, i) => (
-                <EmbedCard key={i} e={e} emojis={emojis} />
-              ))}
-            </div>
-          )}
+          {!editing && msg.kind === "default" && <LinkCards text={msg.forward?.text || msg.content} embeds={msg.embeds} emojis={emojis} />}
           {msg.reactions.length > 0 && (
             <div className="mt-1.5 flex flex-wrap gap-1">
               {msg.reactions.map((r) => (
@@ -748,10 +744,28 @@ function EditBox({ msg, onDone }: { msg: Message; onDone: () => void }) {
   );
 }
 
+/** Embaixo do texto: players dos links conhecidos e os cartões (prévia de link, avisos de bots). */
+function LinkCards({ text, embeds = [], emojis }: { text: string; embeds?: Embed[]; emojis: CustomEmoji[] }) {
+  const players = useMemo(() => playersOf(text), [text]);
+  if (!players.length && !embeds.length) return null;
+  const keys = embeds.map((e) => (e.url ? playerOf(e.url)?.key : undefined));
+  const used = new Set(players.map((p) => p.player.key));
+  return (
+    <div className="mt-1.5 flex flex-col items-start gap-2">
+      {players.map(({ url, player }) => (
+        <PlayerCard key={player.key} url={url} player={player} embed={embeds[keys.indexOf(player.key)]} />
+      ))}
+      {embeds.map((e, i) => (keys[i] && used.has(keys[i]!) ? null : <EmbedCard key={i} e={e} emojis={emojis} />))}
+    </div>
+  );
+}
+
 /** Cartão de mensagem do Discord, no jeitão de lá: faixa colorida, autor, título, texto, campos, imagem e rodapé. */
 function EmbedCard({ e, emojis }: { e: Embed; emojis: CustomEmoji[] }) {
   const [big, setBig] = useState(false);
-  const img = e.image;
+  // página de GIF: o GIF é o conteúdo, então aparece grande e sem a moldura
+  const gif = isGifPage(e.url) && !!(e.image || e.thumbnail);
+  const img = e.image ?? (gif || (!e.title && !e.description) ? e.thumbnail : null);
   const w = img?.width || 400;
   const h = img?.height || 260;
   const scale = Math.min(1, 400 / w, 300 / h);
@@ -763,6 +777,20 @@ function EmbedCard({ e, emojis }: { e: Embed; emojis: CustomEmoji[] }) {
     ) : (
       <span className={cls}>{children}</span>
     );
+  const picture = img && (
+    <>
+      <button type="button" onClick={() => setBig(true)} aria-label={`Ampliar ${e.title || "a imagem"}`} className="block overflow-hidden rounded-[8px] bg-cocoa-2" style={{ width: Math.round(w * scale), maxWidth: "100%", aspectRatio: `${w} / ${h}` }}>
+        <img src={img.url} alt={e.title || "imagem"} loading="lazy" referrerPolicy="no-referrer" className="size-full object-cover" />
+      </button>
+      {big && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-cocoa-0/90 p-6" onClick={() => setBig(false)} role="dialog" aria-label={e.title || "imagem"}>
+          <img src={img.url} alt={e.title || "imagem"} referrerPolicy="no-referrer" className="max-h-full max-w-full rounded-[10px] object-contain" />
+        </div>
+      )}
+    </>
+  );
+  // só a imagem (GIF ou link direto para ela): sem cartão em volta
+  if (picture && (gif || !(e.title || e.description || e.provider || e.author || e.footer || e.fields.length))) return picture;
   return (
     <div className="glass-soft flex max-w-[min(520px,100%)] overflow-hidden rounded-[10px]" style={{ borderLeft: `4px solid ${e.color ?? "color-mix(in srgb, var(--color-oat) 22%, transparent)"}` }}>
       <div className="min-w-0 flex-1 px-3.5 py-3">
@@ -791,18 +819,7 @@ function EmbedCard({ e, emojis }: { e: Embed; emojis: CustomEmoji[] }) {
             ))}
           </div>
         )}
-        {img && (
-          <>
-            <button type="button" onClick={() => setBig(true)} className="mt-2.5 block overflow-hidden rounded-[8px] bg-cocoa-2" style={{ width: Math.round(w * scale), maxWidth: "100%", aspectRatio: `${w} / ${h}` }}>
-              <img src={img.url} alt={e.title || "imagem"} loading="lazy" referrerPolicy="no-referrer" className="size-full object-cover" />
-            </button>
-            {big && (
-              <div className="fixed inset-0 z-50 grid place-items-center bg-cocoa-0/90 p-6" onClick={() => setBig(false)} role="dialog" aria-label={e.title || "imagem"}>
-                <img src={img.url} alt={e.title || "imagem"} referrerPolicy="no-referrer" className="max-h-full max-w-full rounded-[10px] object-contain" />
-              </div>
-            )}
-          </>
-        )}
+        {picture && <div className="mt-2.5">{picture}</div>}
         {e.footer && (
           <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-oat/50">
             {e.footer.icon && <img src={e.footer.icon} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-4 rounded-full" />}

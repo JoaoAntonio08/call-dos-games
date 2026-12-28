@@ -9,6 +9,8 @@ os.environ.setdefault("UPLOAD_DIR", "/tmp/calldosgames-test-uploads")
 os.environ.setdefault("GOOGLE_CLIENT_ID", "test-client.apps.googleusercontent.com")
 # testes nunca buscam dados de verdade do Fantasy (o laço fica parado sem a chave)
 os.environ["FOOTBALL_DATA_TOKEN"] = ""
+# nem buscam prévia de link na internet
+os.environ["LINK_PREVIEWS"] = "0"
 
 
 @pytest.fixture(autouse=True)
