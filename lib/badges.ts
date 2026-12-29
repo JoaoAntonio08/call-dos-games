@@ -1,5 +1,5 @@
 import { HUNTS, type HuntId } from "./cacadas.ts";
-import type { Flair, Rarity, User } from "./types";
+import type { Flair, Rarity, ShowItem, User } from "./types";
 
 /** Insígnias que cada pessoa escolhe para o perfil (a API aceita só estes ids, até 4).
  *  Cada uma tem um ícone de traço (components/app/badges.tsx) e um tom próprio; o emoji fica só para texto. */
@@ -49,8 +49,10 @@ export function themeBgOf(u: Pick<User, "theme">) {
 export interface CardLook {
   /** fundo do cartão inteiro */
   bg?: string;
-  /** banner esticado no cartão todo, com esta camada por cima */
+  /** banner inteiro no alto, sumindo no fundo, com `overlay` por cima */
   fullImage: boolean;
+  /** o fundo é a própria imagem, desfocada */
+  ambient?: boolean;
   overlay?: string;
   /** a faixa do banner no topo (quando não é o cartão todo) */
   bannerBg?: string;
@@ -72,12 +74,13 @@ export function cardLookOf(u: Pick<User, "theme" | "theme_style" | "banner" | "a
     return {
       bg: bottom,
       fullImage: true,
-      // imagem: a cor do tema vira vinheta nas bordas e escurece embaixo; transparente: só um véu para ler o texto
-      // (sem desfoque nas caixas: por cima de banner animado, ele é refeito a cada quadro)
+      // a imagem entra inteira no alto e some no fundo: na cor do tema ("imagem") ou nela mesma desfocada ("transparente").
+      // o desfoque usa o quadro parado, então é feito uma vez só; por cima do banner animado não vai nenhum
+      ambient: style === "transparente",
       overlay:
         style === "imagem"
-          ? `radial-gradient(130% 85% at 50% 28%, transparent 35%, color-mix(in srgb, ${top} 60%, ${bottom}) 100%), linear-gradient(180deg, transparent 50%, color-mix(in srgb, ${bottom} 80%, transparent) 100%)`
-          : "linear-gradient(180deg, transparent 40%, rgba(0,0,0,.5) 100%)",
+          ? `linear-gradient(180deg, transparent 40%, color-mix(in srgb, ${bottom} 55%, transparent) 100%)`
+          : "linear-gradient(180deg, transparent 25%, rgba(0,0,0,.45) 100%)",
       ring: style === "imagem" ? bottom : "rgba(0,0,0,.45)",
       panel: style === "imagem" ? "bg-black/50" : "bg-black/30 [text-shadow:0_1px_3px_rgba(0,0,0,.85)]",
     };
@@ -314,8 +317,14 @@ export function plateOfSecret(code?: string): string | undefined {
   return PLATES[id] ? id : undefined;
 }
 
-/** Placa fixa do cartão: a da mesma conquista do selo não repete, fica guardada nele. */
-export function plateShown(u: Pick<User, "flair" | "secret_badge">): string | undefined {
+export const SHOWCASE_MAX = 3;
+/** Conquistas em destaque. Quem ainda não escolheu fica com o selo e a placa que já usava (a mesma não repete). */
+export function showcaseOf(u: Pick<User, "flair" | "secret_badge" | "showcase">): ShowItem[] {
+  if (u.showcase) return u.showcase.filter((x) => PLATES[x.plate]).slice(0, SHOWCASE_MAX);
+  const badge = plateOfSecret(u.secret_badge?.code);
   const plate = u.flair?.plate;
-  return plate && plate === plateOfSecret(u.secret_badge?.code) ? undefined : plate;
+  return [
+    ...(badge ? [{ plate: badge, mode: "selo" as const, at: u.secret_badge?.at }] : []),
+    ...(plate && PLATES[plate] && plate !== badge ? [{ plate, mode: "placa" as const }] : []),
+  ];
 }

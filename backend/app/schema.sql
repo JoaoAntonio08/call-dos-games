@@ -953,6 +953,8 @@ CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions (user_i
 
 -- selo de conquista secreta ao lado do nome: {"code","name","at"} em texto JSON ('' = nenhum). Só a própria pessoa escolhe.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS secret_badge TEXT NOT NULL DEFAULT '';
+-- até 3 conquistas em destaque no perfil: [{"plate","mode","at","first"}] em texto JSON. NULL = nunca escolheu: valem o selo e a placa de antes.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS showcase TEXT;
 
 -- eventos temáticos do servidor (lista JSON) e as chaves de aniversário
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS theme_events TEXT NOT NULL DEFAULT '[]';

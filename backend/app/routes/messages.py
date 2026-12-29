@@ -30,7 +30,7 @@ SELECT_MESSAGES = """
            u.created_at AS u_created_at, u.avatar_id AS u_avatar_id, av.animated AS u_avatar_animated,
            u.banner_id AS u_banner_id, bn.animated AS u_banner_animated, u.join_sound_id AS u_join_sound_id,
            u.name_color AS u_name_color, u.theme AS u_theme, u.badges AS u_badges, u.flair AS u_flair, u.server_tag AS u_server_tag,
-           u.secret_badge AS u_secret_badge
+           u.secret_badge AS u_secret_badge, u.showcase AS u_showcase
     FROM messages m
     LEFT JOIN users u ON u.id = m.author_id
     LEFT JOIN files av ON av.id = u.avatar_id

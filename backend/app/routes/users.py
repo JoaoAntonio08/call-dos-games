@@ -6,7 +6,7 @@ import json
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 import asyncpg
 from fastapi import APIRouter, Response, UploadFile
@@ -54,6 +54,11 @@ async def get_me(me: Auth = CurrentUser) -> dict:
     return await me_out(me.id)
 
 
+class ShowcaseIn(BaseModel):
+    plate: str
+    mode: Literal["placa", "selo"]
+
+
 class MeIn(BaseModel):
     display_name: str | None = None
     username: str | None = None
@@ -73,6 +78,8 @@ class MeIn(BaseModel):
     flair: dict[str, str] | None = None
     # código de uma conquista secreta já encontrada ("" tira o selo)
     secret_badge: str | None = None
+    # até 3 conquistas em destaque, na ordem; substitui o selo e a placa de antes
+    showcase: list[ShowcaseIn] | None = None
     # avisar os amigos quando começar um jogo no PC
     share_playing: bool | None = None
     # guardar os jogos que eu abro, para o "Jogos em comum" do perfil
@@ -176,6 +183,13 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
         from ..conquistas import badge_of
 
         sets["secret_badge"] = await badge_of(me.id, body.secret_badge)
+    if body.showcase is not None:
+        from ..conquistas import parse_flair, showcase_of, unlocked_for
+
+        sets["showcase"] = await showcase_of(me.id, [(x.plate, x.mode) for x in body.showcase], await unlocked_for(me.id))
+        flair = parse_flair(sets.get("flair") or await pool().fetchval("SELECT flair FROM users WHERE id = $1", me.id))
+        flair.pop("plate", None)
+        sets.update(secret_badge="", flair=json.dumps(flair))
     if sets:
         from .jogos_comum import forget  # noqa: PLC0415
 
