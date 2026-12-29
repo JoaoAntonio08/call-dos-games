@@ -75,6 +75,8 @@ export interface Channel {
   user_limit?: number;
   /** categoria onde o canal fica (null = sem categoria, no topo) */
   category_id?: string | null;
+  /** ponte: nome do canal do Discord ligado a este (o que se escreve ou fala aqui também vai para lá) */
+  discord?: string | null;
 }
 
 /** Categoria de canais (seção recolhível da barra lateral). */

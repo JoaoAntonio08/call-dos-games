@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Music2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
+import { activityOn, chooseActivity } from "@/lib/atividade";
 import { toast } from "@/lib/ui";
 import type { Listening } from "@/lib/types";
 import { Section, Toggle } from "./bits";
@@ -18,20 +19,14 @@ interface DesktopMusic {
 }
 const desktop = (): DesktopMusic | undefined => (typeof window === "undefined" ? undefined : (window as unknown as { cdgDesktop?: DesktopMusic }).cdgDesktop);
 
-const PREF = "cdg:ouvindo-auto";
-const prefOn = () => {
-  try {
-    return localStorage.getItem(PREF) !== "0";
-  } catch {
-    return true;
-  }
-};
+const prefOn = () => activityOn("musica");
 
 let detected: Tocando = null;
 let lastSent: string | undefined;
 const listeners = new Set<(t: Tocando) => void>();
 
-async function report(force = false) {
+/** Manda (ou tira) o que está aberto agora, conforme a escolha da pessoa. */
+export async function reportMusic(force = false) {
   const want = prefOn() ? detected : null;
   const key = JSON.stringify(want);
   if (!force && key === lastSent) return;
@@ -54,10 +49,10 @@ export function MusicReporter() {
     const off = d.onMusic((now) => {
       detected = now?.title ? now : null;
       for (const l of listeners) l(detected);
-      void report();
+      void reportMusic();
     });
     // a conexão pode cair e voltar (o servidor esquece a música): reenvia de vez em quando
-    const t = window.setInterval(() => void report(true), 120_000);
+    const t = window.setInterval(() => void reportMusic(true), 120_000);
     return () => {
       off();
       window.clearInterval(t);
@@ -144,12 +139,8 @@ export function ListeningSettings() {
               checked={on}
               onChange={(x) => {
                 setOn(x);
-                try {
-                  localStorage.setItem(PREF, x ? "1" : "0");
-                } catch {
-                  /* sem armazenamento */
-                }
-                void report();
+                chooseActivity("musica", x);
+                void reportMusic();
               }}
               label="Mostrar o que toca no PC"
             />

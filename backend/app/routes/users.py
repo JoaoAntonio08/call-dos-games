@@ -485,6 +485,10 @@ async def export_me(me: Auth = CurrentUser) -> Response:
 
     selos = await db.fetch("SELECT event, year, earned_at FROM event_badges WHERE user_id = $1 AND earned_at IS NOT NULL ORDER BY year, event", me.id)
 
+    from ..meus_dados import extras  # o resto: uso, preferências, coleção, Fantasy
+
+    more = await extras(db, me.id, EXPORT_MESSAGES)
+
     def attachments(raw: Any) -> list[dict]:
         items = json.loads(raw) if isinstance(raw, str) else (raw or [])
         return [{"nome": a.get("name"), "url": file_url(int(a["id"])) if str(a.get("id", "")).isdigit() else a.get("url")} for a in items if isinstance(a, dict)]
@@ -531,6 +535,7 @@ async def export_me(me: Auth = CurrentUser) -> Response:
         "mensagens_salvas": [sid(m) for m in saved],
         "figurinhas": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in stickers],
         "emojis": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in emojis],
+        **more,
     }
     if len(messages) == EXPORT_MESSAGES:
         data["aviso"] = f"Só as primeiras {EXPORT_MESSAGES} mensagens entraram no arquivo."

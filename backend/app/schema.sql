@@ -1045,3 +1045,10 @@ CREATE TABLE IF NOT EXISTS event_badges (
     earned_at  TIMESTAMPTZ,
     PRIMARY KEY (user_id, event, year)
 );
+
+-- ponte: a cópia no Discord de cada mensagem daqui, para apagar lá quando apagarem aqui
+CREATE TABLE IF NOT EXISTS discord_sent (
+    message_id  BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    webhook_id  TEXT NOT NULL,
+    discord_id  TEXT NOT NULL
+);

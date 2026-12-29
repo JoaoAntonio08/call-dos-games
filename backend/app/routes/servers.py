@@ -52,6 +52,8 @@ async def require_admin(server_id: int, user_id: int) -> str:
 
 
 def channel_out(r: Any) -> dict:
+    from .discord import bridge_name  # import tardio: evita ciclo
+
     return {
         "id": sid(r["id"]),
         "server_id": sid(r["server_id"]),
@@ -64,6 +66,7 @@ def channel_out(r: Any) -> dict:
         "send_roles": [sid(x) for x in (r["send_roles"] or [])],
         "user_limit": r.get("user_limit") or 0,
         "category_id": sid(r["category_id"]) if r.get("category_id") else None,
+        "discord": bridge_name(r["id"]),
     }
 
 

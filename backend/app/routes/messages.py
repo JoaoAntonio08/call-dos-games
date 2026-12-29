@@ -433,9 +433,12 @@ async def delete_message(message_id: str, me: Auth = CurrentUser) -> dict:
         role = await pool().fetchval("SELECT role FROM members WHERE server_id = $1 AND user_id = $2", server_id, me.id) if server_id else None
         if role not in ("admin", "owner"):
             raise err(403, "Você só pode apagar as suas mensagens.")
-    embeds = await pool().fetchval("DELETE FROM messages WHERE id = $1 RETURNING embeds", mid)
     from .. import previa
+    from .discord import discord_copy, drop_copy
 
+    copy = await discord_copy(mid)
+    embeds = await pool().fetchval("DELETE FROM messages WHERE id = $1 RETURNING embeds", mid)
+    drop_copy(row["channel_id"], copy)
     await previa.forget(embeds)
     await emit(row["channel_id"], row["visible_to"], "message_delete", {"id": sid(mid), "channel_id": sid(row["channel_id"])})
     return {"ok": True}

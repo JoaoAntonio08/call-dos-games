@@ -58,6 +58,14 @@ export function ChatView({ channelId, server, channel, dm }: { channelId: string
           <>
             <Hash className="hidden size-5 shrink-0 text-oat/40 md:block" />
             <h1 className="shrink-0 font-semibold">{channel.name}</h1>
+            {channel.discord && (
+              <span
+                className="shrink-0 rounded-full bg-[#5865f2]/20 px-2 py-0.5 text-[11.5px] font-semibold text-[#c9cdfb]"
+                title={`Ligado a #${channel.discord} no Discord: o que você ${channel.type === "voice" ? "fala" : "escreve"} aqui também vai para lá`}
+              >
+                Discord
+              </span>
+            )}
             {channel.topic && <p className="hidden min-w-0 truncate border-l border-oat/10 pl-3 text-[13.5px] text-oat/50 sm:block">{channel.topic}</p>}
           </>
         )}

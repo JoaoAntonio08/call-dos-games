@@ -85,6 +85,17 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+function PolicyNote({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="mt-4 text-center text-[12.5px] leading-relaxed text-oat/50">
+      {children}{" "}
+      <Link href="/privacidade" target="_blank" className="font-semibold text-oat/70 underline-offset-2 hover:text-oat hover:underline">
+        Política de privacidade
+      </Link>
+    </p>
+  );
+}
+
 function Submit({ busy, children }: { busy: boolean; children: React.ReactNode }) {
   return (
     <button type="submit" disabled={busy} className="btn-ember mt-6 h-12 w-full text-[15px]">
@@ -226,6 +237,7 @@ export function LoginForm() {
         <FormError>{error}</FormError>
         <Submit busy={busy}>Entrar</Submit>
       </form>
+      <PolicyNote>Entrar com o Google também cria a conta, se você ainda não tem.</PolicyNote>
       <p className="mt-6 text-center text-[14px] text-oat/55">
         Primeira vez por aqui?{" "}
         <Link href={`/criar-conta${next !== "/app" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-semibold text-ember-2 hover:underline">
@@ -314,6 +326,7 @@ export function RegisterForm() {
         <FormError>{error}</FormError>
         <Submit busy={busy}>Criar minha conta</Submit>
       </form>
+      <PolicyNote>O que o app guarda e como apagar:</PolicyNote>
       <p className="mt-6 text-center text-[14px] text-oat/55">
         Já tem conta?{" "}
         <Link href={`/entrar${next !== "/app" ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-semibold text-ember-2 hover:underline">

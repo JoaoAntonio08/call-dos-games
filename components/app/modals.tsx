@@ -1917,7 +1917,7 @@ function AccountTab() {
         </form>
       </Section>
       <DevicesSection />
-      <Section title="Seus dados" hint="Um arquivo com seu perfil, servidores, amizades, mensagens que você mandou, figurinhas e emojis.">
+      <Section title="Seus dados" hint="Um arquivo com o que o app guarda sobre você: perfil, servidores, mensagens, coleção, uso, jogos e preferências.">
         <div className="flex flex-wrap items-center gap-3">
           <ExportButton />
           <a href="/privacidade" className="text-[13.5px] font-semibold text-ember-2 hover:underline">
