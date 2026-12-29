@@ -38,6 +38,7 @@ import { FantasyAlerts } from "./fantasy/alertas";
 import { RetroView } from "./retro";
 import { FantasyView } from "./fantasy/view";
 import { GuideAuto, GuideView } from "./guia";
+import { MascoteBoasVindas } from "./mascote";
 import { GameReporter } from "./jogo-app";
 import { MusicReporter } from "./ouvindo";
 import { AutoStatus } from "./auto-status";
@@ -267,6 +268,7 @@ export function Shell() {
         <UserMenu />
         <HypeAlert />
         <EventLayer events={appEvents} />
+        {server && <MascoteBoasVindas key={server.id} server={server} />}
         <SeloAlert />
         <GameInviteAlert />
         <StreamInviteAlert />

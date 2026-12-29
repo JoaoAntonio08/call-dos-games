@@ -14,6 +14,7 @@ import { ask, closeModal, openModal, toast, useUI } from "@/lib/ui";
 import { loadGuideMine, SAFE_PERMS, setGuideMine, useGuideMine } from "@/lib/guia";
 import type { Guide, GuideMine, GuideQuestion, Role, Server } from "@/lib/types";
 import { CloseButton, FormError, Modal, Section, ServerIcon, Toggle } from "./bits";
+import { Mascote } from "./mascote";
 import { Lista } from "@/components/app/lista";
 
 const EMPTY: GuideMine = { picks: [], hidden_categories: [], done: false };
@@ -312,6 +313,9 @@ export function GuideModal({ server }: { server: Server }) {
         <div className="mt-5 min-h-[180px]">
           {step === 0 && (
             <>
+              <div className="flex justify-center empty:hidden">
+                <Mascote server={server} size={200} always />
+              </div>
               <h2 className="font-display text-[28px] leading-tight">Boas-vindas a {server.name}</h2>
               <p className="mt-2 whitespace-pre-wrap text-[14.5px] leading-relaxed text-oat/70">{guide.intro || "Responda umas perguntas rápidas para escolher seus cargos."}</p>
               <p className="mt-4 flex items-center gap-2 text-[13px] text-oat/45">

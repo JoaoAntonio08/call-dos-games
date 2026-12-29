@@ -2088,3 +2088,34 @@ html[data-longe] :is(.fx-ring-pulse, .fx-ring-live, .plate-lenda)::before,
 html[data-longe] :is(.fx-ring-pulse, .fx-ring-live, .fx-banner-shine)::after {
   animation-play-state: paused;
 }
+
+/* ------------------------------------------------------------------ */
+/* Mascote do servidor                                                 */
+/* ------------------------------------------------------------------ */
+.mascote-zzz {
+  animation: mascote-zzz 3.2s ease-in-out infinite;
+}
+.mascote-festa {
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.5), transparent);
+}
+@keyframes mascote-zzz {
+  0% {
+    transform: translate(-6px, 10px) scale(0.8);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(8px, -14px) scale(1.1);
+    opacity: 0;
+  }
+}
+html[data-longe] .mascote-zzz {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascote-zzz {
+    animation: none;
+  }
+}

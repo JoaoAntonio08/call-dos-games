@@ -58,6 +58,7 @@ import { CallChat } from "./chat";
 import { HypeButton, takeShareAsk } from "./hype";
 import { GamePicker, GameStage, GAME_TITLES, useMinigame } from "./minigames";
 import { RecadoRecorder, RecadosInbox } from "./recados";
+import { MascoteDormindo, MascoteNaCall } from "./mascote";
 
 /* ------------------------------------------------------------------ */
 /* página de um canal de voz                                           */
@@ -147,7 +148,10 @@ export function VoiceView({ channel, server }: { channel: Channel; server: Serve
                 </p>
               </>
             ) : (
-              <p className="mt-4 text-[15px] text-oat/50">Ninguém por aqui ainda. Entra e chama a turma.</p>
+              <>
+                <MascoteDormindo server={server} />
+                <p className="mt-4 text-[15px] text-oat/50">Ninguém por aqui ainda. Entra e chama a turma.</p>
+              </>
             )}
             {!livekit && (
               <p className="mt-5 rounded-[12px] bg-honey/15 px-4 py-3 text-[13.5px] text-honey">
@@ -319,6 +323,9 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
 
   const me = call.peers.find((p) => p.isLocal);
   const captionsOn = useCaptionsOn();
+  // a lista de quem está na call muda a cada fala: o mascote só recebe uma nova quando alguém entra ou sai
+  const othersKey = JSON.stringify(call.peers.filter((p) => !p.isLocal).map((p) => [p.identity, nameInChannel(v.channelId, p.identity, p.name)]));
+  const others = useMemo(() => (JSON.parse(othersKey) as [string, string][]).map(([id, name]) => ({ id, name })), [othersKey]);
   const screens = call.peers.filter((p) => p.screen);
   const options = [
     ...(game ? [{ id: "game", label: GAME_TITLES[game.kind] }] : []),
@@ -446,6 +453,8 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
           </span>
         ))}
       </div>
+
+      {server && v.channelId && <MascoteNaCall server={server} channelId={v.channelId} others={others} music={!!yt.state?.playing} small={!!stage} />}
 
       <CallCaptions key={v.channelId ?? ""} room={call.room} myId={me?.identity ?? ""} micOn={!!me?.micOn} />
 

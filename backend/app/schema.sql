@@ -1045,3 +1045,7 @@ CREATE TABLE IF NOT EXISTS event_badges (
     earned_at  TIMESTAMPTZ,
     PRIMARY KEY (user_id, event, year)
 );
+
+-- mascote do servidor: uma imagem que o app monta em partículas; quem administra troca, cada pessoa pode esconder
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS mascot_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS mascot_name TEXT NOT NULL DEFAULT '';

@@ -236,6 +236,8 @@ export interface Server {
   vanity?: string | null;
   icon: Media | null;
   banner: Media | null;
+  /** mascote do servidor (components/app/mascote.tsx) */
+  mascot?: { name: string; url: string } | null;
   channels: Channel[];
   categories?: Category[];
   members: Member[];
