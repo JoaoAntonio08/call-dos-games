@@ -22,7 +22,8 @@ import asyncio
 import json
 import logging
 import time
-from datetime import datetime, timezone
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter
@@ -161,6 +162,7 @@ PIONEER_UNTIL = datetime(2027, 1, 1, tzinfo=timezone.utc)
 SPECIALS: dict[str, tuple[tuple[str, ...], str, str]] = {
     "pioneiro": (("plate:pioneiro", "nameplate:pioneiro"), "Pioneiro da turma", "Criou a conta no primeiro ano do Call dos Games."),
 }
+BRT = timezone(timedelta(hours=-3))
 BRT_OFFSET = -3 * 3600  # Brasília (sem horário de verão desde 2019)
 SLOTS = ("name", "ring", "banner", "plate", "deco", "effect", "nameplate")
 
@@ -233,7 +235,17 @@ async def my_achievements(me: Auth = CurrentUser) -> dict:
     ]
     hidden = [_card(c, SECRETS[c]) for c in SECRETS if c in got]
     specials = [_card(c, SPECIALS[c]) for c in SPECIALS if c in special]
-    return {"tracks": tracks, "unlocked": unlocked, "flair": flair, "secrets": hidden, "secrets_total": len(SECRETS), "specials": specials, "cacadas": _hunt_cards(hunts, await first_finds(me.id) if hunts else set())}
+    return {"tracks": tracks, "unlocked": unlocked, "flair": flair, "secrets": hidden, "secrets_total": len(SECRETS), "specials": specials, "cacadas": _hunt_cards(hunts, await first_finds(me.id) if hunts else set()), **await _when(me.id)}
+
+
+async def _when(user_id: int) -> dict:
+    """Quando cada coisa foi ganha: secretas e itens por código (com o ano), e os selos dos eventos."""
+    rows = await pool().fetch("SELECT code, unlocked_at FROM user_secrets WHERE user_id = $1", user_id)
+    badges = await pool().fetch("SELECT event, year, earned_at FROM event_badges WHERE user_id = $1 AND earned_at IS NOT NULL ORDER BY earned_at", user_id)
+    return {
+        "when": {r["code"]: r["unlocked_at"].astimezone(BRT).date().isoformat() for r in rows},
+        "selos": [{"event": r["event"], "year": r["year"], "at": r["earned_at"].astimezone(BRT).date().isoformat()} for r in badges],
+    }
 
 
 def _hunt_cards(found: list[str], first: set[str]) -> list[dict]:
@@ -538,9 +550,11 @@ _HUNT_OF_PLATE = {cacadas.reward_of(h)[len("plate:"):]: h for h in cacadas.HUNTS
 
 
 async def showcase_of(user_id: int, picked: list[tuple[str, str]], unlocked: list[str]) -> str:
-    """O texto de users.showcase: até 3 placas liberadas, cada uma escrita ("placa") ou só a insígnia ("selo")."""
+    """O texto de users.showcase: até 3 em cada lugar ("destaque", "placa" escrita, "selo" ao lado do nome), sem repetir no mesmo.
+    O site só usa uma placa e um selo; quem guardou mais que isso antes continua com o que tinha."""
     plates = [p for p, _ in picked]
-    if len(picked) > SHOWCASE_MAX or len(set(plates)) != len(plates):
+    per_mode = Counter(m for _, m in picked)
+    if len(set(picked)) != len(picked) or any(n > SHOWCASE_MAX for n in per_mode.values()):
         raise err(400, f"Escolha até {SHOWCASE_MAX} conquistas diferentes.")
     if any(f"plate:{p}" not in unlocked for p in plates):
         raise err(400, "Essa conquista ainda não foi liberada.")

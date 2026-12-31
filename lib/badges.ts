@@ -289,13 +289,17 @@ export function plateOfSecret(code?: string): string | undefined {
 }
 
 export const SHOWCASE_MAX = 3;
-/** Conquistas em destaque. Quem ainda não escolheu fica com o selo e a placa que já usava (a mesma não repete). */
+/** As conquistas no perfil. Quem ainda não escolheu fica com o selo e a placa que já usava. Só cabe uma placa e um
+ *  selo: o que passar disso (de quando dava para ter três) vira destaque. */
 export function showcaseOf(u: Pick<User, "flair" | "secret_badge" | "showcase">): ShowItem[] {
-  if (u.showcase) return u.showcase.filter((x) => PLATES[x.plate]).slice(0, SHOWCASE_MAX);
   const badge = plateOfSecret(u.secret_badge?.code);
   const plate = u.flair?.plate;
-  return [
+  const raw: ShowItem[] = u.showcase ?? [
     ...(badge ? [{ plate: badge, mode: "selo" as const, at: u.secret_badge?.at }] : []),
-    ...(plate && PLATES[plate] && plate !== badge ? [{ plate, mode: "placa" as const }] : []),
+    ...(plate && plate !== badge ? [{ plate, mode: "placa" as const }] : []),
   ];
+  const used = { placa: 0, selo: 0 };
+  const out = raw.filter((x) => PLATES[x.plate]).map((x) => (x.mode !== "destaque" && used[x.mode]++ ? { ...x, mode: "destaque" as const } : x));
+  const top = out.filter((x) => x.mode === "destaque").slice(0, SHOWCASE_MAX);
+  return out.filter((x) => x.mode !== "destaque" || top.includes(x));
 }

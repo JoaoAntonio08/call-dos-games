@@ -12,6 +12,7 @@ import type { Flair, Me, Rarity, RewardInfo, ShowItem, UnlockEvent, User } from 
 import { Avatar } from "./bits";
 import { Plate, PlateGlyph } from "./badges";
 import { HuntArt } from "./cacada-itens";
+import { RewardArt } from "./conquista-icones";
 
 /* ------------------------------------------------------------------ */
 /* efeito do cartão de perfil (enfeite "effect")                        */
@@ -98,15 +99,31 @@ export function RewardPreview({ reward, user }: { reward: string; user: User }) 
 /* carta de conquista liberada                                         */
 /* ------------------------------------------------------------------ */
 
-/** As conquistas em destaque que aparecem por escrito, uma embaixo da outra. */
+/** No cartão: a placa por escrito e, embaixo, os três destaques com o nome de cada um. */
 export function ShowPlates({ user, className = "" }: { user: Shown; className?: string }) {
-  const list = showcaseOf(user).filter((x) => x.mode === "placa");
-  if (!list.length) return null;
+  const all = showcaseOf(user);
+  const plates = all.filter((x) => x.mode === "placa");
+  const top = all.filter((x) => x.mode === "destaque");
+  if (!plates.length && !top.length) return null;
   return (
     <div className={`space-y-1.5 ${className}`}>
-      {list.map((x) => (
+      {plates.map((x) => (
         <Plate key={x.plate} id={x.plate} first={x.first} />
       ))}
+      {!!top.length && (
+        <ul className="flex gap-1.5" aria-label="Conquistas em destaque">
+          {top.map((x) => {
+            const p = PLATES[x.plate];
+            return (
+              <li key={x.plate} title={`${p.title}: ${p.sub}${x.first ? " (1º a achar)" : ""}`} className="relative min-w-0 flex-1 rounded-[11px] bg-black/35 px-1.5 pb-2 pt-2 text-center">
+                <RewardArt reward={`plate:${x.plate}`} className="mx-auto size-8" />
+                <span className="mt-1 line-clamp-2 block text-[11px] font-semibold leading-[1.2] text-white/90 [overflow-wrap:anywhere]">{p.title}</span>
+                {x.first && <span className="absolute right-1 top-1 rounded-full bg-honey px-1 text-[9.5px] font-bold text-cocoa-0">1º</span>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }
@@ -220,13 +237,13 @@ export function UnlockCelebration() {
       // a placa vai para um dos três espaços de destaque; o resto são enfeites
       const { plate, ...extras } = flair;
       const shown = showcaseOf(me);
-      const room = !plate || shown.some((x) => x.plate === plate) || shown.length < SHOWCASE_MAX;
-      const showcase = plate && room && !shown.some((x) => x.plate === plate) ? [...shown, { plate, mode: "placa" as const }] : null;
+      const room = !plate || shown.some((x) => x.plate === plate) || shown.filter((x) => x.mode === "destaque").length < SHOWCASE_MAX;
+      const showcase = plate && room && !shown.some((x) => x.plate === plate) ? [...shown, { plate, mode: "destaque" as const }] : null;
       if (Object.keys(extras).length || showcase) {
         const json = { ...(Object.keys(extras).length ? { flair: extras } : {}), ...(showcase ? { showcase: showcase.map(({ plate, mode }) => ({ plate, mode })) } : {}) };
         useStore.setState({ me: await api<Me>("/me", { method: "PATCH", json }) });
       }
-      toast(room ? "Pronto, já está no seu perfil." : "Seus 3 destaques estão cheios. Troque em Configurações → Conquistas.");
+      toast(room ? "Pronto, já está no seu perfil." : "Seus 3 destaques estão cheios. Troque em Configurações → Conquistas → Equipar.");
       close();
     } catch (e) {
       toast(errorText(e));

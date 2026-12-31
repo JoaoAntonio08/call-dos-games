@@ -51,11 +51,14 @@ test("quem nunca escolheu os destaques fica com o selo e a placa de antes, sem r
   assert.deepEqual(show(u("sempiedade", "mais99")), ["sempiedade:selo"]);
 });
 
-test("depois de escolher, valem só os destaques, até 3 e só os que existem", () => {
+test("só cabe uma placa e um selo: o que sobrar de antes vira destaque", () => {
   const item = (plate: string) => ({ plate, mode: "placa" });
   const u = (...p: string[]) => ({ flair: { plate: "live" }, secret_badge: { code: "ouvido", name: "", at: "" }, showcase: p.map(item) }) as unknown as User;
   assert.deepEqual(showcaseOf(u()), []);
-  assert.deepEqual(showcaseOf(u("nada", "founder", "live", "crowd", "ouvido")).map((x) => x.plate), ["founder", "live", "crowd"]);
+  assert.deepEqual(showcaseOf(u("nada", "founder", "live", "crowd", "ouvido")).map((x) => x.plate), ["founder", "live", "crowd", "ouvido"]);
+  assert.deepEqual(showcaseOf(u("founder", "live")).map((x) => x.mode), ["placa", "destaque"]);
+  const cheio = { showcase: ["live", "crowd", "founder", "ouvido"].map((plate) => ({ plate, mode: "destaque" })) } as unknown as User;
+  assert.equal(showcaseOf(cheio).length, 3);
 });
 
 test("todo selo secreto e de caçada acha a sua placa", () => {
