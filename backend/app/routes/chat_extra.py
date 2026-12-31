@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ..core import Auth, CurrentUser, err, new_id, parse_id, pool, sid
-from ..moderacao import check_text
+from ..moderacao import check_text, slow_gate
 from ..perms import member as perms_member
 from . import avisos_mensagem
 from .messages import MAX_LEN, emit, fetch_messages, message_by_id, persist_message, post_message, require_channel
@@ -191,6 +191,7 @@ async def create_poll(channel_id: str, body: PollIn, me: Auth = CurrentUser) -> 
     if not question or len(options) < 2:
         raise err(400, "A votação precisa de uma pergunta e de pelo menos 2 opções diferentes.")
     await check_text(ch, me.id, "\n".join([question, *options]))
+    await slow_gate(ch, me.id)
     return await start_poll(cid, me.id, question, options, body.multi, body.minutes)
 
 
@@ -274,6 +275,7 @@ async def schedule_message(channel_id: str, body: ScheduleIn, me: Auth = Current
     await check_text(ch, me.id, content)
     if await pool().fetchval("SELECT count(*) FROM scheduled_messages WHERE author_id = $1", me.id) >= MAX_SCHEDULED:
         raise err(400, f"Você já tem {MAX_SCHEDULED} mensagens agendadas.")
+    await slow_gate(ch, me.id)  # agendar várias não é atalho para fugir do modo lento
     row = await pool().fetchrow(
         "INSERT INTO scheduled_messages (id, channel_id, author_id, content, send_at) VALUES ($1, $2, $3, $4, $5) RETURNING *",
         new_id(), cid, me.id, content, when,

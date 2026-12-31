@@ -3,7 +3,8 @@
 import { nameStyle } from "@/lib/badges";
 import Link from "next/link";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, CalendarClock, FileText, Hash, MessageSquare, Forward, Mic, MoreHorizontal, Paperclip, Pencil, Phone, PhoneOff, Pin, PinOff, Plus, Reply, Search, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
+import { BarChart3, CalendarClock, FileText, Hourglass, Hash, MessageSquare, Forward, Mic, MoreHorizontal, Paperclip, Pencil, Phone, PhoneOff, Pin, PinOff, Plus, Reply, Search, SmilePlus, Sticker as StickerIcon, Trash2, Users, X } from "lucide-react";
+import { clock as slowClock, left as slowLeft, refused as slowRefused, sent as slowSent, slowLabel } from "@/lib/modo-lento";
 import { api, errorText, upload } from "@/lib/api";
 import { todayBR } from "@/lib/efeitos";
 import { useShownName } from "./trote";
@@ -953,6 +954,21 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
     return !ch.send_roles.some((r) => mine.roles?.includes(r));
   }, [server, channelId, meId]);
 
+  // modo lento: dono, admins e quem modera não esperam
+  const slowSeconds = server?.channels.find((c) => c.id === channelId)?.slow_seconds ?? 0;
+  const slow = slowSeconds > 0 && !canPin(server, meId ?? "") && !server?.my_perms?.includes("moderar_voz") ? slowSeconds : 0;
+  const [, bump] = useState(0);
+  const waiting = slowLeft(channelId, slow);
+  useTicker(500, waiting > 0);
+  const blocked = (e: unknown) => {
+    if (slowRefused(channelId, errorText(e))) bump((n) => n + 1);
+    else toast(errorText(e));
+  };
+  const justSent = () => {
+    slowSent(channelId, slow);
+    if (slow) bump((n) => n + 1);
+  };
+
   // rascunho por canal: trocou de canal, troca o texto já neste render (sem piscar o do canal anterior)
   const [draftOf, setDraftOf] = useState<string | null>(null);
   if (draftOf !== channelId) {
@@ -996,17 +1012,21 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
 
   async function sendSpecial(body: { sticker_id: string } | { gif: { url: string; width: number; height: number; title: string } }) {
     stickers.close();
+    if (slowLeft(channelId, slow)) return;
     try {
       await api(`/channels/${channelId}/messages`, { json: { ...body, reply_to: replyTo?.id } });
       setReplyTo(null);
+      justSent();
     } catch (e) {
-      toast(errorText(e));
+      blocked(e);
     }
   }
 
   async function send() {
     const content = withPersonalEmojis(text.trim(), server?.emojis);
     if ((!content && !files.length) || (busy && files.length)) return;
+    // esperando o modo lento: o texto fica na caixa (comando de barra pode ser só para você, então o servidor é que diz)
+    if (slowLeft(channelId, slow) && !content.startsWith("/")) return;
     const toSend = files;
     if (toSend.length) setBusy(true);
     const reply = replyTo;
@@ -1022,8 +1042,9 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
         ids.push(up.id);
       }
       await sendMessage(channelId, content, { replyTo: reply, attachmentIds: ids });
+      if (!content.startsWith("/")) justSent();
     } catch (e) {
-      toast(errorText(e));
+      blocked(e);
       setText((t) => t || content);
       setFiles(toSend);
     } finally {
@@ -1039,8 +1060,9 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
     try {
       const up = await upload<{ id: string }>("/files", f);
       await sendMessage(cid, "", { replyTo: reply, attachmentIds: [up.id] });
+      justSent();
     } catch (e) {
-      toast(errorText(e));
+      blocked(e);
     }
   }
 
@@ -1115,7 +1137,7 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
         if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
       }}
     >
-      <div ref={area} className="relative rounded-[16px] bg-cocoa-4/70">
+      <div ref={area} className="relative rounded-[16px] bg-cocoa-4/70 transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_rgb(242_243_245/0.16)]">
         {cmdMatches.length > 0 && (
           <div className="absolute inset-x-0 bottom-full z-30 mb-2 rounded-[14px] bg-cocoa-0 p-1.5" role="listbox" aria-label="Comandos">
             <p className="label px-2 pb-1.5 pt-1 text-oat/40">Comandos</p>
@@ -1220,7 +1242,7 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
               }
               if (e.key === "Escape" && replyTo) setReplyTo(null);
             }}
-            className="max-h-[260px] min-h-[38px] flex-1 bg-transparent py-2 text-[15px] leading-[1.4] outline-none placeholder:text-oat/30"
+            className="max-h-[260px] min-h-[38px] flex-1 bg-transparent py-2 text-[15px] leading-[1.4] outline-none focus-visible:!outline-none placeholder:text-oat/30"
           />
           <button
             type="button"
@@ -1238,7 +1260,7 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
           )}
         </div>
       </div>
-      <div className="h-5 px-2 pt-1 text-[12px] text-oat/55" aria-live="polite">
+      <div className="flex h-5 items-center gap-3 px-2 pt-1 text-[12px] text-oat/55" aria-live="polite">
         {typers.length > 0 && (
           <span className="flex items-center gap-1.5">
             <span className="dots" aria-hidden>
@@ -1248,6 +1270,12 @@ function Composer({ channelId, server, placeholder }: { channelId: string; serve
             </span>
             <strong className="font-semibold text-oat/80">{typers.slice(0, 3).join(", ")}</strong>
             {typers.length === 1 ? " está digitando…" : " estão digitando…"}
+          </span>
+        )}
+        {slow > 0 && (
+          <span aria-live="off" className={`ml-auto flex shrink-0 items-center gap-1 tabular-nums ${waiting ? "font-semibold text-honey" : ""}`} title={`Uma mensagem a cada ${slowLabel(slow)}`}>
+            <Hourglass className="size-3" />
+            {waiting ? `Modo lento: ${slowClock(waiting)}` : "Modo lento"}
           </span>
         )}
       </div>

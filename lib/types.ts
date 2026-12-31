@@ -96,6 +96,8 @@ export interface Channel {
   send_roles?: string[];
   /** sala de voz: máximo de pessoas (0 = sem limite) */
   user_limit?: number;
+  /** modo lento: segundos entre uma mensagem e outra da mesma pessoa (0 = desligado) */
+  slow_seconds?: number;
   /** categoria onde o canal fica (null = sem categoria, no topo) */
   category_id?: string | null;
   /** ponte: nome do canal do Discord ligado a este (o que se escreve ou fala aqui também vai para lá) */

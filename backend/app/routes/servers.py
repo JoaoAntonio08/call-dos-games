@@ -65,6 +65,7 @@ def channel_out(r: Any) -> dict:
         "view_roles": [sid(x) for x in (r["view_roles"] or [])],
         "send_roles": [sid(x) for x in (r["send_roles"] or [])],
         "user_limit": r.get("user_limit") or 0,
+        "slow_seconds": r.get("slow_seconds") or 0,
         "category_id": sid(r["category_id"]) if r.get("category_id") else None,
         "discord": bridge_name(r["id"]),
     }
@@ -807,7 +808,8 @@ class ChannelPatch(BaseModel):
     view_roles: list[str] | None = None
     send_roles: list[str] | None = None
     user_limit: int | None = None
-
+    # modo lento (0 = desligado)
+    slow_seconds: int | None = None
 
 
 @router.patch("/channels/{channel_id}")
@@ -835,6 +837,12 @@ async def update_channel(channel_id: str, body: ChannelPatch, me: Auth = Current
             new["send_roles"] = await _channel_role_ids(con, ch["server_id"], body.send_roles, ch["send_roles"])
         if body.user_limit is not None and ch["type"] == "voice":
             new["user_limit"] = max(0, min(99, body.user_limit))
+        if body.slow_seconds is not None and ch["type"] == "text":
+            from ..moderacao import SLOW_CHOICES
+
+            if body.slow_seconds not in SLOW_CHOICES:
+                raise err(400, "Escolha um tempo da lista.")
+            new["slow_seconds"] = body.slow_seconds
         if new:  # os nomes das colunas saem só das linhas acima
             await con.execute(f"UPDATE channels SET {', '.join(f'{k} = ${i}' for i, k in enumerate(new, 2))} WHERE id = $1", cid, *new.values())
     if body.view_roles is not None:
@@ -843,7 +851,7 @@ async def update_channel(channel_id: str, body: ChannelPatch, me: Auth = Current
         from .voz import refresh_channel_voice
 
         await refresh_channel_voice(cid)
-    changed = [k for k in ("name", "topic", "view_roles", "send_roles", "user_limit") if getattr(body, k) is not None]
+    changed = [k for k in ("name", "topic", "view_roles", "send_roles", "user_limit", "slow_seconds") if getattr(body, k) is not None]
     if changed:
         await audit(ch["server_id"], me.id, "channel_update", ch["name"], ", ".join(changed))
     await announce_server(ch["server_id"])
