@@ -1,6 +1,7 @@
 "use client";
 
 import { MicOff } from "lucide-react";
+import { useIsSpeaking } from "@/lib/falando";
 import type { Peer } from "@/lib/use-call";
 import { TrackVideo, initials } from "./media";
 import { NetBadge } from "./net-badge";
@@ -21,7 +22,7 @@ export function PeerTile({
   /** com a call: aparece o botão de sussurrar nos cards dos outros */
   room?: Room | null;
 }) {
-  const talking = peer.speaking && peer.micOn;
+  const talking = useIsSpeaking(peer.identity) && peer.micOn;
   return (
     <div className="group relative isolate aspect-video w-full overflow-hidden bg-ink-2">
       {!peer.isLocal && room && <WhisperButton room={room} target={peer.identity} name={peer.name} className="absolute left-2 top-2 z-10" />}

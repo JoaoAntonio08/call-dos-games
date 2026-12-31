@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { samePeers, setFalando } from "./falando";
 import { SpeakingDetector } from "./speaking";
 import { parseSavedDevices, pickSavedDevice, type DeviceKind, type SavedDevices } from "./devices";
 import { problemFromDisconnect, problemFromError, type CallProblem } from "./call-errors";
@@ -141,7 +142,6 @@ export interface Peer {
   identity: string;
   name: string;
   isLocal: boolean;
-  speaking: boolean;
   micOn: boolean;
   mic?: Track;
   camera?: Track;
@@ -180,7 +180,13 @@ function trackOf(p: Participant, source: Track.Source): Track | undefined {
   return pub.track;
 }
 
-function snapshot(room: Room, det?: SpeakingDetector | null): Peer[] {
+/** Medido aqui no aparelho (na hora); se não deu para medir, vale o aviso do servidor. */
+function tellSpeaking(room: Room, det?: SpeakingDetector | null) {
+  const all: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()];
+  setFalando(new Set(all.filter((p) => det?.speaking(p.identity) ?? p.isSpeaking).map((p) => p.identity)));
+}
+
+function snapshot(room: Room): Peer[] {
   const all: Participant[] = [room.localParticipant, ...room.remoteParticipants.values()];
   return all.map((p) => {
     const micPub = p.getTrackPublication(Track.Source.Microphone);
@@ -188,8 +194,6 @@ function snapshot(room: Room, det?: SpeakingDetector | null): Peer[] {
       identity: p.identity,
       name: p.name || p.identity.split("#")[0],
       isLocal: p === room.localParticipant,
-      // medido aqui no aparelho (na hora); se não deu para medir, vale o aviso do servidor
-      speaking: det?.speaking(p.identity) ?? p.isSpeaking,
       micOn: !!micPub && !micPub.isMuted,
       mic: trackOf(p, Track.Source.Microphone),
       camera: trackOf(p, Track.Source.Camera),
@@ -267,15 +271,18 @@ export function useCall() {
     if (!r) return;
     const det = (detRef.current ??= new SpeakingDetector(() => {
       const room = roomRef.current;
-      if (room) setPeers(snapshot(room, detRef.current));
+      if (room) tellSpeaking(room, detRef.current);
     }));
     const all: Participant[] = [r.localParticipant, ...r.remoteParticipants.values()];
     det.sync(new Map(all.map((p) => [p.identity, trackOf(p, Track.Source.Microphone)?.mediaStreamTrack])));
-    setPeers(snapshot(r, det));
+    tellSpeaking(r, det);
+    const next = snapshot(r);
+    setPeers((cur) => (samePeers(cur, next) ? cur : next));
   }, []);
   const stopDetector = useCallback(() => {
     detRef.current?.close();
     detRef.current = null;
+    setFalando(new Set());
   }, []);
 
   const flash = useCallback((msg: string) => setNotice(msg), []);

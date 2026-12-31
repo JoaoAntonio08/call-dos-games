@@ -343,7 +343,8 @@ input[type="number"]::-webkit-outer-spin-button {
   height: 8px;
   border-radius: 99px;
   background: var(--color-ember);
-  animation: live 1.6s ease-in-out infinite;
+  /* pisca umas vezes e sossega: piscar para sempre fazia a janela inteira ser redesenhada no ritmo do monitor */
+  animation: live 1.6s ease-in-out 4;
 }
 @keyframes live {
   50% {
@@ -593,6 +594,17 @@ html[data-look="glass"] .glass-float {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.07),
     0 16px 40px -16px rgb(0 0 0 / 0.6);
+}
+/* live no palco: nada de desfocar o que está atrás nem de grão por cima, que refazem tudo a cada quadro do vídeo */
+html[data-assistindo] body::after {
+  display: none;
+}
+html[data-assistindo] :is(.glass, .glass-float) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-assistindo][data-look="glass"] :is(.glass, .glass-float) {
+  background: color-mix(in srgb, var(--glass-tint) 7%, rgb(32 33 37 / 0.98)) !important;
 }
 html[data-look="glass"] .glass-soft {
   background: color-mix(in srgb, var(--glass-tint) 5%, var(--color-cocoa-2));
@@ -2103,10 +2115,10 @@ html[data-event-name] .msg-author {
 .group:not(:hover) :is(.fx-ring-pulse, .fx-ring-live)::after {
   animation: none;
 }
-/* janela sem foco (lib/longe.ts): tudo que é enfeite descansa */
-html[data-longe] :is(.fx-name-rgb, .fx-name-neon, .fx-name-glitch, .role-holo, .bday-name, .secret-badge-chip, .deco-spin, .deco-blink, .deco-twinkle, .nplate-brasa, .plate-shine, .plate-stars, .pfx-aurora-a, .pfx-aurora-b, .pfx-aurora-c, .pfx-fly),
-html[data-longe] :is(.fx-ring-pulse, .fx-ring-live, .plate-lenda)::before,
-html[data-longe] :is(.fx-ring-pulse, .fx-ring-live, .fx-banner-shine)::after {
+/* janela sem foco (lib/longe.ts) ou live no palco (lib/assistindo.ts): tudo que é enfeite descansa */
+html:is([data-longe], [data-assistindo]) :is(.live-dot, .eq-bars i, .fx-name-rgb, .fx-name-neon, .fx-name-glitch, .role-holo, .bday-name, .secret-badge-chip, .deco-spin, .deco-blink, .deco-twinkle, .nplate-brasa, .plate-shine, .plate-stars, .pfx-aurora-a, .pfx-aurora-b, .pfx-aurora-c, .pfx-fly),
+html:is([data-longe], [data-assistindo]) :is(.fx-ring-pulse, .fx-ring-live, .plate-lenda)::before,
+html:is([data-longe], [data-assistindo]) :is(.fx-ring-pulse, .fx-ring-live, .fx-banner-shine)::after {
   animation-play-state: paused;
 }
 
@@ -2132,7 +2144,7 @@ html[data-longe] :is(.fx-ring-pulse, .fx-ring-live, .fx-banner-shine)::after {
     opacity: 0;
   }
 }
-html[data-longe] .mascote-zzz {
+html:is([data-longe], [data-assistindo]) .mascote-zzz {
   animation-play-state: paused;
 }
 @media (prefers-reduced-motion: reduce) {

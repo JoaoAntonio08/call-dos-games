@@ -72,7 +72,6 @@ export function Avatar({
         style={{
           background: avatar ? "var(--color-cocoa-4)" : `color-mix(in srgb, ${accent} 75%, #18191c)`,
           boxShadow: ring ? `0 0 0 2px var(--color-cocoa-2), 0 0 0 4px ${ring}` : undefined,
-          transition: "box-shadow .15s ease",
         }}
       >
         {avatar ? (
