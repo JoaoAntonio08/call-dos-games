@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { create } from "zustand";
 
 /* Menu do botão direito para servidores e canais (o das pessoas fica em user-menu.tsx). */
@@ -62,7 +63,8 @@ export function ContextMenuHost() {
   const h = menu.items.length * 36 + (menu.title ? 32 : 0) + 12;
   const left = Math.min(menu.x, window.innerWidth - w - 8);
   const top = Math.min(menu.y, window.innerHeight - h - 8);
-  return (
+  // no body: dentro do app ele ficaria atrás das janelas (configurações do servidor, por exemplo)
+  return createPortal(
     <div ref={ref} role="menu" aria-label={menu.title ?? "Opções"} style={{ left, top, width: w }} className="pop-in fixed z-[70] rounded-[12px] bg-cocoa-0 p-1.5 shadow-[0_12px_40px_rgb(0_0_0/0.5)]">
       {menu.title && <p className="label truncate px-2.5 pb-1 pt-1.5 text-oat/45">{menu.title}</p>}
       {menu.items.map((it) => (
@@ -81,6 +83,7 @@ export function ContextMenuHost() {
           </button>
         </div>
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 }

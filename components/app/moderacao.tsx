@@ -7,13 +7,14 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AtSign, Ban, Clock3, Link2, Loader2, MessageSquareWarning, Search, ShieldCheck, TextCursorInput, Timer } from "lucide-react";
+import { AtSign, Ban, Clock3, Link2, Loader2, MessageSquareWarning, MoreHorizontal, Search, ShieldCheck, TextCursorInput, Timer } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { ask, toast } from "@/lib/ui";
 import type { Member, Server } from "@/lib/types";
 import { Avatar, Section, Toggle } from "./bits";
 import { MemberRoles } from "./cargos";
+import { openMenuAt, type MenuItem } from "./context-menu";
 import { Lista } from "@/components/app/lista";
 
 type Rule = { on: boolean; alert: boolean; timeout: boolean };
@@ -463,6 +464,7 @@ export function BansTab({ server }: { server: Server }) {
 /* ------------------------------------------------------------------ membros (tabela com castigo e banir) */
 
 const TIMEOUT_CHOICES = [1, 5, 10, 60, 1440, 10080];
+const MEMBER_COLS = "sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_64px_64px_36px]";
 
 export function MembersTable({ server, owner }: { server: Server; owner: boolean }) {
   const me = useStore((s) => s.me)!;
@@ -482,11 +484,12 @@ export function MembersTable({ server, owner }: { server: Server; owner: boolean
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-oat/35" aria-hidden />
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Pesquisar pelo nome de usuário ou apelido" className="field h-10 pl-9 text-[14px]" />
       </label>
-      <div className="hidden grid-cols-[minmax(0,1fr)_88px_88px_292px] gap-3 px-3 pb-2 text-[11.5px] font-bold uppercase tracking-wide text-oat/40 sm:grid">
+      <div className={`hidden gap-3 px-3 pb-2 text-[11.5px] font-bold uppercase tracking-wide text-oat/40 sm:grid ${MEMBER_COLS}`}>
         <span>Nome</span>
-        <span>Membro desde</span>
-        <span>Conta criada</span>
-        <span className="text-right">Ações</span>
+        <span>Cargos</span>
+        <span title="Quando entrou neste servidor">Entrou</span>
+        <span title="Quando a conta foi criada">Conta de</span>
+        <span className="sr-only">Ações</span>
       </div>
       <ul className="space-y-1">
         {list.map((m) => (
@@ -502,20 +505,69 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { d
 function MemberLine({ server, m, owner, self }: { server: Server; m: Member; owner: boolean; self: boolean }) {
   const canPunish = !self && m.role !== "owner" && (owner || m.role === "member");
   const punished = !!m.timeout_until && new Date(m.timeout_until) > new Date();
-  const run = async (fn: () => Promise<unknown>) => {
+  const name = m.user.display_name;
+  const run = async (path: string, init: Parameters<typeof api>[1]) => {
     try {
-      await fn();
+      await api(`/servers/${server.id}${path}`, init);
     } catch (e) {
       toast(errorText(e));
     }
   };
+  const setRole = (role: string) => run(`/members/${m.user.id}`, { method: "PATCH", json: { role } });
+  const timeout = (minutes: number) => void run(`/members/${m.user.id}/castigo`, { json: { minutes } });
+
+  const items: MenuItem[] = [];
+  const openMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = r.right - 264;
+    const y = r.bottom + 4;
+    openMenuAt(
+      x,
+      y,
+      // o segundo passo do castigo abre no mesmo lugar
+      items.map((it) => (it.label === "Dar castigo…" ? { ...it, onClick: () => openMenuAt(x, y, TIMEOUT_CHOICES.map((n) => ({ label: minutesLabel(n), onClick: () => timeout(n) })), `Castigo para ${name}`) } : it)),
+      name,
+    );
+  };
+  if (owner && m.role !== "owner") {
+    items.push(
+      m.role === "admin" ? { label: "Tirar de admin", onClick: () => void setRole("member") } : { label: "Tornar admin", onClick: () => void setRole("admin") },
+      {
+        label: "Passar a posse",
+        onClick: async () => {
+          if (await ask({ title: `Passar o servidor para ${name}?`, text: "Você vira admin e não consegue desfazer sozinho.", ok: "Passar a posse", danger: true })) await setRole("owner");
+        },
+      },
+    );
+  }
+  if (canPunish) {
+    items.push(
+      punished
+        ? { label: "Tirar do castigo", sep: items.length > 0, onClick: () => timeout(0) }
+        : { label: "Dar castigo…", sep: items.length > 0, onClick: () => {} },
+      {
+        label: "Expulsar",
+        danger: true,
+        onClick: async () => {
+          if (await ask({ title: `Expulsar ${name}?`, text: "A pessoa só volta com um convite novo.", ok: "Expulsar", danger: true })) await run(`/members/${m.user.id}`, { method: "DELETE" });
+        },
+      },
+      {
+        label: "Banir",
+        danger: true,
+        onClick: async () => {
+          if (await ask({ title: `Banir ${name}?`, text: "Sai do servidor e não volta nem com convite, até alguém revogar em Banimentos.", ok: "Banir", danger: true })) await run(`/bans/${m.user.id}`, { json: {} });
+        },
+      },
+    );
+  }
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-[12px] px-3 py-2 hover:bg-cocoa-3 sm:grid-cols-[minmax(0,1fr)_88px_88px_292px]">
+    <li className={`grid grid-cols-[minmax(0,1fr)_36px] items-center gap-x-3 rounded-[12px] px-3 py-2 hover:bg-cocoa-3 ${MEMBER_COLS}`}>
       <span className="flex min-w-0 items-center gap-3">
-        <Avatar name={m.user.display_name} avatar={m.user.avatar} accent={m.user.accent} size={34} />
+        <Avatar name={name} avatar={m.user.avatar} accent={m.user.accent} size={36} />
         <span className="min-w-0">
-          <span className="flex items-center gap-1.5 truncate text-[14px] font-semibold">
-            <span className="truncate">{m.user.display_name}</span>
+          <span className="flex items-center gap-1.5 text-[14px] font-semibold">
+            <span className="truncate">{name}</span>
             {m.role !== "member" && <span className="shrink-0 rounded-[6px] bg-cocoa-1 px-1.5 text-[11px] font-bold text-honey">{m.role === "owner" ? "Dono" : "Admin"}</span>}
             {punished && (
               <span className="inline-flex shrink-0 items-center gap-0.5 rounded-[6px] bg-rust/20 px-1.5 text-[11px] font-bold text-[#ffb1b3]" title={`De castigo até ${new Date(m.timeout_until!).toLocaleString("pt-BR")}`}>
@@ -524,71 +576,18 @@ function MemberLine({ server, m, owner, self }: { server: Server; m: Member; own
             )}
           </span>
           <span className="block truncate text-[12px] text-oat/45">@{m.user.username}</span>
-          <MemberRoles server={server} member={m} />
         </span>
       </span>
-      <span className="hidden text-[12.5px] text-oat/60 sm:block">{shortDate(m.joined_at)}</span>
-      <span className="hidden text-[12.5px] text-oat/60 sm:block">{m.user.created_at ? shortDate(m.user.created_at) : "—"}</span>
-      <span className="flex items-center justify-end gap-1">
-        {owner && m.role !== "owner" && (
-          <Lista
-            value={m.role}
-            aria-label={`Função de ${m.user.display_name}`}
-            onChange={async (e) => {
-              const role = e.target.value;
-              if (role === "owner" && !(await ask({ title: `Passar o servidor para ${m.user.display_name}?`, text: "Você vira admin e não consegue desfazer sozinho.", ok: "Passar a posse", danger: true }))) return;
-              await run(() => api(`/servers/${server.id}/members/${m.user.id}`, { method: "PATCH", json: { role } }));
-            }}
-            className="rounded-[8px] bg-cocoa-0 px-1.5 py-1 text-[12.5px] outline-none"
-          >
-            <option value="member">Membro</option>
-            <option value="admin">Admin</option>
-            <option value="owner">Passar a posse</option>
-          </Lista>
-        )}
-        {canPunish && (
-          <>
-            <Lista
-              value=""
-              aria-label={`Castigo para ${m.user.display_name}`}
-              title="Castigo: fica sem escrever por um tempo"
-              onChange={(e) => {
-                const minutes = Number(e.target.value);
-                void run(() => api(`/servers/${server.id}/members/${m.user.id}/castigo`, { json: { minutes } }));
-              }}
-              className="rounded-[8px] bg-cocoa-0 px-1.5 py-1 text-[12.5px] outline-none"
-            >
-              <option value="" disabled>
-                Castigo
-              </option>
-              {punished && <option value="0">Tirar do castigo</option>}
-              {TIMEOUT_CHOICES.map((n) => (
-                <option key={n} value={n}>
-                  {minutesLabel(n)}
-                </option>
-              ))}
-            </Lista>
-            <button
-              type="button"
-              onClick={async () => {
-                if (!(await ask({ title: `Expulsar ${m.user.display_name}?`, text: "A pessoa só volta com um convite novo.", ok: "Expulsar", danger: true }))) return;
-                await run(() => api(`/servers/${server.id}/members/${m.user.id}`, { method: "DELETE" }));
-              }}
-              className="press rounded-[8px] px-2 py-1 text-[12.5px] text-oat/60 hover:bg-cocoa-4 hover:text-oat"
-            >
-              Expulsar
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                if (!(await ask({ title: `Banir ${m.user.display_name}?`, text: "Sai do servidor e não volta nem com convite, até alguém revogar em Banimentos.", ok: "Banir", danger: true }))) return;
-                await run(() => api(`/servers/${server.id}/bans/${m.user.id}`, { json: {} }));
-              }}
-              className="press rounded-[8px] px-2 py-1 text-[12.5px] text-[#ff8f92] hover:bg-rust hover:text-oat"
-            >
-              Banir
-            </button>
-          </>
+      <span className="order-last col-span-2 min-w-0 pl-12 sm:order-none sm:col-span-1 sm:pl-0">
+        <MemberRoles server={server} member={m} />
+      </span>
+      <span className="hidden text-[12.5px] tabular-nums text-oat/60 sm:block">{shortDate(m.joined_at)}</span>
+      <span className="hidden text-[12.5px] tabular-nums text-oat/60 sm:block">{m.user.created_at ? shortDate(m.user.created_at) : "—"}</span>
+      <span className="flex justify-end">
+        {items.length > 0 && (
+          <button type="button" onClick={openMenu} aria-haspopup="menu" aria-label={`Ações para ${name}`} title="Ações" className="press grid size-9 place-items-center rounded-[9px] text-oat/50 hover:bg-cocoa-4 hover:text-oat">
+            <MoreHorizontal className="size-[18px]" aria-hidden />
+          </button>
         )}
       </span>
     </li>
