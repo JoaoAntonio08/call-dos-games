@@ -3,16 +3,19 @@
 // Efeitos dos eventos temáticos (a lista e as preferências ficam em lib/efeitos.ts).
 // Tudo aqui é por cima do app: um canvas que não pega clique, a faixa no topo e o aviso "Evento X começou".
 // Se a pessoa desligou o evento (ou ele não está valendo), nada disto aparece nem roda.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { isWatching, onCalmChange } from "@/lib/assistindo";
 import { lighter } from "@/lib/aparencia";
-import { EFFECTS, liveDates, liveEffects, pickEvent, useActiveEvent, useEventPrefs, type EffectId, type ThemedEvent } from "@/lib/efeitos";
+import { AMBIENT, APP_ONLY, EFFECTS, liveDates, liveEffects, pickEvent, throughDoor, useActiveEvent, useDoor, useEventPrefs, type EffectId, type ThemedEvent } from "@/lib/efeitos";
 import { isAway } from "@/lib/longe";
 import { api, errorText } from "@/lib/api";
 import { toast } from "@/lib/ui";
 import type { Server, ServerThemeEvent } from "@/lib/types";
+import { useVoice } from "@/lib/voice";
 import { FormError, Section, Toggle } from "./bits";
+import { useCena } from "./cena";
+import { EntradaEvento } from "./entrada-evento";
 import { Cor, Quando } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ partículas de uma vez (faíscas, pó, confete) */
@@ -26,7 +29,7 @@ interface Bit {
   max: number;
   size: number;
   color: string;
-  kind: "dot" | "rect" | "spark";
+  kind: "dot" | "rect" | "spark" | "cube" | "shard";
   spin: number;
   rot: number;
   drag: number;
@@ -72,6 +75,28 @@ function tick() {
       g.translate(b.x, b.y);
       g.rotate(b.rot);
       g.fillRect(-b.size / 2, -b.size / 4, b.size, b.size / 2);
+      g.restore();
+    } else if (b.kind === "cube") {
+      // cubinho: a frente, a tampa clara e o lado escuro
+      const s = b.size;
+      g.fillRect(b.x, b.y, s, s);
+      g.fillStyle = "rgba(255,255,255,0.35)";
+      g.fillRect(b.x, b.y, s, s * 0.22);
+      g.fillStyle = "rgba(0,0,0,0.3)";
+      g.fillRect(b.x + s * 0.8, b.y, s * 0.2, s);
+    } else if (b.kind === "shard") {
+      g.save();
+      g.translate(b.x, b.y);
+      g.rotate(b.rot);
+      g.beginPath();
+      g.moveTo(0, -b.size);
+      g.lineTo(b.size * 0.75, b.size * 0.5);
+      g.lineTo(-b.size * 0.55, b.size * 0.8);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = "rgba(255,255,255,0.7)";
+      g.lineWidth = 0.8;
+      g.stroke();
       g.restore();
     } else if (b.kind === "spark") {
       g.strokeStyle = b.color;
@@ -181,6 +206,76 @@ export function dust(el: HTMLElement, colors: string[]) {
   );
 }
 
+/** A mensagem quebra: em cubinhos que caem retos, ou em cacos que voam do centro. */
+export function shatter(el: HTMLElement, colors: string[], kind: "cube" | "shard") {
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight) return;
+  const s = kind === "cube" ? 9 : 11;
+  const w = Math.min(r.width, 640);
+  const cols = Math.max(1, Math.floor(w / s));
+  const rows = Math.max(1, Math.floor(r.height / s));
+  const skip = Math.max(1, Math.ceil((cols * rows) / 260));
+  const tones = [...colors, "#8b8f98", "#5c6069"];
+  const list: Bit[] = [];
+  for (let i = 0; i < cols * rows; i += skip) {
+    const x = r.left + (i % cols) * s;
+    const y = r.top + Math.floor(i / cols) * s;
+    const fx = (x - r.left) / w - 0.5;
+    list.push({
+      x,
+      y,
+      vx: kind === "cube" ? rnd(-0.9, 0.9) : fx * 9 + rnd(-1.5, 1.5),
+      vy: kind === "cube" ? rnd(-2.6, -0.4) : rnd(-3.5, 1),
+      life: 0,
+      max: rnd(34, 58),
+      size: kind === "cube" ? s - 1 : rnd(4, 9),
+      color: tones[(Math.random() * tones.length) | 0],
+      kind,
+      spin: rnd(-0.18, 0.18),
+      rot: rnd(0, 6),
+      drag: 0.985,
+      grav: kind === "cube" ? 0.32 : 0.16,
+    });
+  }
+  add(list);
+}
+
+/** As estrelas esticam a partir do meio da tela por um segundo (ao entrar na call). */
+export function starJump() {
+  const c = document.createElement("canvas");
+  c.className = "fx-canvas";
+  c.setAttribute("aria-hidden", "true");
+  c.width = innerWidth;
+  c.height = innerHeight;
+  document.body.appendChild(c);
+  const g = c.getContext("2d")!;
+  const cx = innerWidth / 2;
+  const cy = innerHeight / 2;
+  const far = Math.hypot(cx, cy);
+  const list = Array.from({ length: 190 }, () => ({ a: rnd(0, Math.PI * 2), d: rnd(0.06, 0.9) * far, w: rnd(0.6, 2), blue: Math.random() < 0.45 }));
+  const t0 = performance.now();
+  const step = (now: number) => {
+    const t = (now - t0) / 1150;
+    if (t >= 1) return c.remove();
+    g.clearRect(0, 0, c.width, c.height);
+    // devagar no começo, some no fim
+    const go = t * t * t;
+    g.globalAlpha = Math.min(1, t * 5) * Math.min(1, (1 - t) * 3.5) * 0.85;
+    for (const s of list) {
+      const from = s.d * (1 + go * 1.6);
+      const to = from + s.d * go * 3.2 + 1;
+      g.strokeStyle = s.blue ? "#a5c8ff" : "#fff";
+      g.lineWidth = s.w;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(s.a) * from, cy + Math.sin(s.a) * from);
+      g.lineTo(cx + Math.cos(s.a) * to, cy + Math.sin(s.a) * to);
+      g.stroke();
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 /* ------------------------------------------------------------------ ambiente (neve, corações, névoa, brasas) */
 
 function Ambient({ kind, colors }: { kind: EffectId; colors: string[] }) {
@@ -202,17 +297,17 @@ function Ambient({ kind, colors }: { kind: EffectId; colors: string[] }) {
     fit();
     window.addEventListener("resize", fit);
     // poucos e devagar: é enfeite, não pode tirar atenção da conversa
-    const count = kind === "nevoa" ? 9 : kind === "coracoes" ? 14 : 34;
+    const count = kind === "nevoa" ? 9 : kind === "coracoes" ? 14 : kind === "vagalumes" ? 16 : kind === "polen" ? 24 : 34;
     const make = (fresh: boolean) => {
       // neve e brasas ficam mais nas bordas, para não passar por cima do texto
       const edge = Math.random() < 0.5 ? rnd(0, 0.18) : rnd(0.82, 1);
       const x = (kind === "nevoa" ? Math.random() : edge) * w;
-      const up = kind === "coracoes" || kind === "brasas";
+      const up = kind === "coracoes" || kind === "brasas" || kind === "vagalumes";
       return {
         x,
         y: kind === "nevoa" ? h - rnd(10, 120) : fresh ? rnd(0, h) : up ? h + 10 : -10,
-        s: kind === "nevoa" ? rnd(90, 200) : kind === "coracoes" ? rnd(9, 14) : rnd(1.2, 3),
-        v: kind === "nevoa" ? rnd(0.08, 0.25) : rnd(0.25, 0.8) * (up ? -1 : 1),
+        s: kind === "nevoa" ? rnd(90, 200) : kind === "coracoes" ? rnd(9, 14) : kind === "vagalumes" ? rnd(1.6, 2.6) : rnd(1.2, 3),
+        v: kind === "nevoa" ? rnd(0.08, 0.25) : kind === "vagalumes" || kind === "polen" ? rnd(0.08, 0.3) : rnd(0.25, 0.8) * (up ? -1 : 1),
         p: rnd(0, Math.PI * 2),
         color: colors[(Math.random() * colors.length) | 0],
       };
@@ -266,6 +361,20 @@ function Ambient({ kind, colors }: { kind: EffectId; colors: string[] }) {
           g.font = `${q.s}px system-ui`;
           g.fillText("♥", q.x, q.y);
           g.globalAlpha = 1;
+        } else if (kind === "vagalumes") {
+          // acende e apaga, cada um no seu tempo
+          const on = Math.max(0, Math.sin(t / 55 + q.p * 3));
+          const color = colors[2] ?? q.color;
+          g.fillStyle = color;
+          g.globalAlpha = on * 0.16;
+          g.beginPath();
+          g.arc(q.x, q.y, q.s * 4.5, 0, Math.PI * 2);
+          g.fill();
+          g.globalAlpha = on * 0.95;
+          g.beginPath();
+          g.arc(q.x, q.y, q.s, 0, Math.PI * 2);
+          g.fill();
+          g.globalAlpha = 1;
         } else {
           g.globalAlpha = kind === "brasas" ? 0.75 : 0.6;
           g.fillStyle = kind === "neve" ? "#ffffff" : q.color;
@@ -297,8 +406,11 @@ const colorsOf = (ev: ThemedEvent) => [ev.colors.accent, ev.colors.tint, ev.colo
 /** Escolhe o evento da tela (dos que estão valendo e a pessoa não desligou) e liga os efeitos dele. */
 export function EventLayer({ events }: { events: ThemedEvent[] }) {
   const prefs = useEventPrefs();
-  const ev = pickEvent(events, prefs);
-  const evKey = ev?.id ?? "";
+  const door = useDoor((s) => s.door);
+  const base = pickEvent(events, prefs);
+  const ev = throughDoor(base, events, door);
+  const evKey = ev ? `${ev.id}|${ev.scene ?? ""}` : "";
+  const { channelId } = useVoice();
   const effects = liveEffects(ev, prefs.calm);
   const effKey = [...effects].sort().join(",");
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -363,9 +475,12 @@ export function EventLayer({ events }: { events: ThemedEvent[] }) {
     if (!ev) return;
     const cols = colorsOf(ev);
     const onDelete = (e: Event) => {
-      if (!useActiveEvent.getState().effects.has("po")) return;
-      const el = document.getElementById(`m-${(e as CustomEvent<string>).detail}`);
-      if (el) dust(el, cols);
+      const fx = useActiveEvent.getState().effects;
+      const el = fx.has("po") || fx.has("cubos") || fx.has("cacos") ? document.getElementById(`m-${(e as CustomEvent<string>).detail}`) : null;
+      if (!el) return;
+      if (fx.has("cubos")) shatter(el, cols, "cube");
+      else if (fx.has("cacos")) shatter(el, cols, "shard");
+      else dust(el, cols);
     };
     const onSent = (e: Event) => {
       if (!useActiveEvent.getState().effects.has("faiscas")) return;
@@ -381,18 +496,69 @@ export function EventLayer({ events }: { events: ThemedEvent[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [evKey]);
 
-  const ambient = [...effects].find((x) => x === "neve" || x === "coracoes" || x === "nevoa" || x === "brasas");
+  // entrou na call: as estrelas esticam
+  const jump = effects.has("salto");
+  const inCall = useRef(channelId);
+  useEffect(() => {
+    const was = inCall.current;
+    inCall.current = channelId;
+    if (jump && channelId && !was && !document.hidden) starJump();
+  }, [channelId, jump]);
+
+  // de vez em quando, um tremor bem leve (nunca com uma live aberta ou o app sem foco)
+  const shakes = effects.has("tremor");
+  useEffect(() => {
+    if (!shakes) return;
+    let t = 0;
+    const plan = () => {
+      t = window.setTimeout(() => {
+        const root = document.querySelector<HTMLElement>(".shell-main");
+        if (root && !document.hidden && !isAway() && !isWatching()) {
+          root.classList.add("fx-tremor");
+          window.setTimeout(() => root.classList.remove("fx-tremor"), 900);
+        }
+        plan();
+      }, rnd(100, 260) * 1000);
+    };
+    plan();
+    return () => window.clearTimeout(t);
+  }, [shakes]);
+
+  const ambient = [...effects].find((x) => AMBIENT.includes(x));
   return (
     <>
       {ev && ambient && colors.length > 0 && <Ambient key={`${ev.id}-${ambient}`} kind={ambient} colors={colors} />}
-      {ev && <EventToast ev={ev} />}
+      {ev?.dark && !prefs.calm && <Escuro from={ev.dark[0]} to={ev.dark[1]} />}
+      {base && <EventToast ev={base} />}
     </>
   );
 }
 
-/** "Evento X começou", uma vez por evento, com "Não quero ver". */
+/** O eclipse: a tela escurece devagar perto da hora marcada e clareia de novo. */
+function Escuro({ from, to }: { from: string; to: string }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const a = Date.parse(from);
+    const b = Date.parse(to);
+    const look = () => setOn(Date.now() >= a && Date.now() < b);
+    look();
+    const t = window.setInterval(look, 10000);
+    return () => window.clearInterval(t);
+  }, [from, to]);
+  return <div className="fx-escuro" data-on={on || undefined} aria-hidden />;
+}
+
+/** "Evento X começou", uma vez por evento, com "Não quero ver". Os que têm cena abrem a tela de entrada, menos para
+ * quem já está numa call: aí é só o aviso. */
 function EventToast({ ev }: { ev: ThemedEvent }) {
-  const [show, setShow] = useState(false);
+  const [show, setShow] = useState<"" | "aviso" | "entrada">("");
+  const { channelId } = useVoice();
+  const calling = useRef(!!channelId);
+  useEffect(() => {
+    calling.current = !!channelId;
+  }, [channelId]);
+  const big = !!ev.scene;
+  const close = useCallback(() => setShow(""), []);
   useEffect(() => {
     const k = `cdg:evento-visto:${ev.id}`;
     try {
@@ -400,23 +566,26 @@ function EventToast({ ev }: { ev: ThemedEvent }) {
     } catch {
       return;
     }
-    // só marca como visto quando aparece de verdade
-    const t = window.setTimeout(() => {
+    // só marca como visto quando aparece de verdade; com outra janela aberta (novidades, convite), espera ela fechar
+    const t = window.setInterval(() => {
+      if (document.querySelector('[aria-modal="true"]')) return;
+      window.clearInterval(t);
       try {
         localStorage.setItem(k, "1");
       } catch {
         /* sem armazenamento */
       }
-      setShow(true);
-    }, 1200);
-    return () => window.clearTimeout(t);
-  }, [ev.id]);
+      setShow(big && !calling.current ? "entrada" : "aviso");
+    }, 2600);
+    return () => window.clearInterval(t);
+  }, [ev.id, big]);
   if (!show) return null;
   const hide = () => {
     const p = useEventPrefs.getState();
     p.set({ hidden: [...p.hidden, ev.id] });
-    setShow(false);
+    close();
   };
+  if (show === "entrada") return <EntradaEvento ev={ev} onClose={close} onHide={hide} />;
   return (
     <div className="glass enter-pop fixed top-12 left-1/2 z-[88] flex w-[min(92vw,420px)] -translate-x-1/2 items-center gap-3 rounded-[14px] px-4 py-3" role="status">
       <span className="size-9 shrink-0 rounded-full" style={{ background: `linear-gradient(135deg, ${ev.colors.accent}, ${ev.colors.tint})` }} aria-hidden />
@@ -427,7 +596,7 @@ function EventToast({ ev }: { ev: ThemedEvent }) {
       <button type="button" onClick={hide} className="press shrink-0 rounded-[8px] px-2.5 py-1.5 text-[12.5px] font-semibold text-oat/70 hover:bg-cocoa-4 hover:text-oat">
         Não quero ver
       </button>
-      <button type="button" onClick={() => setShow(false)} className="press shrink-0 rounded-full p-1 text-oat/50 hover:text-oat" aria-label="Fechar">
+      <button type="button" onClick={close} className="press shrink-0 rounded-full p-1 text-oat/50 hover:text-oat" aria-label="Fechar">
         <X className="size-4" />
       </button>
     </div>
@@ -453,6 +622,8 @@ export function EventBanner() {
     const t = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(t);
   }, []);
+  const [width] = useState(() => (typeof window === "undefined" ? 0 : Math.min(2560, Math.max(420, Math.ceil(window.innerWidth / 100) * 100))));
+  const art = useCena(on ? ev?.scene : undefined, width, 44);
   if (!ev || !on) return null;
   const key = `${ev.id}:${new Date(now).toDateString()}`;
   let dismissed = closed === key;
@@ -464,7 +635,10 @@ export function EventBanner() {
   if (dismissed) return null;
   const count = ev.countdown ? left(ev.countdown, now) : "";
   return (
-    <div className="event-banner relative flex items-center gap-3 px-4 py-1.5 text-[13px]" style={{ ["--ea" as string]: ev.colors.accent, ["--et" as string]: ev.colors.tint }}>
+    <div
+      className={`event-banner relative flex items-center gap-3 px-4 text-[13px] ${ev.scene ? "event-cena h-11 shrink-0" : "py-1.5"}`}
+      style={{ ["--ea" as string]: ev.colors.accent, ["--et" as string]: ev.colors.tint, ...(art && { ["--cena" as string]: `url("${art}")` }) }}
+    >
       <span className="min-w-0 truncate font-semibold text-oat md:shrink-0">{ev.icon ? `${ev.icon} ` : ""}{ev.name}</span>
       {ev.tagline && <span className="hidden truncate text-oat/70 md:inline">{ev.tagline}</span>}
       {count && <span className="ml-auto shrink-0 rounded-full bg-cocoa-0/40 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-oat">faltam {count}</span>}
@@ -523,7 +697,7 @@ export function EventPrefsSection() {
       }
     } else setTesting(id);
   };
-  const motion = (Object.keys(EFFECTS) as EffectId[]).filter((id) => EFFECTS[id].motion);
+  const motion = (Object.keys(EFFECTS) as EffectId[]).filter((id) => EFFECTS[id].motion && !APP_ONLY.includes(id));
   return (
     <Section title="Eventos" hint="Datas especiais deixam o app com outra cara por uns dias. Desligue o que não quiser: o app volta a ficar como era.">
       {row("app", "Eventos do Call dos Games", "Os que nós preparamos para todo mundo (Natal, Copa, estreias...).")}
@@ -558,7 +732,7 @@ export function EventPrefsSection() {
 
 /* ------------------------------------------------------------------ Configurações do servidor › Eventos */
 
-const SERVER_EFFECTS = Object.keys(EFFECTS) as EffectId[];
+const SERVER_EFFECTS = (Object.keys(EFFECTS) as EffectId[]).filter((id) => !APP_ONLY.includes(id));
 const blankEvent = (): ServerThemeEvent => {
   const d = new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
   return { id: "", name: "", tagline: "", start: d, end: d, accent: "#8b5cf6", tint: "#d4a017", effects: ["cores", "faixa", "confete"] };

@@ -10,7 +10,6 @@ test("toda caçada tem a data dela no calendário, e as duas datas sem piada fic
   assert.deepEqual(new Set(evs.map(huntOf).filter(Boolean)), new Set(Object.keys(HUNTS)));
   assert.equal(huntOf({ id: "app:mulher-2027" }), null);
   assert.equal(huntOf({ id: "app:consciencia-negra-2027" }), null);
-  assert.equal(huntOf({ id: "app:trono-de-ferro-2026" }), null);
   const live = (d: string) => evs.filter((e) => isLive(e, d)).map(huntOf);
   assert.deepEqual(live("2027-03-28"), ["pascoa"]);
   assert.deepEqual(live("2027-05-09"), ["maes"]);

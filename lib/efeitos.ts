@@ -16,9 +16,22 @@ export const EFFECTS = {
   coracoes: { name: "Corações", hint: "Corações subindo devagar (ambiente).", motion: true },
   nevoa: { name: "Névoa", hint: "Névoa baixa no rodapé (ambiente).", motion: true },
   brasas: { name: "Brasas", hint: "Faíscas metálicas subindo (ambiente).", motion: true },
+  // daqui para baixo, só dos eventos do app (APP_ONLY)
+  polen: { name: "Pólen", hint: "Grãos dourados boiando (ambiente).", motion: true },
+  vagalumes: { name: "Vaga-lumes", hint: "Luzinhas acendendo e apagando (ambiente).", motion: true },
+  cubos: { name: "Mensagem vira cubos", hint: "Mensagem apagada quebra em cubinhos.", motion: true },
+  cacos: { name: "Mensagem quebra", hint: "Mensagem apagada estilhaça como vidro.", motion: true },
+  salto: { name: "Salto", hint: "As estrelas esticam quando você entra na call.", motion: true },
+  tremor: { name: "Tremor", hint: "De vez em quando, um tremor bem leve.", motion: true },
 } as const;
 export type EffectId = keyof typeof EFFECTS;
-export const AMBIENT: EffectId[] = ["neve", "coracoes", "nevoa", "brasas"];
+export const AMBIENT: EffectId[] = ["neve", "coracoes", "nevoa", "brasas", "polen", "vagalumes"];
+export const APP_ONLY: EffectId[] = ["polen", "vagalumes", "cubos", "cacos", "salto", "tremor"];
+
+/** Cenas desenhadas para um evento (components/app/cenas.tsx). */
+export type SceneId =
+  | "colmeia" | "eclipse" | "inverno" | "tita" | "reino" | "dragoes" | "galaxia" | "teias" | "copa" | "pantano"
+  | "blocos" | "sexta-treze" | "esgoto" | "amarela" | "gelo" | "premiacao" | "anel" | "sotao" | "caco" | "portas";
 
 export interface ThemedEvent {
   /** único; "app:<id>" para os nossos, "srv:<servidor>:<id>" para os dos servidores */
@@ -36,6 +49,10 @@ export interface ThemedEvent {
   effects: EffectId[];
   /** emoji que aparece na faixa */
   icon?: string;
+  /** arte da faixa e da tela de entrada */
+  scene?: SceneId;
+  /** de quando a quando a tela escurece um pouco (ISO), no eclipse */
+  dark?: [string, string];
   /** título do aviso de quando aparece (padrão: "<nome> começou") */
   toast?: string;
 }
@@ -118,6 +135,35 @@ export function liveEffects(ev: ThemedEvent | null, calm: boolean): Set<EffectId
 
 /** O evento que está na tela agora (o shell escolhe; os efeitos leem daqui). */
 export const useActiveEvent = create<{ event: ThemedEvent | null; effects: Set<EffectId>; dates: string[] }>(() => ({ event: null, effects: new Set(), dates: [] }));
+
+/** Noite das Três Portas: a porta que a pessoa abriu manda na cara do app naquele dia. */
+export const DOORS = ["anel", "caco", "sotao"] as const;
+export type DoorId = (typeof DOORS)[number];
+const DOOR_KEY = "cdg:porta";
+export const useDoor = create<{ door: DoorId | null; choose: (d: DoorId) => void }>((set) => ({
+  door: (() => {
+    try {
+      const v = localStorage.getItem(DOOR_KEY);
+      return DOORS.find((d) => d === v) ?? null;
+    } catch {
+      return null;
+    }
+  })(),
+  choose: (door) => {
+    set({ door });
+    try {
+      localStorage.setItem(DOOR_KEY, door);
+    } catch {
+      /* vale só até fechar */
+    }
+  },
+}));
+/** O evento como a pessoa vê: na noite das portas, com as cores, a cena e os efeitos da porta aberta. */
+export function throughDoor(ev: ThemedEvent | null, list: ThemedEvent[], door: DoorId | null): ThemedEvent | null {
+  if (ev?.scene !== "portas" || !door) return ev;
+  const to = list.find((e) => e.scene === door);
+  return to ? { ...ev, colors: to.colors, effects: to.effects, scene: to.scene, tagline: to.tagline } : ev;
+}
 
 /** Datas do calendário valendo hoje para esta pessoa ("natal", "mentira"…), mesmo que um evento de servidor esteja na frente. */
 export function liveDates(list: ThemedEvent[], prefs: Pick<EventPrefs, "app" | "hidden">, today = todayBR()): string[] {

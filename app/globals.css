@@ -2031,6 +2031,59 @@ html[data-event-name] .msg-author {
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ea) 50%, transparent);
 }
 
+/* com cena: a arte ocupa a faixa toda e escurece à esquerda, onde fica o texto */
+.event-cena {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--color-cocoa-0) 92%, transparent) 0%, color-mix(in srgb, var(--color-cocoa-0) 78%, transparent) 34%, transparent 62%),
+    var(--cena, linear-gradient(90deg, color-mix(in srgb, var(--ea) 55%, var(--color-cocoa-1)), color-mix(in srgb, var(--et) 40%, var(--color-cocoa-1)))) right center / auto 100%;
+}
+.entrada {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 30px 80px rgb(0 0 0 / 0.6);
+}
+.entrada-cena {
+  animation: entrada-cena 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@keyframes entrada-cena {
+  from {
+    opacity: 0;
+    transform: scale(1.09);
+  }
+}
+.porta-escolha {
+  cursor: pointer;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.porta-escolha:hover,
+.porta-escolha:focus-visible {
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: 0 0 34px rgb(255 255 255 / 0.28);
+}
+.fx-escuro {
+  position: fixed;
+  inset: 0;
+  z-index: 74;
+  pointer-events: none;
+  background: radial-gradient(90% 70% at 70% 0%, rgb(60 26 10 / 0.5), transparent 60%), #04050c;
+  opacity: 0;
+  transition: opacity 50s linear;
+}
+.fx-escuro[data-on] {
+  opacity: 0.5;
+}
+.fx-tremor {
+  animation: fx-tremor 0.85s linear;
+}
+@keyframes fx-tremor {
+  10%, 50%, 90% { translate: -1.5px 0.5px; }
+  30%, 70% { translate: 1.5px -1px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .entrada-cena,
+  .fx-tremor {
+    animation: none;
+  }
+}
+
 /* a cópia da mensagem apagada some da esquerda para a direita enquanto os grãos voam */
 .fx-dust {
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent var(--fx-cut, 0%), #000 calc(var(--fx-cut, 0%) + 18%));
