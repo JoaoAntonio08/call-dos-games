@@ -23,7 +23,7 @@ import { RoleIcon, ServerTag, roleLook } from "./estilo-cargo";
 import { GifView, StickerPicker, StickerView } from "./stickers";
 import { RichText, isJumbo } from "./rich-text";
 import { CallStage } from "./voice-view";
-import { PinsPanel, PollCard, PollDialog, ScheduleDialog, SearchPanel, VoiceNote, VoiceRecorder, isVoiceNote } from "./chat-extras";
+import { PinsPanel, PollCard, PollDialog, ScheduleDialog, SearchPanel, AudioFile, VoiceNote, VoiceRecorder, isVoiceNote } from "./chat-extras";
 import { NameBadges } from "./flair";
 import { openMenuAt } from "./context-menu";
 import { isGifPage, playerOf, playersOf } from "@/lib/links";
@@ -870,12 +870,7 @@ export function AttachmentView({ a, mine }: { a: Attachment; mine?: boolean }) {
   if (a.mime.startsWith("video/")) return <video src={a.url} controls className="max-h-[320px] max-w-full rounded-[12px] bg-cocoa-0" preload="metadata" />;
   if (isVoiceNote(a)) return <VoiceNote a={a} />;
   if (a.mime.startsWith("audio/"))
-    return (
-      <div className="w-[min(380px,100%)] rounded-[12px] bg-cocoa-2 p-3">
-        <p className="mb-2 truncate text-[13.5px] font-semibold">{a.name}</p>
-        <audio src={a.url} controls className="w-full" preload="none" />
-      </div>
-    );
+    return <AudioFile a={a} size={sizeOf(a.size)} />;
   return (
     <a href={a.url} download={a.name} className="flex w-[min(380px,100%)] items-center gap-3 rounded-[12px] bg-cocoa-2 p-3 hover:bg-cocoa-4">
       <FileText className="size-8 shrink-0 text-ember" />
