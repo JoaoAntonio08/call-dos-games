@@ -16,6 +16,7 @@ import { BADGES, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY } from "@/lib/badges
 import { MemberRow } from "./members";
 import { BadgeIcon } from "./badges";
 import { CardPreview } from "./destaques";
+import { BannerFxLayer } from "./banner-fx";
 import { ConquistasTab, useAchievements } from "./conquistas";
 import { ShortcutsTab } from "./shortcuts";
 import { GuideEditor, GuideModal } from "./guia";
@@ -1138,6 +1139,53 @@ function useSaveMe() {
   };
 }
 
+const FX_STYLES = [
+  ["", "Foto"],
+  ["pontos", "Pontilhado"],
+  ["letras", "Letras"],
+] as const;
+const FX_TINTS = ["#7d8bff", "#ff5d8f", "#ffb547", "#4fe08a", "#5ee0d6", "#f2f3f5"];
+
+/** O banner como foto, em pontos ou em letras, com a cor da imagem ou uma só. */
+function BannerStyleSection({ me, banner, save }: { me: Me; banner: NonNullable<Me["banner"]>; save: (patch: Record<string, unknown>) => Promise<boolean> }) {
+  const fx = me.banner_fx ?? { style: "" as const, tint: "", pulse: false };
+  const put = (patch: Partial<{ style: string; tint: string; pulse: boolean }>) => void save({ banner_fx: { style: fx.style, tint: fx.tint, pulse: fx.pulse, ...patch } });
+  const hidden = me.theme_style === "cheio";
+  return (
+    <Section title="Estilo do banner" hint={banner.animated ? "Em pontos ou letras, o banner animado fica parado no primeiro quadro." : "Quem abrir seu perfil vê do mesmo jeito."}>
+      <div className="grid max-w-[480px] grid-cols-3 gap-2.5" role="radiogroup" aria-label="Estilo do banner">
+        {FX_STYLES.map(([id, label]) => (
+          <button key={id || "foto"} type="button" role="radio" aria-checked={fx.style === id} onClick={() => put({ style: id })} className={`press overflow-hidden rounded-[12px] border-2 text-center ${fx.style === id ? "border-ember bg-ember/10" : "border-transparent bg-cocoa-0 hover:bg-cocoa-4"}`}>
+            <span className="relative block h-16 overflow-hidden rounded-t-[10px]">
+              <img src={banner.still} alt="" className="absolute inset-0 size-full object-cover" draggable={false} />
+              {id && <BannerFxLayer src={banner.still} fx={{ style: id, tint: fx.tint, pulse: false }} step={3.4} still />}
+            </span>
+            <span className="block py-2 text-[13px] font-semibold">{label}</span>
+          </button>
+        ))}
+      </div>
+      {fx.style && (
+        <>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => put({ tint: "" })} aria-pressed={!fx.tint} className={`press h-9 rounded-full px-3 text-[13px] font-semibold ${fx.tint ? "bg-cocoa-0 text-oat/60" : "bg-oat text-cocoa-0"}`}>
+              Cores da imagem
+            </button>
+            <Swatches value={fx.tint} colors={FX_TINTS} onPick={(tint) => put({ tint })} />
+          </div>
+          <label className="mt-4 flex max-w-[480px] items-center justify-between gap-4">
+            <span>
+              <span className="block text-[14.5px]">Pulsar</span>
+              <span className="text-[12.5px] text-oat/50">Mexe de leve, só com o cartão aberto.</span>
+            </span>
+            <Toggle checked={fx.pulse} onChange={(pulse) => put({ pulse })} label="Pulsar" />
+          </label>
+        </>
+      )}
+      {hidden && fx.style && <p className="mt-3 text-[13px] text-honey">Seu cartão está em “Cartão inteiro na cor”, que esconde o banner. Escolha outro estilo de cartão para o efeito aparecer.</p>}
+    </Section>
+  );
+}
+
 function ProfileTab({ onEquip }: { onEquip: () => void }) {
   const me = useStore((s) => s.me)!;
   const save = useSaveMe();
@@ -1179,6 +1227,7 @@ function ProfileTab({ onEquip }: { onEquip: () => void }) {
             )}
           </div>
         </Section>
+        {me.banner && <BannerStyleSection me={me} banner={me.banner} save={save} />}
         <Section title="Nome">
           <input className="field" value={f.display_name} maxLength={32} onChange={(e) => setF({ ...f, display_name: e.target.value })} />
         </Section>

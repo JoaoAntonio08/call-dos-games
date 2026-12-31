@@ -27,6 +27,8 @@ export interface User {
   theme: string[];
   /** como o tema cobre o cartão: "" (degradê de sempre), "cheio", "imagem" (banner no cartão todo) ou "transparente" */
   theme_style?: "" | "cheio" | "imagem" | "transparente";
+  /** efeito em cima do banner (null = a imagem normal) */
+  banner_fx?: BannerFx | null;
   /** tema musical: trecho do YouTube que toca quando alguém abre o cartão */
   theme_song?: { video_id: string; start: number; title: string } | null;
   badges: string[];
@@ -43,6 +45,14 @@ export interface User {
 }
 
 /** Conquista em destaque: "placa" aparece por escrito no cartão; "selo", só a insígnia ao lado do nome. */
+export interface BannerFx {
+  style: "pontos" | "letras";
+  /** cor única ("" = as cores da imagem) */
+  tint: string;
+  /** mexe de leve com o cartão aberto */
+  pulse: boolean;
+}
+
 export interface ShowItem {
   plate: string;
   /** em destaque no cartão, placa escrita, ou só a insígnia ao lado do nome */

@@ -59,6 +59,12 @@ class ShowcaseIn(BaseModel):
     mode: Literal["placa", "selo", "destaque"]
 
 
+class BannerFxIn(BaseModel):
+    style: Literal["", "pontos", "letras"] = ""
+    tint: str = ""
+    pulse: bool = False
+
+
 class MeIn(BaseModel):
     display_name: str | None = None
     username: str | None = None
@@ -70,6 +76,8 @@ class MeIn(BaseModel):
     name_color: str | None = None
     theme: list[str] | None = None
     theme_style: str | None = None
+    # efeito do banner (estilo vazio = a imagem normal)
+    banner_fx: BannerFxIn | None = None
     # link do YouTube ("" tira); o início vem do próprio link (?t=) ou de theme_song_start
     theme_song: str | None = None
     theme_song_start: int | None = None
@@ -143,6 +151,11 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
         if body.theme_style not in THEME_STYLES:
             raise err(400, "Estilo de cartão inválido.")
         sets["theme_style"] = body.theme_style
+    if body.banner_fx is not None:
+        fx = body.banner_fx
+        if fx.tint and not HEX_RE.match(fx.tint):
+            raise err(400, "Cor inválida.")
+        sets["banner_fx"] = json.dumps({"style": fx.style, "tint": fx.tint.lower(), "pulse": fx.pulse}) if fx.style else ""
     if body.theme_song is not None:
         if not body.theme_song.strip():
             sets.update(theme_song="", theme_song_start=0, theme_song_title="")

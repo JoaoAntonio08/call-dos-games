@@ -81,7 +81,7 @@ def _row(r: Any) -> dict:
 
 async def extras(db: Any, user_id: int, limit: int) -> dict[str, Any]:
     u = await db.fetchrow(
-        """SELECT steam_id, birthday, name_color, theme, theme_style, theme_song, theme_song_title, badges, secret_badge, flair, server_tag,
+        """SELECT steam_id, birthday, name_color, theme, theme_style, theme_song, theme_song_title, badges, secret_badge, flair, showcase, banner_fx, server_tag,
                   share_playing, share_games,
                   (SELECT linked_at FROM spotify_links WHERE user_id = users.id) AS spotify
            FROM users WHERE id = $1""",
@@ -93,7 +93,8 @@ async def extras(db: Any, user_id: int, limit: int) -> dict[str, Any]:
             "aniversario": u["birthday"], "steam_id": u["steam_id"], "spotify_ligado_em": _value("", u["spotify"]),
             "cor_do_nome": u["name_color"], "cores_do_perfil": list(u["theme"]), "estilo_do_perfil": u["theme_style"],
             "musica_do_perfil": u["theme_song"], "titulo_da_musica": u["theme_song_title"],
-            "insignias": list(u["badges"]), "selo_secreto": u["secret_badge"], "enfeites": _json(u["flair"]), "tag_de_servidor": _json(u["server_tag"]),
+            "insignias": list(u["badges"]), "selo_secreto": u["secret_badge"], "enfeites": _json(u["flair"]),
+            "conquistas_no_perfil": _json(u["showcase"] or None), "efeito_do_banner": _json(u["banner_fx"] or None), "tag_de_servidor": _json(u["server_tag"]),
             "avisar_amigos_quando_jogar": u["share_playing"], "guardar_jogos_em_comum": u["share_games"],
         },
         "uso_total": {
