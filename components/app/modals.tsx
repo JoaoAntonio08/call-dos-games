@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown, ArrowUp, Ban, BadgeCheck, Bell, Bot, Compass, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
-  Link2, Loader2, Lock, LogOut, PartyPopper, MailPlus, Mic, Monitor, Music2, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
+  Link2, Loader2, Lock, LogOut, PartyPopper, PawPrint, MailPlus, Mic, Monitor, Music2, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
@@ -70,6 +70,8 @@ import { HuntSpot } from "./cacada";
 import { HuntArt } from "./cacada-itens";
 import { ChannelsEditor } from "./canais-config";
 import { EventPrefsSection, ServerEventsEditor } from "./efeitos";
+import { MascotPrefsSection } from "./mascote";
+import { MascoteEditor } from "./mascote-editor";
 import { Lista } from "@/components/app/lista";
 import { Cor } from "@/components/app/seletores";
 
@@ -979,6 +981,7 @@ function LookTab({ goTo }: { goTo: (tab: string) => void }) {
       </Section>
       <AppLookSections pill={pill} />
       <EventPrefsSection />
+      <MascotPrefsSection />
       <Section title="Fundo do chat" hint="Um para os servidores e outro para as conversas privadas. A cor segue a do vidro.">
         {(
           [
@@ -2236,6 +2239,7 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
     ["emojis", "Emoji", Smile],
     ["sons", "Painel de efeitos sonoros", Volume2],
     ["baralho", "Baralho da turma", MessageSquareQuote],
+    ...(admin ? ([["mascote", "Mascote", PawPrint]] as SettingsTab[]) : []),
     ...(admin
       ? ([
           group("Pessoas"),
@@ -2272,6 +2276,13 @@ function ServerSettings({ server, tab: initial }: { server: Server; tab?: string
       {tab === "sons" && <SoundsTab server={server} admin={admin} />}
       {tab === "emojis" && <EmojisTab server={server} admin={admin} />}
       {tab === "baralho" && <BaralhoTab server={server} />}
+      {tab === "mascote" && (
+        <div className="pb-16">
+          <H>Mascote</H>
+          <p className="-mt-4 mb-6 max-w-xl text-[14px] text-oat/55">O bicho da turma: dorme na call vazia, dança com a música e entrega o troféu. É um só por servidor, e cada pessoa pode esconder o dele.</p>
+          <MascoteEditor server={server} />
+        </div>
+      )}
       {tab === "canais" && <ChannelsTab server={server} />}
       {tab === "modelo" && <DiscordTemplateTab server={server} />}
       {tab === "membros" && <MembersTable server={server} owner={role === "owner"} />}

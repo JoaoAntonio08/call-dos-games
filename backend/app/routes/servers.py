@@ -14,7 +14,7 @@ from fastapi import APIRouter, Form, UploadFile
 from pydantic import BaseModel, Field
 
 from ..core import (
-    USER_COLUMNS, USER_JOINS, Auth, CurrentUser, err, file_url, media, new_id, parse_id, pool, sid, user_out,
+    USER_COLUMNS, USER_JOINS, Auth, CurrentUser, err, file_url, media, new_id, parse_id, pool, settings, sid, user_out,
 )
 from ..conquistas import forget_channels
 from ..moderacao import audit
@@ -189,6 +189,7 @@ async def server_full(server_id: int) -> dict:
         "vanity": s["vanity"],
         "icon": media(s["icon_id"], s["icon_animated"]),
         "banner": media(s["banner_id"], s["banner_animated"]),
+        "mascot": {"name": s["mascot_name"], "url": file_url(s["mascot_id"])} if s["mascot_id"] else None,
         "channels": [channel_out(c) for c in channels],
         "categories": [{"id": sid(c["id"]), "name": c["name"], "position": c["position"]} for c in categories],
         "roles": await roles_of(server_id),
@@ -294,6 +295,7 @@ class ServerPatch(BaseModel):
     page_order: list[str] | None = None
     pages_hidden: list[str] | None = None
     default_notify: str | None = None
+    mascot_name: str | None = None
 
 
 AFK_CHOICES = {1, 5, 15, 30, 60}
@@ -406,6 +408,8 @@ async def update_server(server_id: str, body: ServerPatch, me: Auth = CurrentUse
             if body.default_notify not in ("all", "mentions"):
                 raise err(400, "Notificação inválida.")
             await con.execute("UPDATE servers SET default_notify = $1 WHERE id = $2", body.default_notify, s)
+        if body.mascot_name is not None:
+            await con.execute("UPDATE servers SET mascot_name = $1 WHERE id = $2", clean_mascot_name(body.mascot_name), s)
     changed = [k for k, v in body.model_dump().items() if v is not None]
     if changed:
         await audit(s, me.id, "server_update", await pool().fetchval("SELECT name FROM servers WHERE id = $1", s) or "", ", ".join(changed))
@@ -429,6 +433,52 @@ async def set_server_banner(server_id: str, file: UploadFile, me: Auth = Current
     await require_admin(s, me.id)
     saved = await save_upload(file, "banner", me.id)
     await pool().execute("UPDATE servers SET banner_id = $1 WHERE id = $2", int(saved["id"]), s)
+    await announce_server(s)
+    return await server_out(s, me.id)
+
+
+def clean_mascot_name(raw: str) -> str:
+    name = " ".join(raw.split())[:24]
+    if not name:
+        raise err(400, "Dê um nome para o mascote.")
+    return name
+
+
+async def _drop_mascot_file(file_id: int | None) -> None:
+    """A imagem antiga só servia ao mascote: sai do disco e da cota de quem mandou."""
+    if not file_id:
+        return
+    row = await pool().fetchrow("DELETE FROM files WHERE id = $1 AND kind = 'mascot' RETURNING path", file_id)
+    if row:
+        path = (settings.upload_dir / row["path"]).resolve()
+        if settings.upload_dir in path.parents:
+            path.unlink(missing_ok=True)
+
+
+@router.post("/servers/{server_id}/mascot")
+async def set_mascot(server_id: str, file: UploadFile, name: str = Form(...), me: Auth = CurrentUser) -> dict:
+    s = parse_id(server_id)
+    await require_admin(s, me.id)
+    clean = clean_mascot_name(name)
+    saved = await save_upload(file, "mascot", me.id)
+    async with pool().acquire() as con, con.transaction():
+        old = await con.fetchval("SELECT mascot_id FROM servers WHERE id = $1 FOR UPDATE", s)
+        await con.execute("UPDATE servers SET mascot_id = $1, mascot_name = $2 WHERE id = $3", int(saved["id"]), clean, s)
+    await _drop_mascot_file(old)
+    await audit(s, me.id, "server_update", clean, "mascot")
+    await announce_server(s)
+    return await server_out(s, me.id)
+
+
+@router.delete("/servers/{server_id}/mascot")
+async def clear_mascot(server_id: str, me: Auth = CurrentUser) -> dict:
+    s = parse_id(server_id)
+    await require_admin(s, me.id)
+    async with pool().acquire() as con, con.transaction():
+        old = await con.fetchval("SELECT mascot_id FROM servers WHERE id = $1 FOR UPDATE", s)
+        await con.execute("UPDATE servers SET mascot_id = NULL, mascot_name = '' WHERE id = $1", s)
+    await _drop_mascot_file(old)
+    await audit(s, me.id, "server_update", "", "mascot")
     await announce_server(s)
     return await server_out(s, me.id)
 

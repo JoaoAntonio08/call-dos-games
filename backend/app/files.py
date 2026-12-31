@@ -31,9 +31,10 @@ LIMITS = {
     "uemoji": 1 * MB,  # emoji da coleção de cada pessoa
     "recado": 1 * MB,
     "attachment": 25 * MB,
+    "mascot": 2 * MB,  # mascote do servidor (o site já manda recortado e pequeno)
     "theme_bg": 8 * MB,  # imagem de fundo de um tema da Loja (pública: quem aplica o tema vê)
 }
-IMAGE_KINDS = {"avatar", "banner", "icon", "emoji", "sticker", "uemoji", "theme_bg"}
+IMAGE_KINDS = {"avatar", "banner", "icon", "emoji", "sticker", "uemoji", "theme_bg", "mascot"}
 IMAGE_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WEBP": "image/webp"}
 AUDIO_TYPES = {
     ".mp3": "audio/mpeg",
@@ -51,7 +52,7 @@ INLINE_TYPES = {
     "video/mp4", "video/webm", "audio/mpeg", "audio/ogg", "audio/wav", "audio/webm", "audio/mp4", "audio/aac",
     "text/plain",
 }
-PUBLIC_KINDS = {"avatar", "banner", "icon", "theme_bg"}
+PUBLIC_KINDS = {"avatar", "banner", "icon", "theme_bg", "mascot"}
 _upload_lock = asyncio.Lock()
 UPLOAD_ADVISORY_LOCK = 0x43444701
 
@@ -230,6 +231,8 @@ async def _save_upload_unlocked(upload: UploadFile, kind: str, owner_id: int, *,
         if width * height > 40_000_000:
             raise err(400, "Imagem grande demais.")
         animated = bool(getattr(im, "is_animated", False)) and getattr(im, "n_frames", 1) > 1
+        if kind == "mascot" and (animated or max(width, height) > 1024):
+            raise err(400, "O mascote precisa ser uma imagem parada de até 1024 pixels.")
         ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[mime]
         if animated:
             still_rel = f"{kind}/{file_id}.still.png"

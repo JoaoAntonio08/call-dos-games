@@ -1054,3 +1054,7 @@ CREATE TABLE IF NOT EXISTS discord_sent (
     webhook_id  TEXT NOT NULL,
     discord_id  TEXT NOT NULL
 );
+
+-- mascote do servidor: uma imagem que o app monta em partículas; quem administra troca, cada pessoa pode esconder
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS mascot_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS mascot_name TEXT NOT NULL DEFAULT '';
