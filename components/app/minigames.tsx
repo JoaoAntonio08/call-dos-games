@@ -14,6 +14,8 @@ import { PokerView } from "./jogos/poker";
 import { RabiscoView } from "./jogos/rabisco";
 import { SoQueNaoView } from "./jogos/so-que-nao";
 import { Barra, Lista } from "@/components/app/lista";
+import { Esteira, useBeltWidth } from "./esteira";
+
 
 /* ------------------------------------------------------------------ */
 /* Minigames da call. Quem decide tudo é o servidor: aqui só chega a    */
@@ -249,6 +251,15 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
   const io = ios.get(channelId);
   const [kind, setKind] = useState<GameKind | null>(null);
   const [onlyFit, setOnlyFit] = useState(true);
+  const beltWidth = useBeltWidth();
+  const [asList, setAsList] = useState(() => typeof window !== "undefined" && localStorage.getItem("cdg:jogos-em-lista") === "1");
+  const belt = beltWidth > 0 && !asList;
+  const pickView = (list: boolean) => {
+    setAsList(list);
+    try {
+      localStorage.setItem("cdg:jogos-em-lista", list ? "1" : "0");
+    } catch {}
+  };
   const [limit, setLimit] = useState(false);
   const [trucoVar, setTrucoVar] = useState("paulista");
   const [stopCats, setStopCats] = useState("classico");
@@ -275,6 +286,7 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
   const info = kind ? CATALOG.find((g) => g.id === kind) : undefined;
   const known = typeof people === "number" && people > 0;
   const shown = known && onlyFit ? list.filter((g) => !fits(g, people)) : list;
+  const dishes = shown.map((g) => ({ id: g.id, title: GAME_TITLES[g.id], people: peopleLabel(g), why: known ? fits(g, people) : null }));
   const start = async () => {
     if (!kind) return;
     setBusy(true);
@@ -297,23 +309,313 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
     }
   };
   const chip = (on: boolean) => `press rounded-full px-3 py-1 text-[13px] font-semibold ${on ? "bg-oat text-cocoa-0" : "bg-cocoa-3 text-oat/70 hover:bg-cocoa-4"}`;
+  const seg = (on: boolean) => `press rounded-full px-2.5 py-1 ${on ? "bg-oat text-cocoa-0" : "text-oat/60"}`;
+  const filters = (
+    <>
+      {known && (
+        <div className="flex items-center gap-1 rounded-full bg-cocoa-3 p-0.5 text-[12px] font-semibold" role="radiogroup" aria-label="Quais jogos mostrar">
+          <span className="px-2 text-oat/45">{people === 1 ? "1 na call" : `${people} na call`}</span>
+          <button type="button" role="radio" aria-checked={onlyFit} onClick={() => setOnlyFit(true)} className={`press rounded-full px-2.5 py-1 ${onlyFit ? "bg-oat text-cocoa-0" : "text-oat/60"}`}>
+            Dá pra jogar
+          </button>
+          <button type="button" role="radio" aria-checked={!onlyFit} onClick={() => setOnlyFit(false)} className={`press rounded-full px-2.5 py-1 ${!onlyFit ? "bg-oat text-cocoa-0" : "text-oat/60"}`}>
+            Todos
+          </button>
+        </div>
+      )}
+      {beltWidth > 0 && (
+        <div className="flex items-center gap-1 rounded-full bg-cocoa-3 p-0.5 text-[12px] font-semibold" role="radiogroup" aria-label="Como mostrar os jogos">
+          <button type="button" role="radio" aria-checked={!asList} onClick={() => pickView(false)} className={seg(!asList)}>
+            Esteira
+          </button>
+          <button type="button" role="radio" aria-checked={asList} onClick={() => pickView(true)} className={seg(asList)}>
+            Lista
+          </button>
+        </div>
+      )}
+    </>
+  );
+  const detail = (
+    <div className="space-y-3">
+      <div className="flex items-start gap-3">
+        {info && !belt && <span className={`grid size-11 shrink-0 place-items-center rounded-[12px] [&_svg]:size-5 ${TONE[info.shelf]}`}>{info.icon}</span>}
+        <div className="min-w-0">
+          <p className="font-display text-[20px] font-semibold leading-tight">{kind && GAME_TITLES[kind]}</p>
+          {info && (
+            <p className="mt-0.5 text-[13px] text-oat/55">
+              {info.text} <span className="text-oat/40">· {peopleLabel(info)}</span>
+            </p>
+          )}
+        </div>
+      </div>
+      {(kind === "impostor" || kind === "forca") && (
+        <div>
+          <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tema</p>
+          <div className="flex flex-wrap gap-1.5">
+            {THEMES.map(([id, label]) => (
+              <button key={id} type="button" className={chip(theme === id)} onClick={() => setTheme(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {kind === "impostor" && (
+        <div>
+          <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Modo</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={chip(mode === "sem_palavra")} onClick={() => setMode("sem_palavra")}>
+              Impostor sem palavra
+            </button>
+            <button type="button" className={chip(mode === "palavra_diferente")} onClick={() => setMode("palavra_diferente")}>
+              Impostor com outra palavra
+            </button>
+          </div>
+          <p className="mt-1.5 text-[12.5px] text-oat/45">
+            {mode === "sem_palavra" ? "O impostor sabe que é o impostor e tenta disfarçar." : "O impostor recebe uma palavra parecida e nem sabe que é o impostor."}
+          </p>
+        </div>
+      )}
+      {kind === "truco" && (
+        <div>
+          <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Jeito de jogar</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={chip(trucoVar === "paulista")} onClick={() => setTrucoVar("paulista")}>
+              Paulista
+            </button>
+            <button type="button" className={chip(trucoVar === "mineiro")} onClick={() => setTrucoVar("mineiro")}>
+              Mineiro
+            </button>
+          </div>
+          <p className="mt-1.5 text-[12.5px] text-oat/45">
+            {trucoVar === "paulista" ? "Vira uma carta e a manilha é a seguinte. A mão vale 1; truco vale 3." : "Manilhas fixas: zap, copas, espadilha e pica-fumo. A mão vale 2; truco vale 4."}
+          </p>
+        </div>
+      )}
+      {kind === "sempiedade" && (
+        <div>
+          <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Limite de cartas</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={chip(!limit)} onClick={() => setLimit(false)}>
+              Sem limite
+            </button>
+            <button type="button" className={chip(limit)} onClick={() => setLimit(true)}>
+              Fora com 25 cartas
+            </button>
+          </div>
+          <p className="mt-1.5 text-[12.5px] text-oat/45">{limit ? "Chegou a 25 cartas, está fora. Ganha quem zerar ou sobrar." : "Ninguém sai: dá para alguém acabar com 200 cartas."}</p>
+        </div>
+      )}
+      {kind === "stop" && (
+        <>
+          <div>
+            <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Categorias</p>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" className={chip(stopCats === "classico")} onClick={() => setStopCats("classico")}>
+                Clássicas
+              </button>
+              <button type="button" className={chip(stopCats === "turma")} onClick={() => setStopCats("turma")}>
+                Da turma (anime, jogo, filme…)
+              </button>
+              <button type="button" className={chip(stopCats === "meu")} onClick={() => setStopCats("meu")}>
+                Do meu jeito
+              </button>
+            </div>
+            {stopCats === "meu" && (
+              <div className="mt-2 rounded-[12px] bg-cocoa-3/60 p-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {myCats.map((c) => (
+                    <span key={c} className="flex items-center gap-1 rounded-full bg-cocoa-1 py-1 pl-3 pr-1 text-[13px]">
+                      {c}
+                      <button
+                        type="button"
+                        aria-label={`Tirar ${c}`}
+                        onClick={() => setMyCats(myCats.filter((x) => x !== c))}
+                        className="grid size-5 place-items-center rounded-full text-oat/50 hover:bg-cocoa-4 hover:text-oat"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                {myCats.length < 10 && (
+                  <form
+                    className="mt-2 flex gap-1.5"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      addCat();
+                    }}
+                  >
+                    <input
+                      value={newCat}
+                      onChange={(e) => setNewCat(e.target.value)}
+                      maxLength={24}
+                      placeholder="Novo campo (ex.: Carro)"
+                      className="h-8 min-w-0 flex-1 rounded-[8px] bg-cocoa-1 px-2.5 text-[13px] outline-none focus:ring-1 focus:ring-ember"
+                    />
+                    <button type="submit" className="press rounded-[8px] bg-cocoa-4 px-3 text-[13px] font-semibold">
+                      Pôr
+                    </button>
+                  </form>
+                )}
+                <p className="mt-1.5 text-[12px] text-oat/45">{myCats.length < 3 ? "Precisa de pelo menos 3 campos." : `${myCats.length} de 10 campos.`}</p>
+              </div>
+            )}
+          </div>
+          <div>
+            <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Rodadas</p>
+            <div className="flex flex-wrap gap-1.5">
+              {[3, 5, 8].map((n) => (
+                <button key={n} type="button" className={chip(stopRounds === n)} onClick={() => setStopRounds(n)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {kind === "rabisco" && (
+        <>
+          <div>
+            <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tempo para desenhar</p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ["60", "60 s"],
+                ["80", "80 s"],
+                ["120", "120 s"],
+                ["artistico", "Modo artístico"],
+              ].map(([id, label]) => (
+                <button key={id} type="button" className={chip(drawTime === id)} onClick={() => setDrawTime(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {drawTime === "artistico" && <p className="mt-1.5 text-[12.5px] text-oat/45">Sem relógio no desenho: a etapa passa quando todos clicarem em Pronto, ou quando você encerrar.</p>}
+          </div>
+          <div>
+            <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tempo para escrever</p>
+            <div className="flex flex-wrap gap-1.5">
+              {["30", "45", "60"].map((id) => (
+                <button key={id} type="button" className={chip(writeTime === id)} onClick={() => setWriteTime(id)}>
+                  {id} s
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {kind === "soquenao" && (
+        <>
+          <div>
+            <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Como responder</p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ["livre", "Escrita livre"],
+                ["cartas", "Cartas"],
+                ["misto", "Misto"],
+              ].map(([id, label]) => (
+                <button key={id} type="button" className={chip(sqMode === id)} onClick={() => setSqMode(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[12.5px] text-oat/45">
+              {sqMode === "livre" ? "Cada um escreve a resposta do zero." : sqMode === "cartas" ? "Cada um tem 7 cartas na mão e escolhe uma." : "5 cartas na mão, ou escreva a sua se nenhuma servir."}
+            </p>
+          </div>
+          <div>
+            <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Baralho</p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ["sem_filtro", "Sem filtro"],
+                ...(inServer
+                  ? [
+                      ["turma", "Da turma"],
+                      ["tudo", "Os dois"],
+                    ]
+                  : []),
+              ].map(([id, label]) => (
+                <button key={id} type="button" className={chip(sqDeck === id)} onClick={() => setSqDeck(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[12.5px] text-oat/45">
+              {inServer ? "As cartas da turma são escritas pela galera do servidor, em Configurações do servidor > Baralho da turma." : "O baralho da turma só existe em call de servidor."}
+            </p>
+          </div>
+          <div>
+            <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Rodadas</p>
+            <div className="flex flex-wrap gap-1.5">
+              {[5, 8, 12].map((n) => (
+                <button key={n} type="button" className={chip(sqRounds === n)} onClick={() => setSqRounds(n)}>
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+      {kind === "musica" && (
+        <div>
+          <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Músicas</p>
+          <div className="flex flex-wrap gap-1.5">
+            {STYLES.map(([id, label]) => (
+              <button key={id} type="button" className={chip(style === id)} onClick={() => setStyle(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {kind === "mundo" && (
+        <div>
+          <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Modo</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={chip(world === "onde")} onClick={() => setWorld("onde")}>
+              Onde
+            </button>
+            <button type="button" className={chip(world === "quando")} onClick={() => setWorld("quando")}>
+              Onde e quando (difícil)
+            </button>
+          </div>
+          <p className="mt-1.5 text-[12.5px] text-oat/45">Fotos livres do Wikimedia Commons; o crédito de cada uma aparece no fim da rodada.</p>
+        </div>
+      )}
+      <div className="flex justify-between gap-2 pt-1">
+        <button type="button" className="press rounded-[12px] px-3 py-2 text-[14px] font-semibold text-oat/60 hover:bg-cocoa-3" onClick={() => setKind(null)}>
+          Voltar
+        </button>
+        <button type="button" disabled={busy || (kind === "stop" && stopCats === "meu" && myCats.length < 3)} className="press rounded-[12px] bg-ember px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50" onClick={() => void start()}>
+          {busy ? "Começando…" : "Começar"}
+        </button>
+      </div>
+    </div>
+  );
+  if (belt)
+    return (
+      <div className="pop-in relative overflow-hidden rounded-[20px] bg-cocoa-0 shadow-[0_24px_70px_rgb(0_0_0/0.6)]" style={{ width: beltWidth, height: Math.round((beltWidth * 566) / 956) }}>
+        <Esteira dishes={dishes} picked={kind} width={beltWidth} onPick={(id) => setKind(id as GameKind)} />
+        {kind ? (
+          <div className="pop-in scrollbar-none absolute inset-y-0 right-0 z-[950] flex w-[54%] overflow-y-auto py-5 pr-6">
+            <div className="m-auto w-full">{detail}</div>
+          </div>
+        ) : (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-[950] flex flex-wrap items-center gap-2 px-5 pt-4 [&>*]:pointer-events-auto">
+            <p className="flex-1 font-display text-[20px] font-semibold">O que a gente joga?</p>
+            {filters}
+          </div>
+        )}
+        {!dishes.length && <p className="absolute inset-0 z-[940] grid place-items-center text-[14px] text-oat/60">Nenhum jogo cabe nessa quantidade de gente. Veja todos.</p>}
+      </div>
+    );
   return (
     <div className="pop-in w-[min(520px,calc(100vw-16px))] rounded-[18px] bg-cocoa-0 p-4">
       {!kind ? (
         <>
           <div className="mb-1 flex items-center gap-2">
             <p className="label flex-1 text-ember">Minigames</p>
-            {known && (
-              <div className="flex items-center gap-1 rounded-full bg-cocoa-3 p-0.5 text-[12px] font-semibold" role="radiogroup" aria-label="Quais jogos mostrar">
-                <span className="px-2 text-oat/45">{people === 1 ? "1 na call" : `${people} na call`}</span>
-                <button type="button" role="radio" aria-checked={onlyFit} onClick={() => setOnlyFit(true)} className={`press rounded-full px-2.5 py-1 ${onlyFit ? "bg-oat text-cocoa-0" : "text-oat/60"}`}>
-                  Dá pra jogar
-                </button>
-                <button type="button" role="radio" aria-checked={!onlyFit} onClick={() => setOnlyFit(false)} className={`press rounded-full px-2.5 py-1 ${!onlyFit ? "bg-oat text-cocoa-0" : "text-oat/60"}`}>
-                  Todos
-                </button>
-              </div>
-            )}
+            {filters}
           </div>
           {SHELVES.map(([shelf, title]) => {
             const row = shown.filter((g) => g.shelf === shelf);
@@ -344,261 +646,7 @@ export function GamePicker({ channelId, onStarted, people }: { channelId: string
           {!shown.length && <p className="mt-4 text-center text-[13.5px] text-oat/50">Nenhum jogo cabe nessa quantidade de gente. Veja todos.</p>}
         </>
       ) : (
-        <div className="space-y-3">
-          <div className="flex items-start gap-3">
-            {info && <span className={`grid size-11 shrink-0 place-items-center rounded-[12px] [&_svg]:size-5 ${TONE[info.shelf]}`}>{info.icon}</span>}
-            <div className="min-w-0">
-              <p className="font-display text-[20px] font-semibold leading-tight">{GAME_TITLES[kind]}</p>
-              {info && (
-                <p className="mt-0.5 text-[13px] text-oat/55">
-                  {info.text} <span className="text-oat/40">· {peopleLabel(info)}</span>
-                </p>
-              )}
-            </div>
-          </div>
-          {(kind === "impostor" || kind === "forca") && (
-            <div>
-              <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tema</p>
-              <div className="flex flex-wrap gap-1.5">
-                {THEMES.map(([id, label]) => (
-                  <button key={id} type="button" className={chip(theme === id)} onClick={() => setTheme(id)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {kind === "impostor" && (
-            <div>
-              <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Modo</p>
-              <div className="flex flex-wrap gap-1.5">
-                <button type="button" className={chip(mode === "sem_palavra")} onClick={() => setMode("sem_palavra")}>
-                  Impostor sem palavra
-                </button>
-                <button type="button" className={chip(mode === "palavra_diferente")} onClick={() => setMode("palavra_diferente")}>
-                  Impostor com outra palavra
-                </button>
-              </div>
-              <p className="mt-1.5 text-[12.5px] text-oat/45">
-                {mode === "sem_palavra" ? "O impostor sabe que é o impostor e tenta disfarçar." : "O impostor recebe uma palavra parecida e nem sabe que é o impostor."}
-              </p>
-            </div>
-          )}
-          {kind === "truco" && (
-            <div>
-              <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Jeito de jogar</p>
-              <div className="flex flex-wrap gap-1.5">
-                <button type="button" className={chip(trucoVar === "paulista")} onClick={() => setTrucoVar("paulista")}>
-                  Paulista
-                </button>
-                <button type="button" className={chip(trucoVar === "mineiro")} onClick={() => setTrucoVar("mineiro")}>
-                  Mineiro
-                </button>
-              </div>
-              <p className="mt-1.5 text-[12.5px] text-oat/45">
-                {trucoVar === "paulista" ? "Vira uma carta e a manilha é a seguinte. A mão vale 1; truco vale 3." : "Manilhas fixas: zap, copas, espadilha e pica-fumo. A mão vale 2; truco vale 4."}
-              </p>
-            </div>
-          )}
-          {kind === "sempiedade" && (
-            <div>
-              <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Limite de cartas</p>
-              <div className="flex flex-wrap gap-1.5">
-                <button type="button" className={chip(!limit)} onClick={() => setLimit(false)}>
-                  Sem limite
-                </button>
-                <button type="button" className={chip(limit)} onClick={() => setLimit(true)}>
-                  Fora com 25 cartas
-                </button>
-              </div>
-              <p className="mt-1.5 text-[12.5px] text-oat/45">{limit ? "Chegou a 25 cartas, está fora. Ganha quem zerar ou sobrar." : "Ninguém sai: dá para alguém acabar com 200 cartas."}</p>
-            </div>
-          )}
-          {kind === "stop" && (
-            <>
-              <div>
-                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Categorias</p>
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" className={chip(stopCats === "classico")} onClick={() => setStopCats("classico")}>
-                    Clássicas
-                  </button>
-                  <button type="button" className={chip(stopCats === "turma")} onClick={() => setStopCats("turma")}>
-                    Da turma (anime, jogo, filme…)
-                  </button>
-                  <button type="button" className={chip(stopCats === "meu")} onClick={() => setStopCats("meu")}>
-                    Do meu jeito
-                  </button>
-                </div>
-                {stopCats === "meu" && (
-                  <div className="mt-2 rounded-[12px] bg-cocoa-3/60 p-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {myCats.map((c) => (
-                        <span key={c} className="flex items-center gap-1 rounded-full bg-cocoa-1 py-1 pl-3 pr-1 text-[13px]">
-                          {c}
-                          <button
-                            type="button"
-                            aria-label={`Tirar ${c}`}
-                            onClick={() => setMyCats(myCats.filter((x) => x !== c))}
-                            className="grid size-5 place-items-center rounded-full text-oat/50 hover:bg-cocoa-4 hover:text-oat"
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                    {myCats.length < 10 && (
-                      <form
-                        className="mt-2 flex gap-1.5"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          addCat();
-                        }}
-                      >
-                        <input
-                          value={newCat}
-                          onChange={(e) => setNewCat(e.target.value)}
-                          maxLength={24}
-                          placeholder="Novo campo (ex.: Carro)"
-                          className="h-8 min-w-0 flex-1 rounded-[8px] bg-cocoa-1 px-2.5 text-[13px] outline-none focus:ring-1 focus:ring-ember"
-                        />
-                        <button type="submit" className="press rounded-[8px] bg-cocoa-4 px-3 text-[13px] font-semibold">
-                          Pôr
-                        </button>
-                      </form>
-                    )}
-                    <p className="mt-1.5 text-[12px] text-oat/45">{myCats.length < 3 ? "Precisa de pelo menos 3 campos." : `${myCats.length} de 10 campos.`}</p>
-                  </div>
-                )}
-              </div>
-              <div>
-                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Rodadas</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {[3, 5, 8].map((n) => (
-                    <button key={n} type="button" className={chip(stopRounds === n)} onClick={() => setStopRounds(n)}>
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-          {kind === "rabisco" && (
-            <>
-              <div>
-                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tempo para desenhar</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    ["60", "60 s"],
-                    ["80", "80 s"],
-                    ["120", "120 s"],
-                    ["artistico", "Modo artístico"],
-                  ].map(([id, label]) => (
-                    <button key={id} type="button" className={chip(drawTime === id)} onClick={() => setDrawTime(id)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {drawTime === "artistico" && <p className="mt-1.5 text-[12.5px] text-oat/45">Sem relógio no desenho: a etapa passa quando todos clicarem em Pronto, ou quando você encerrar.</p>}
-              </div>
-              <div>
-                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Tempo para escrever</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {["30", "45", "60"].map((id) => (
-                    <button key={id} type="button" className={chip(writeTime === id)} onClick={() => setWriteTime(id)}>
-                      {id} s
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-          {kind === "soquenao" && (
-            <>
-              <div>
-                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Como responder</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    ["livre", "Escrita livre"],
-                    ["cartas", "Cartas"],
-                    ["misto", "Misto"],
-                  ].map(([id, label]) => (
-                    <button key={id} type="button" className={chip(sqMode === id)} onClick={() => setSqMode(id)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-1.5 text-[12.5px] text-oat/45">
-                  {sqMode === "livre" ? "Cada um escreve a resposta do zero." : sqMode === "cartas" ? "Cada um tem 7 cartas na mão e escolhe uma." : "5 cartas na mão, ou escreva a sua se nenhuma servir."}
-                </p>
-              </div>
-              <div>
-                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Baralho</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    ["sem_filtro", "Sem filtro"],
-                    ...(inServer
-                      ? [
-                          ["turma", "Da turma"],
-                          ["tudo", "Os dois"],
-                        ]
-                      : []),
-                  ].map(([id, label]) => (
-                    <button key={id} type="button" className={chip(sqDeck === id)} onClick={() => setSqDeck(id)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-1.5 text-[12.5px] text-oat/45">
-                  {inServer ? "As cartas da turma são escritas pela galera do servidor, em Configurações do servidor > Baralho da turma." : "O baralho da turma só existe em call de servidor."}
-                </p>
-              </div>
-              <div>
-                <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Rodadas</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {[5, 8, 12].map((n) => (
-                    <button key={n} type="button" className={chip(sqRounds === n)} onClick={() => setSqRounds(n)}>
-                      {n}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-          {kind === "musica" && (
-            <div>
-              <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Músicas</p>
-              <div className="flex flex-wrap gap-1.5">
-                {STYLES.map(([id, label]) => (
-                  <button key={id} type="button" className={chip(style === id)} onClick={() => setStyle(id)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {kind === "mundo" && (
-            <div>
-              <p className="mb-1.5 text-[12.5px] font-semibold text-oat/55">Modo</p>
-              <div className="flex flex-wrap gap-1.5">
-                <button type="button" className={chip(world === "onde")} onClick={() => setWorld("onde")}>
-                  Onde
-                </button>
-                <button type="button" className={chip(world === "quando")} onClick={() => setWorld("quando")}>
-                  Onde e quando (difícil)
-                </button>
-              </div>
-              <p className="mt-1.5 text-[12.5px] text-oat/45">Fotos livres do Wikimedia Commons; o crédito de cada uma aparece no fim da rodada.</p>
-            </div>
-          )}
-          <div className="flex justify-between gap-2 pt-1">
-            <button type="button" className="press rounded-[12px] px-3 py-2 text-[14px] font-semibold text-oat/60 hover:bg-cocoa-3" onClick={() => setKind(null)}>
-              Voltar
-            </button>
-            <button type="button" disabled={busy || (kind === "stop" && stopCats === "meu" && myCats.length < 3)} className="press rounded-[12px] bg-ember px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50" onClick={() => void start()}>
-              {busy ? "Começando…" : "Começar"}
-            </button>
-          </div>
-        </div>
+        detail
       )}
     </div>
   );
