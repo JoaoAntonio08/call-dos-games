@@ -13,6 +13,7 @@ from .core import pool, sid
 
 # selo: id -> (ícone, nome, como ganha). O ícone é um nome do lucide-react que o front desenha pequeno.
 SELOS: dict[str, tuple[str, str, str]] = {
+    "mudanca": ("KeyRound", "Fundador", "Esteve na Noite da Mudança, a primeira da turma aqui"),
     "fundador": ("Sprout", "Da primeira hora", "Entrou na primeira semana do servidor"),
     "veterano": ("CalendarHeart", "Veterano", "Faz um ano ou mais que está aqui"),
     "maratona": ("Headphones", "Maratonista de call", "Passou 50 horas ou mais em call aqui"),
@@ -56,6 +57,11 @@ async def selos_e_linha(server_id: int, user_id: int, viewer: int) -> dict[str, 
     if now - joined >= timedelta(days=365):
         ganhos.add("veterano")
     linha.append({"at": joined.isoformat(), "icon": "LogIn", "text": "Chegou no servidor"})
+
+    mudou = await db.fetchval("SELECT at FROM server_founders WHERE server_id = $1 AND user_id = $2", server_id, user_id)
+    if mudou:
+        ganhos.add("mudanca")
+        linha.append({"at": mudou.isoformat(), "icon": "KeyRound", "text": "Esteve na Noite da Mudança"})
 
     meses = await db.fetch(
         "SELECT month, call_seconds, games_won FROM stats_monthly WHERE server_id = $1 AND user_id = $2 ORDER BY month",

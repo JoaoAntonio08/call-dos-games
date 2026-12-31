@@ -25,7 +25,8 @@ from .servers import require_admin, require_member
 router = APIRouter()
 log = logging.getLogger("cdg.noites")
 
-ACTIVITIES = {"", "watch", "dj", "jogo", "papo"}
+# "mudanca": a primeira noite da turma na casa nova. Acontece uma vez só, e quem vier ganha o selo de Fundador
+ACTIVITIES = {"", "watch", "dj", "jogo", "papo", "mudanca"}
 YOUTUBE = re.compile(r"^https://(www\.|m\.|music\.)?(youtube\.com|youtu\.be)/[A-Za-z0-9_\-?=&/.%]+$")
 # a partir de quanto tempo na call conta como "foi na noite"
 # (as duas variáveis de ambiente só existem para testes rápidos; em produção ficam no padrão)
@@ -82,11 +83,21 @@ def _clean(body: EventIn) -> dict:
         "description": body.description.strip()[:500],
         "starts_at": body.starts_at.astimezone(timezone.utc),
         "duration_min": max(30, min(12 * 60, body.duration_min)),
-        "weekly": body.weekly,
+        "weekly": body.weekly and body.activity != "mudanca",
         "activity": body.activity,
         "media_url": url,
         "remind_min": max(0, min(24 * 60, body.remind_min)),
     }
+
+
+async def _one_move(server_id: int, activity: str, event_id: int = 0) -> None:
+    """A mudança é uma só: não marca a segunda, nem outra depois que já aconteceu."""
+    if activity != "mudanca":
+        return
+    if await pool().fetchval("SELECT 1 FROM server_founders WHERE server_id = $1 LIMIT 1", server_id):
+        raise err(409, "A Noite da Mudança desta casa já aconteceu.")
+    if await pool().fetchval("SELECT 1 FROM server_events WHERE server_id = $1 AND activity = 'mudanca' AND id <> $2", server_id, event_id):
+        raise err(409, "Já tem uma Noite da Mudança marcada.")
 
 
 async def _event_out(r: Any, viewer: int) -> dict:
@@ -160,6 +171,7 @@ async def create_event(server_id: str, body: EventIn, me: Auth = CurrentUser) ->
     v = _clean(body)
     if v["starts_at"] + timedelta(minutes=v["duration_min"]) < datetime.now(timezone.utc):
         raise err(400, "Esse horário já passou.")
+    await _one_move(s, v["activity"])
     voice, text = await _channels_ok(s, body)
     eid = new_id()
     r = await pool().fetchrow(
@@ -178,6 +190,7 @@ async def create_event(server_id: str, body: EventIn, me: Auth = CurrentUser) ->
 async def update_event(event_id: str, body: EventIn, me: Auth = CurrentUser) -> dict:
     old = await _event_admin(event_id, me.id)
     v = _clean(body)
+    await _one_move(old["server_id"], v["activity"], old["id"])
     voice, text = await _channels_ok(old["server_id"], body)
     r = await pool().fetchrow(
         """UPDATE server_events SET title=$2, description=$3, starts_at=$4, duration_min=$5, weekly=$6, voice_channel_id=$7,
@@ -305,6 +318,12 @@ async def _finish(r: Any) -> None:
                 f"🏁 Fim da **{r['title']}**: {len(rows)} {'pessoa apareceu' if len(rows) == 1 else 'pessoas apareceram'} ({names}). "
                 f"Quem mais ficou: {top['display_name']} ({_dur(top['seconds'])}). A presença foi para o Hall da presença.",
             )
+            if r["activity"] == "mudanca":
+                await pool().executemany(
+                    "INSERT INTO server_founders (server_id, user_id, at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+                    [(r["server_id"], x["user_id"], night) for x in rows],
+                )
+                await _say(r, "🔑 A casa está aberta. Quem veio ganhou o selo de **Fundador**, que fica no perfil aqui dentro e não volta a ser dado.")
         else:
             await _say(r, f"🏁 A **{r['title']}** acabou sem ninguém na call. Fica para a próxima!")
     if r["weekly"]:

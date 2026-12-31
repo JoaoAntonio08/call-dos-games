@@ -13,6 +13,7 @@ interface UI {
     | { kind: "settings"; tab?: string }
     | { kind: "server-settings"; serverId: string; tab?: string }
     | { kind: "create-server" }
+    | { kind: "mudanca" }
     | { kind: "invite"; serverId: string }
     | { kind: "create-channel"; serverId: string; type: "text" | "voice"; categoryId?: string; back?: boolean }
     | { kind: "category"; serverId: string; categoryId?: string; back?: boolean }

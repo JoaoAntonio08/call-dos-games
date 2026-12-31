@@ -1108,3 +1108,11 @@ CREATE TABLE IF NOT EXISTS music_heard (
     n         INT NOT NULL DEFAULT 1,
     PRIMARY KEY (user_id, server_id, month, video_id)
 );
+
+-- quem esteve na Noite da Mudança (a primeira noite da turma na casa nova): selo de Fundador daquele servidor
+CREATE TABLE IF NOT EXISTS server_founders (
+    server_id BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    at        TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (server_id, user_id)
+);
