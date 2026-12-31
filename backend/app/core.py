@@ -237,7 +237,7 @@ def media(file_id: int | None, animated: bool | None) -> dict[str, Any] | None:
 USER_COLUMNS = """
     u.id, u.username, u.display_name, u.bio, u.accent, u.status, u.custom_status, u.pronouns, u.created_at,
     u.name_color, u.theme, u.badges, u.flair, u.server_tag,
-    u.theme_style, u.theme_song, u.theme_song_start, u.theme_song_title, u.secret_badge, u.showcase,
+    u.theme_style, u.theme_song, u.theme_song_start, u.theme_song_title, u.secret_badge, u.showcase, u.banner_fx,
     u.avatar_id, av.animated AS avatar_animated,
     u.banner_id, bn.animated AS banner_animated,
     u.join_sound_id
@@ -275,6 +275,7 @@ def user_out(r: asyncpg.Record | dict, presence: str | None = None) -> dict[str,
         "flair": _flair(r),
         "secret_badge": _secret_badge(r),
         "showcase": _showcase(r),
+        "banner_fx": _banner_fx(r),
         "tag": _tag(r),
         "created_at": r["created_at"].isoformat(),
     }
@@ -318,6 +319,14 @@ def _showcase(r: Any) -> list[dict[str, Any]] | None:
     except (KeyError, IndexError, ValueError):
         return None
     return data if isinstance(data, list) else None
+
+
+def _banner_fx(r: Any) -> dict[str, Any] | None:
+    try:
+        data = json.loads(r["banner_fx"]) if r["banner_fx"] else None
+    except (KeyError, IndexError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _flair(r: Any) -> dict[str, str]:

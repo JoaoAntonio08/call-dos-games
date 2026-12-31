@@ -33,6 +33,15 @@ async def test_card_style_and_theme_song(monkeypatch):
             assert (await client.patch("/me", headers=h, json={"theme_style": "neon"})).status_code == 400
             me = (await client.patch("/me", headers=h, json={"theme_style": "imagem"})).json()
             assert me["theme_style"] == "imagem" and me["theme_song"] is None
+            # efeito do banner: guarda, confere a cor e "Foto" limpa
+            assert me["banner_fx"] is None
+            me = (await client.patch("/me", headers=h, json={"banner_fx": {"style": "pontos", "tint": "#FF5D8F", "pulse": True}})).json()
+            assert me["banner_fx"] == {"style": "pontos", "tint": "#ff5d8f", "pulse": True}
+            assert (await client.patch("/me", headers=h, json={"banner_fx": {"style": "pontos", "tint": "url(x)"}})).status_code == 400
+            assert (await client.patch("/me", headers=h, json={"banner_fx": {"style": "gif"}})).status_code == 422
+            got = (await client.get("/me/export", headers=h)).json()["mais_do_perfil"]
+            assert got["efeito_do_banner"]["style"] == "pontos" and "conquistas_no_perfil" in got
+            assert (await client.patch("/me", headers=h, json={"banner_fx": {"style": ""}})).json()["banner_fx"] is None
 
             assert (await client.patch("/me", headers=h, json={"theme_song": "https://exemplo.com/musica"})).status_code == 400
             me = (await client.patch("/me", headers=h, json={"theme_song": "https://youtu.be/dQw4w9WgXcQ?t=1m5s"})).json()

@@ -2,6 +2,7 @@
 
 import { bannerClass, cardLookOf, nameStyle, ringClass } from "@/lib/badges";
 import { BadgeRow } from "./badges";
+import { BannerFxLayer } from "./banner-fx";
 import { NameBadges, ProfileEffect, ShowPlates } from "./flair";
 import { SteamCard } from "./integracoes";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -263,11 +264,29 @@ function Note({ userId, initial, name }: { userId: string; initial: string; name
 const NATURAL = "block h-auto min-h-[200px] w-full";
 export function CardBanner({ user: u, height }: { user: User; height: number }) {
   const look = cardLookOf(u);
+  const [failed, setFailed] = useState("");
+  const fx = u.banner && !look.hideBanner && u.banner_fx?.style && failed !== u.banner.still ? u.banner_fx : null;
+  const layer = fx && <BannerFxLayer key={u.banner!.still} src={u.banner!.still} fx={fx} onFail={() => setFailed(u.banner!.still)} />;
+  if (fx && look.fullImage) {
+    // o efeito cobre o cartão inteiro; embaixo, onde ficam os textos, ele some na cor ("imagem") ou fica fraquinho ("transparente")
+    const mask = look.ambient ? "linear-gradient(180deg, #000 30%, rgb(0 0 0 / 0.32) 62%)" : "linear-gradient(180deg, #000 34%, rgb(0 0 0 / 0.12) 82%)";
+    return (
+      <>
+        <span className="absolute inset-0 block overflow-hidden" style={{ background: look.ambient ? "#0b0c12" : undefined }}>
+          <span className="absolute inset-0 block" style={{ maskImage: mask, WebkitMaskImage: mask }}>
+            {layer}
+          </span>
+        </span>
+        <span className="absolute inset-0" style={{ background: `radial-gradient(130% 70% at 50% 18%, transparent 45%, rgb(0 0 0 / 0.5) 100%), ${look.overlay}` }} />
+      </>
+    );
+  }
   return (
     <>
       <span className={`absolute inset-x-0 top-0 block overflow-hidden ${look.fullImage ? "" : bannerClass(u)}`} style={{ height: look.fullImage ? "100%" : height, background: look.fullImage ? undefined : look.bannerBg }}>
         {u.banner && look.ambient && <img src={u.banner.still} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover blur-[28px]" draggable={false} />}
-        {u.banner && !look.hideBanner && !look.fullImage && <AnimImg media={u.banner} alt="" className="absolute inset-0 size-full object-cover" play />}
+        {layer}
+        {!fx && u.banner && !look.hideBanner && !look.fullImage && <AnimImg media={u.banner} alt="" className="absolute inset-0 size-full object-cover" play />}
         {u.banner && look.fullImage && (
           <span className="absolute inset-x-0 top-0 block" style={{ maskImage: "linear-gradient(180deg, #000 58%, transparent)", WebkitMaskImage: "linear-gradient(180deg, #000 58%, transparent)" }}>
             {u.banner.animated ? <AnimImg media={u.banner} alt="" natural={NATURAL} play /> : <img src={u.banner.url} alt="" className={`object-cover ${NATURAL}`} draggable={false} />}
