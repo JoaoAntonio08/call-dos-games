@@ -15,10 +15,10 @@ import logging
 import re
 from typing import Any
 
-from ..core import pool, sid
+from ..core import fetch_user, pool, sid, user_out
 from ..realtime import hub
 from .. import webpush
-from .avisos_call import _CLOSED, _deliver, _open_now, muted_sql, recipients
+from .avisos_call import _CLOSED, _deliver, _open_now, face, mute_button, muted_sql, recipients
 
 log = logging.getLogger("cdg.avisos")
 
@@ -108,7 +108,7 @@ async def push_messages(channel_id: int, author_id: int, ids: list[int]) -> int:
         info, people = await recipients(channel_id, author_id, inside=True)  # só quem vê o canal
         if not info or not people:
             return 0
-        where, url = f"#{info['name']} · {info['server_name']}", f"/app/s/{ch['server_id']}/{channel_id}"
+        where, url = f"#{info['name']}", f"/app/s/{ch['server_id']}/{channel_id}"
         by_name = {r["username"].lower(): r["id"] for r in await pool().fetch("SELECT id, username FROM users WHERE id = ANY($1::bigint[])", people)}
         for r, names, all_ in found:
             for u in people if all_ else [by_name[n] for n in names if n in by_name]:
@@ -136,15 +136,21 @@ async def push_messages(channel_id: int, author_id: int, ids: list[int]) -> int:
              AND NOT {muted_sql('muted_servers', 3)} AND NOT {muted_sql('muted_channels', 4)}""",
         uids, _open_now(), int(ch["server_id"] or 0), channel_id,
     )
+    author = await fetch_user(author_id) if subs else None
+    if not author:
+        return 0
+    who = {**face(user_out(author)), "name": name}
     groups: dict[bytes, list[Any]] = {}
     for s in subs:
         m = target[s["user_id"]]
         text = "Mensagem nova" if s["hide_text"] else preview(m["content"] or m["forward_text"] or "", m["attachments"])
         payload = {
-            "title": name if not where else f"{name} te chamou",
-            "body": text if not where else f"{where}\n{text}",
+            "title": name if not where else f"{name} em {where}",
+            "body": text,
             "tag": f"msg-{sid(channel_id)}",
             "url": url,
+            "from": who,
+            "mute": mute_button(channel_id, "canal" if where else "conversa"),
         }
         groups.setdefault(json.dumps(payload).encode(), []).append(s)
     for payload, group in groups.items():

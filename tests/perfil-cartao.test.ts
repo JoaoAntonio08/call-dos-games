@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { cardLookOf, plateOfSecret, plateShown } from "../lib/badges.ts";
+import { cardLookOf, plateOfSecret, showcaseOf } from "../lib/badges.ts";
 import { HUNTS } from "../lib/cacadas.ts";
 import type { User } from "../lib/types.ts";
 
@@ -42,12 +42,20 @@ test("enfeite de nome, moldura e selo não anima parado no chat, e tudo descansa
   }
 });
 
-test("a placa da mesma conquista do selo não fica fixa no cartão", () => {
+test("quem nunca escolheu os destaques fica com o selo e a placa de antes, sem repetir a mesma", () => {
   const u = (plate: string, code?: string) => ({ flair: { plate }, secret_badge: code ? { code, name: "", at: "" } : null }) as unknown as User;
-  assert.equal(plateShown(u("ouvido", "ouvido")), undefined);
-  assert.equal(plateShown(u("ouvido")), "ouvido");
-  assert.equal(plateShown(u("founder", "ouvido")), "founder");
-  assert.equal(plateShown(u("sempiedade", "mais99")), undefined);
+  const show = (x: User) => showcaseOf(x).map((i) => `${i.plate}:${i.mode}`);
+  assert.deepEqual(show(u("ouvido", "ouvido")), ["ouvido:selo"]);
+  assert.deepEqual(show(u("ouvido")), ["ouvido:placa"]);
+  assert.deepEqual(show(u("founder", "ouvido")), ["ouvido:selo", "founder:placa"]);
+  assert.deepEqual(show(u("sempiedade", "mais99")), ["sempiedade:selo"]);
+});
+
+test("depois de escolher, valem só os destaques, até 3 e só os que existem", () => {
+  const item = (plate: string) => ({ plate, mode: "placa" });
+  const u = (...p: string[]) => ({ flair: { plate: "live" }, secret_badge: { code: "ouvido", name: "", at: "" }, showcase: p.map(item) }) as unknown as User;
+  assert.deepEqual(showcaseOf(u()), []);
+  assert.deepEqual(showcaseOf(u("nada", "founder", "live", "crowd", "ouvido")).map((x) => x.plate), ["founder", "live", "crowd"]);
 });
 
 test("todo selo secreto e de caçada acha a sua placa", () => {

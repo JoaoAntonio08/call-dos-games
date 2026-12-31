@@ -6,11 +6,11 @@ import { Sparkles } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
-import { EFFECTS, nameStyle, plateOfSecret, RARITY, rarityOf, rewardLabel } from "@/lib/badges";
+import { EFFECTS, nameStyle, PLATES, RARITY, rarityOf, rewardLabel, SHOWCASE_MAX, showcaseOf } from "@/lib/badges";
 import { MemberRow } from "./members";
-import type { Flair, Me, Rarity, RewardInfo, UnlockEvent, User } from "@/lib/types";
+import type { Flair, Me, Rarity, RewardInfo, ShowItem, UnlockEvent, User } from "@/lib/types";
 import { Avatar } from "./bits";
-import { Plate } from "./badges";
+import { Plate, PlateGlyph } from "./badges";
 import { HuntArt } from "./cacada-itens";
 
 /* ------------------------------------------------------------------ */
@@ -98,16 +98,54 @@ export function RewardPreview({ reward, user }: { reward: string; user: User }) 
 /* carta de conquista liberada                                         */
 /* ------------------------------------------------------------------ */
 
-/** Selo holográfico da conquista secreta, ao lado do nome. Passar o mouse (ou tocar) mostra o nome e quando achou. */
-export function SecretBadge({ badge, className = "", card = false }: { badge?: User["secret_badge"]; className?: string; /** no cartão de perfil: abre a placa inteira, na largura do nome (o pai precisa ser relative) */ card?: boolean }) {
+/** As conquistas em destaque que aparecem por escrito, uma embaixo da outra. */
+export function ShowPlates({ user, className = "" }: { user: Shown; className?: string }) {
+  const list = showcaseOf(user).filter((x) => x.mode === "placa");
+  if (!list.length) return null;
+  return (
+    <div className={`space-y-1.5 ${className}`}>
+      {list.map((x) => (
+        <Plate key={x.plate} id={x.plate} first={x.first} />
+      ))}
+    </div>
+  );
+}
+
+type Shown = Pick<User, "flair" | "secret_badge" | "showcase">;
+type BadgeProps = {
+  className?: string;
+  /** no cartão de perfil: abre a placa inteira, na largura do nome (o pai precisa ser relative) */
+  card?: boolean;
+  size?: "sm" | "lg";
+  /** só o desenho, sem abrir nada (dentro de outro botão) */
+  still?: boolean;
+};
+
+/** As conquistas em destaque que aparecem só como insígnia, ao lado do nome. */
+export function NameBadges({ user, className = "", ...rest }: { user: Shown } & BadgeProps) {
+  const list = showcaseOf(user).filter((x) => x.mode === "selo");
+  if (!list.length) return null;
+  return (
+    <span className={`inline-flex shrink-0 gap-1 align-middle ${className}`}>
+      {list.map((x) => (
+        <NameBadge key={x.plate} item={x} {...rest} />
+      ))}
+    </span>
+  );
+}
+
+/** Uma insígnia. Passar o mouse (ou tocar) mostra o nome e quando achou; no cartão, a placa inteira. */
+function NameBadge({ item, card = false, size = "sm", still }: { item: ShowItem } & Omit<BadgeProps, "className">) {
   const [open, setOpen] = useState(false);
-  if (!badge?.code) return null;
-  const when = /^\d{4}-\d{2}-\d{2}$/.test(badge.at) ? badge.at.split("-").reverse().join("/") : "";
-  const hunt = badge.code.startsWith("caca:");
-  const plate = card ? plateOfSecret(badge.code) : undefined;
+  const p = PLATES[item.plate];
+  const secret = p.tone === "lenda";
+  const when = /^\d{4}-\d{2}-\d{2}$/.test(item.at ?? "") ? item.at!.split("-").reverse().join("/") : "";
+  const chip = `ach-chip ${secret ? "secret-badge-chip" : `ach-chip-${p.tone}`} ${item.first ? "ach-chip-first" : ""} grid place-items-center ${size === "lg" ? "size-10 rounded-[12px]" : "size-[18px] rounded-[6px]"}`;
+  const glyph = <PlateGlyph id={item.plate} className={size === "lg" ? "size-6" : p.hunt ? "size-[14px]" : "size-[11px]"} />;
+  if (still) return <span className={chip}>{glyph}</span>;
   return (
     <span
-      className={`secret-badge ${plate ? "" : "relative"} inline-flex shrink-0 align-middle ${className}`}
+      className={`secret-badge ${card ? "" : "relative"} inline-flex shrink-0`}
       // no toque, só o clique vale: o celular simula mouse e foco junto, e o selo abria e fechava na hora
       onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)}
       onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
@@ -120,22 +158,23 @@ export function SecretBadge({ badge, className = "", card = false }: { badge?: U
           e.stopPropagation();
           setOpen((o) => !o);
         }}
-        className="secret-badge-chip grid size-[18px] place-items-center rounded-[6px]"
-        aria-label={`${hunt ? "Caçada" : "Conquista secreta"}: ${badge.name}`}
+        className={chip}
+        aria-label={`${p.hunt ? "Caçada" : secret ? "Conquista secreta" : "Conquista"}: ${p.title}${item.first ? ", primeira pessoa a achar" : ""}`}
       >
-        <Sparkles className="size-[11px]" aria-hidden />
+        {glyph}
       </button>
-      {open && plate && (
+      {open && card && (
         <span role="tooltip" className="absolute inset-x-0 bottom-full z-50 mb-1 block rounded-[12px] bg-cocoa-0 text-left font-sans font-normal tracking-normal [-webkit-text-fill-color:currentcolor] [text-shadow:none]">
-          <Plate id={plate} className="shadow-xl" />
+          <Plate id={item.plate} first={item.first} className="shadow-xl" />
         </span>
       )}
-      {open && !plate && (
+      {open && !card && (
         <span role="tooltip" className="glass absolute bottom-full left-1/2 z-50 mb-2 w-[200px] -translate-x-1/2 rounded-[12px] px-3 py-2.5 text-left shadow-xl">
-          <span className="secret-badge-label block text-[10.5px] font-bold uppercase tracking-[0.14em]">{hunt ? "Caçada das datas" : "Conquista secreta"}</span>
-          <span className="mt-0.5 block text-[14px] font-semibold leading-tight text-oat">{badge.name}</span>
+          <span className="secret-badge-label block text-[10.5px] font-bold uppercase tracking-[0.14em]">{p.hunt ? "Caçada das datas" : secret ? "Conquista secreta" : "Conquista"}</span>
+          <span className="mt-0.5 block text-[14px] font-semibold leading-tight text-oat">{p.title}</span>
+          {item.first && <span className="mt-1 block text-[12px] font-semibold text-honey">Primeira pessoa a achar</span>}
           {when && <span className="mt-1 block text-[12px] text-oat/55">Encontrada em {when}</span>}
-          <span className="mt-1 block text-[11.5px] text-oat/40">{hunt ? "Estava escondido no app." : "Como achar? Isso é segredo."}</span>
+          <span className="mt-1 block text-[11.5px] text-oat/40">{p.hunt ? "Estava escondido no app." : secret ? "Como achar? Isso é segredo." : p.sub}</span>
         </span>
       )}
     </span>
@@ -178,9 +217,16 @@ export function UnlockCelebration() {
     }
     setBusy(true);
     try {
-      const next = await api<Me>("/me", { method: "PATCH", json: { flair } });
-      useStore.setState({ me: next });
-      toast("Pronto, já está no seu perfil.");
+      // a placa vai para um dos três espaços de destaque; o resto são enfeites
+      const { plate, ...extras } = flair;
+      const shown = showcaseOf(me);
+      const room = !plate || shown.some((x) => x.plate === plate) || shown.length < SHOWCASE_MAX;
+      const showcase = plate && room && !shown.some((x) => x.plate === plate) ? [...shown, { plate, mode: "placa" as const }] : null;
+      if (Object.keys(extras).length || showcase) {
+        const json = { ...(Object.keys(extras).length ? { flair: extras } : {}), ...(showcase ? { showcase: showcase.map(({ plate, mode }) => ({ plate, mode })) } : {}) };
+        useStore.setState({ me: await api<Me>("/me", { method: "PATCH", json }) });
+      }
+      toast(room ? "Pronto, já está no seu perfil." : "Seus 3 destaques estão cheios. Troque em Configurações → Conquistas.");
       close();
     } catch (e) {
       toast(errorText(e));
@@ -188,20 +234,6 @@ export function UnlockCelebration() {
       setBusy(false);
     }
   };
-  const showBadge = async () => {
-    if (!cur.code) return;
-    setBusy(true);
-    try {
-      const next = await api<Me>("/me", { method: "PATCH", json: { secret_badge: cur.code } });
-      useStore.setState({ me: next });
-      toast("O selo já aparece ao lado do seu nome.");
-    } catch (e) {
-      toast(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return createPortal(
     <div className="unlock-back fixed inset-0 z-[80] grid place-items-center bg-cocoa-0/70 p-4 backdrop-blur-sm" onClick={close}>
       <div
@@ -221,6 +253,7 @@ export function UnlockCelebration() {
           {cur.caca && <HuntArt id={cur.caca} className="hunt-found relative mx-auto mt-3 size-24" />}
           <h2 className="relative mt-1.5 font-display text-[26px] font-semibold leading-tight text-oat">{cur.name || cur.label}</h2>
           <RarityTag rarity={rarity} className="relative mt-2" />
+          {cur.first && <p className="relative mt-2 text-[14px] font-semibold text-honey">🥇 Você foi a primeira pessoa a achar</p>}
           {cur.how && <p className="relative mt-2 text-[13.5px] text-oat/65">{cur.how}</p>}
           <div className="relative mt-4 space-y-2 text-left">
             {items.map((it) => (
@@ -241,11 +274,6 @@ export function UnlockCelebration() {
               Usar agora
             </button>
           </div>
-          {(cur.secret || cur.caca) && cur.code && me.secret_badge?.code !== cur.code && (
-            <button type="button" disabled={busy} onClick={() => void showBadge()} className="press relative mt-2 inline-flex items-center gap-1.5 text-[13px] font-semibold text-oat/70 hover:text-oat">
-              <Sparkles className="size-3.5" aria-hidden /> Mostrar o selo ao lado do meu nome
-            </button>
-          )}
           {queue.length > 1 && <p className="relative mt-3 text-[12px] text-oat/45">Mais {queue.length - 1} esperando</p>}
         </div>
       </div>

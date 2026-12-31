@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Plus, Trash2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { ask, toast } from "@/lib/ui";
 import type { Member, Perm, Role, Server } from "@/lib/types";
-import { Section, Toggle } from "./bits";
+import { Popover, Section, Toggle } from "./bits";
 import { RoleIcon, RoleLookEditor, roleLook } from "./estilo-cargo";
 
 /* ------------------------------------------------------------------ */
@@ -213,18 +213,84 @@ export function ChannelAccess({ server, channelId }: { server: Server; channelId
   );
 }
 
-/** Cargos de uma pessoa (na aba Membros). */
+/** Cargos de uma pessoa (na aba Membros): só os que ela tem; tocar abre a lista para marcar. */
 export function MemberRoles({ server, member }: { server: Server; member: Member }) {
+  const [at, setAt] = useState<DOMRect | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!at) return;
+    const t = window.setTimeout(() => box.current?.querySelector("button")?.focus({ preventScroll: true }), 0);
+    // Esc fecha só esta lista, não as configurações atrás dela
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setAt(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [at]);
   const roles = server.roles ?? [];
   if (!roles.length) return null;
+  const mine = member.roles ?? [];
+  const held = roles.filter((r) => mine.includes(r.id));
+  const shown = held.slice(0, 2);
+  const save = (v: string[]) => void call(`/servers/${server.id}/members/${member.user.id}/roles`, "PUT", { roles: v });
   return (
-    <div className="mt-1.5">
-      <RolePicker
-        roles={roles}
-        value={member.roles ?? []}
-        onChange={(v) => void call(`/servers/${server.id}/members/${member.user.id}/roles`, "PUT", { roles: v })}
-        empty="Sem cargo"
-      />
-    </div>
+    <>
+      <button
+        type="button"
+        onClick={(e) => setAt(e.currentTarget.getBoundingClientRect())}
+        aria-haspopup="dialog"
+        aria-expanded={!!at}
+        aria-label={`Cargos de ${member.user.display_name}: ${held.map((r) => r.name).join(", ") || "nenhum"}. Mudar`}
+        title={held.map((r) => r.name).join(", ") || "Dar um cargo"}
+        className="press group/cargo flex max-w-full items-center gap-1 rounded-[8px] py-0.5 text-[12px] font-semibold"
+      >
+        {shown.map((r) => (
+          <span key={r.id} className="flex min-w-0 items-center gap-1.5 rounded-full bg-cocoa-0 px-2 py-0.5 text-oat/80">
+            <span className="size-2 shrink-0 rounded-full" style={{ background: r.color || "#99aab5" }} />
+            <span className="truncate">{r.name}</span>
+          </span>
+        ))}
+        {held.length > shown.length && <span className="shrink-0 rounded-full bg-cocoa-0 px-2 py-0.5 text-oat/60">+{held.length - shown.length}</span>}
+        <span className="grid size-[22px] shrink-0 place-items-center rounded-full bg-cocoa-0 text-oat/45 group-hover/cargo:text-oat">
+          <Plus className="size-3.5" aria-hidden />
+        </span>
+      </button>
+      {at && (
+        <Popover anchor={at} onClose={() => setAt(null)} side="bottom" className="w-[250px] rounded-[14px]">
+          <div
+            ref={box}
+            role="dialog"
+            aria-label={`Cargos de ${member.user.display_name}`}
+            className="rounded-[14px] bg-cocoa-0 p-1.5 shadow-[0_12px_40px_rgb(0_0_0/0.5)]"
+          >
+            <p className="label truncate px-2.5 pb-1 pt-1.5 text-oat/45">Cargos de {member.user.display_name}</p>
+            <div className="max-h-[260px] overflow-y-auto">
+              {roles.map((r) => {
+                const on = mine.includes(r.id);
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={on}
+                    onClick={() => save(on ? mine.filter((x) => x !== r.id) : [...mine, r.id])}
+                    className="flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-[13.5px] outline-none hover:bg-oat/10 focus-visible:bg-oat/10"
+                  >
+                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: r.color || "#99aab5" }} />
+                    <span className={`min-w-0 flex-1 truncate ${on ? "font-semibold text-oat" : "text-oat/75"}`}>{r.name}</span>
+                    <span className={`grid size-[18px] shrink-0 place-items-center rounded-[5px] ${on ? "bg-ember text-white" : "ring-1 ring-inset ring-oat/25"}`}>{on && <Check className="size-3.5" aria-hidden />}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Popover>
+      )}
+    </>
   );
 }

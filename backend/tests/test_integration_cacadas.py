@@ -68,7 +68,7 @@ async def test_hunt(monkeypatch):
             assert sorted(r.json()["new"] for r in rs) == [False, True]
             await settle()
             assert len(cards) == 1 and cards[0]["code"] == "caca:pascoa" and cards[0]["reward"] == "plate:caca_pascoa"
-            assert await jokes(servers[0]) == ["🥚 **Pessoa 1** caiu de boca no ovo."]
+            assert await jokes(servers[0]) == ["🥚 **Pessoa 1** caiu de boca no ovo.\n🥇 Primeiro lugar nesta caçada!"]
             assert await jokes(servers[1]) == [] and await jokes(outro) == []
             assert (await client.get("/me/caca", headers=h[0])).json() == {"hidden": []}
             assert (await client.get("/me/caca", headers=h[1])).json() == {"hidden": ["pascoa"]}
@@ -79,6 +79,18 @@ async def test_hunt(monkeypatch):
             me = (await client.patch("/me", headers=h[0], json={"flair": {"plate": "caca_pascoa"}, "secret_badge": "caca:pascoa"})).json()
             assert me["flair"]["plate"] == "caca_pascoa" and me["secret_badge"]["name"] == "Caçador de Ovos"
             assert (await client.patch("/me", headers=h[0], json={"secret_badge": "caca:%"})).status_code == 400
+
+            # quem acha depois também ganha, mas o destaque é só do primeiro
+            assert cards[0]["first"] is True
+            assert (await client.post("/me/caca", headers=h[1], json={"id": "pascoa"})).json() == {"new": True}
+            await settle()
+            assert cards[1]["first"] is False and await jokes(outro) == ["🥚 **Pessoa 2** caiu de boca no ovo."]
+            show = [{"plate": "caca_pascoa", "mode": "selo"}]
+            um, dois = [(await client.patch("/me", headers=x, json={"showcase": show})).json()["showcase"] for x in h]
+            assert um[0]["first"] is True and um[0]["at"] and "first" not in dois[0]
+            cartas = [next(c for c in (await client.get("/me/conquistas", headers=x)).json()["cacadas"] if c["id"] == "pascoa")["card"]["first"] for x in h]
+            assert cartas == [True, False]
+            await core.pool().execute("DELETE FROM messages WHERE channel_id IN (SELECT id FROM channels WHERE server_id = $1)", outro)
 
             # no ano seguinte dá para achar de novo
             monkeypatch.setattr(rc, "today_br", lambda: date(2028, 4, 16))

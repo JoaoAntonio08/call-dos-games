@@ -239,7 +239,7 @@ export function CallCaptions({ room, myId, micOn }: { room: Room | null; myId: s
 export function CaptionSettings() {
   const share = useShareMine();
   return (
-    <Section title="Legenda ao vivo" hint="Ver a legenda liga e desliga pelo botão Mais, dentro da call. Sua fala só vira legenda se você ligar aqui: aí o seu navegador transcreve enquanto alguém da call estiver com a legenda ligada, nunca durante um sussurro.">
+    <Section title="Legenda ao vivo" hint="Ver a legenda liga e desliga pelo botão Mais, dentro da call. Sua fala só vira legenda se você ligar aqui: aí o seu navegador transcreve enquanto alguém da call estiver com a legenda ligada, nunca durante um sussurro. Alguns navegadores mandam o áudio para a empresa que faz o navegador.">
       <div className="flex items-center justify-between gap-3 py-1.5">
         <span className="text-[14.5px]">Deixar minha fala virar legenda</span>
         <Toggle checked={share} onChange={(v) => write(SHARE_KEY, v)} label="Deixar minha fala virar legenda" />

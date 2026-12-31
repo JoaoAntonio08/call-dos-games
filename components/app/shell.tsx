@@ -38,8 +38,10 @@ import { FantasyAlerts } from "./fantasy/alertas";
 import { RetroView } from "./retro";
 import { FantasyView } from "./fantasy/view";
 import { GuideAuto, GuideView } from "./guia";
+import { MascoteBoasVindas } from "./mascote";
 import { GameReporter } from "./jogo-app";
 import { MusicReporter } from "./ouvindo";
+import { ActivityAsk } from "./pergunta-atividade";
 import { AutoStatus } from "./auto-status";
 import { Modals } from "./modals";
 import { UnlockCelebration } from "./flair";
@@ -234,6 +236,7 @@ export function Shell() {
       <main className="shell-main flex min-w-0 flex-1 flex-col bg-cocoa-3">
         <EventBanner />
         <TroteBar />
+        <ActivityAsk />
         <UpdateBanner />
         {!connected && (
           <div className="bg-honey/90 px-4 py-1.5 text-center text-[12.5px] font-semibold text-cocoa-0">Reconectando ao servidor da turma…</div>
@@ -267,6 +270,7 @@ export function Shell() {
         <UserMenu />
         <HypeAlert />
         <EventLayer events={appEvents} />
+        {server && <MascoteBoasVindas key={server.id} server={server} />}
         <SeloAlert />
         <GameInviteAlert />
         <StreamInviteAlert />

@@ -30,7 +30,7 @@ SELECT_MESSAGES = """
            u.created_at AS u_created_at, u.avatar_id AS u_avatar_id, av.animated AS u_avatar_animated,
            u.banner_id AS u_banner_id, bn.animated AS u_banner_animated, u.join_sound_id AS u_join_sound_id,
            u.name_color AS u_name_color, u.theme AS u_theme, u.badges AS u_badges, u.flair AS u_flair, u.server_tag AS u_server_tag,
-           u.secret_badge AS u_secret_badge
+           u.secret_badge AS u_secret_badge, u.showcase AS u_showcase
     FROM messages m
     LEFT JOIN users u ON u.id = m.author_id
     LEFT JOIN files av ON av.id = u.avatar_id
@@ -433,9 +433,12 @@ async def delete_message(message_id: str, me: Auth = CurrentUser) -> dict:
         role = await pool().fetchval("SELECT role FROM members WHERE server_id = $1 AND user_id = $2", server_id, me.id) if server_id else None
         if role not in ("admin", "owner"):
             raise err(403, "Você só pode apagar as suas mensagens.")
-    embeds = await pool().fetchval("DELETE FROM messages WHERE id = $1 RETURNING embeds", mid)
     from .. import previa
+    from .discord import discord_copy, drop_copy
 
+    copy = await discord_copy(mid)
+    embeds = await pool().fetchval("DELETE FROM messages WHERE id = $1 RETURNING embeds", mid)
+    drop_copy(row["channel_id"], copy)
     await previa.forget(embeds)
     await emit(row["channel_id"], row["visible_to"], "message_delete", {"id": sid(mid), "channel_id": sid(row["channel_id"])})
     return {"ok": True}

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { CONTACT_EMAIL } from "@/lib/contato";
 
 export const metadata: Metadata = {
   title: "Privacidade · Call dos Games",
@@ -7,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 /* Escrita para a turma ler: curta, sem juridiquês. Ao mudar o que o app guarda, atualize aqui. */
-const UPDATED = "29 de novembro de 2026";
+const UPDATED = "28 de dezembro de 2026";
 
 export default function PrivacidadePage() {
   return (
@@ -35,30 +36,50 @@ export default function PrivacidadePage() {
           vendido ou repassado para fazer propaganda. Esta página conta o que fica guardado e o que você pode fazer com isso.
         </p>
 
-        <h2>O que fica guardado</h2>
+        <h2>Quem responde por isso</h2>
+        <p>
+          O app é feito pela Kairós Interactive. O servidor onde os dados ficam é cuidado por uma pessoa da turma. Para qualquer pedido, dúvida ou
+          problema com seus dados, escreva para{" "}
+          <a href={`mailto:${CONTACT_EMAIL}`} className="break-words font-semibold text-ember-2 hover:underline">
+            {CONTACT_EMAIL}
+          </a>
+          .
+        </p>
+
+        <h2>O que fica guardado, e para quê</h2>
         <ul>
           <li>
-            <b className="text-oat">Conta:</b> nome de usuário, nome de exibição, e-mail, a senha (só embaralhada, ninguém consegue ler) e, se você
-            entrar pelo Google, o identificador da sua conta Google.
+            <b className="text-oat">Conta:</b> nome de usuário, nome de exibição, e-mail, a senha (só embaralhada, ninguém consegue ler) e, se você entrar pelo Google, o identificador da sua conta Google. Serve para você entrar e recuperar o acesso.
           </li>
           <li>
-            <b className="text-oat">Perfil:</b> foto, banner, bio, pronomes, cores, status, som de entrada e os enfeites que você escolheu.
+            <b className="text-oat">Perfil:</b> foto, banner, bio, pronomes, cores, status, som de entrada, música do perfil, enfeites e o perfil diferente que você montar em cada servidor.
           </li>
           <li>
-            <b className="text-oat">O que você manda:</b> mensagens, arquivos, figurinhas, emojis, reações e recados de voz, nos servidores e nas
-            conversas diretas.
+            <b className="text-oat">O que você manda:</b> mensagens, arquivos, figurinhas, emojis, reações, votos, mensagens agendadas, o que você publica na Loja e recados de voz.
           </li>
           <li>
-            <b className="text-oat">Sessões:</b> quando você entrou e de qual aparelho (o nome do navegador ou do app), para você poder sair dos
-            outros aparelhos.
+            <b className="text-oat">Só seu:</b> anotações sobre pessoas, mensagens salvas, GIFs favoritos e conversas fixadas. As outras pessoas não veem.
           </li>
           <li>
-            <b className="text-oat">Uso:</b> tempo em call, tempo transmitindo e assistindo e partidas dos minigames, para as conquistas e a
-            retrospectiva.
+            <b className="text-oat">Sessões:</b> quando você entrou, o último uso e de qual aparelho (o nome do navegador ou do app), para você poder sair dos outros aparelhos.
           </li>
           <li>
-            <b className="text-oat">Jogos:</b> se você ligar a Steam, o seu ID da Steam. No app de Windows, se você deixar, o nome do jogo aberto
-            (o app compara com uma lista de jogos e só manda o nome do jogo, nada da sua lista de programas).
+            <b className="text-oat">Uso:</b> tempo em call, transmitindo e assistindo, minigames, presença em eventos, músicas que você pôs para tocar na call, selos e o time do Fantasy. Serve para as conquistas, a retrospectiva e os placares.
+          </li>
+          <li>
+            <b className="text-oat">Jogos:</b> no app de Windows, só depois que você deixar, o nome do jogo aberto. O app compara com uma lista de jogos e nunca manda sua lista de programas. Os jogos recentes ficam guardados para mostrar “Jogos em comum” aos amigos: desligue em Configurações e a lista é apagada. Se você ligar a Steam, guardamos o seu ID de lá.
+          </li>
+          <li>
+            <b className="text-oat">Música:</b> no app de Windows, só depois que você deixar, o nome da música que está tocando. Se você ligar o Spotify, guardamos a autorização dele, criptografada. A música aparece na hora e não vira histórico.
+          </li>
+          <li>
+            <b className="text-oat">Aniversário:</b> só dia e mês, se você quiser contar, e só nos servidores que você escolher.
+          </li>
+          <li>
+            <b className="text-oat">Avisos:</b> se você ligar os avisos com o app fechado, o endereço de aviso do seu aparelho e o que você escolheu receber.
+          </li>
+          <li>
+            <b className="text-oat">Cuidado do servidor:</b> castigos, banimentos, pedidos de entrada e o registro do que os admins fizeram ou o filtro automático barrou. Só os admins daquele servidor veem.
           </li>
         </ul>
 
@@ -69,45 +90,96 @@ export default function PrivacidadePage() {
             Os clipes guardam os últimos segundos da call só no seu aparelho, e só viram arquivo quando alguém aperta para clipar. O clipe de risada
             só acontece se todo mundo na call tiver ligado a opção.
           </li>
-          <li>Buscas de GIF passam pelo nosso servidor e vão para o GIPHY sem nada que identifique você.</li>
+          <li>Não usamos rastreador nem serviço que mede o que você faz, e seus dados não vão para inteligência artificial.</li>
         </ul>
 
         <h2>Quem vê o quê</h2>
         <ul>
-          <li>Seu perfil, status e o jogo que você está jogando aparecem para quem divide um servidor, uma conversa ou uma amizade com você.</li>
+          <li>Seu perfil, status, jogo e música aparecem para quem divide um servidor, uma conversa ou uma amizade com você.</li>
           <li>Mensagens de um canal aparecem para quem pode ver aquele canal. Conversas diretas, só para quem está nelas.</li>
+          <li>Fotos de perfil, banners, emojis e figurinhas abrem para quem tiver o endereço da imagem, sem precisar entrar.</li>
           <li>No modo invisível você aparece offline, e ninguém vê por onde você está conectado.</li>
           <li>Quem cuida do servidor tem acesso técnico ao banco de dados, como em qualquer serviço. Isso só é usado para manter o app funcionando.</li>
+        </ul>
+
+        <h2>Serviços de fora</h2>
+        <p>Alguns recursos usam outras empresas, que podem guardar dados fora do Brasil e seguem as regras delas:</p>
+        <ul>
+          <li>
+            <b className="text-oat">Cloudflare:</b> protege o site e vê o endereço de internet (IP) de quem acessa.
+          </li>
+          <li>
+            <b className="text-oat">Google:</b> o botão de entrar com o Google, e os vídeos do YouTube, que carregam direto de lá.
+          </li>
+          <li>
+            <b className="text-oat">Resend:</b> recebe seu e-mail só para enviar o link de senha nova.
+          </li>
+          <li>
+            <b className="text-oat">LiveKit:</b> leva a voz e o vídeo das calls. Pode rodar no nosso servidor ou no da empresa, conforme quem hospeda.
+          </li>
+          <li>
+            <b className="text-oat">GIPHY:</b> a busca de GIF passa pelo nosso servidor sem dizer quem é você, mas a imagem do GIF carrega direto do GIPHY, que vê o seu IP.
+          </li>
+          <li>
+            <b className="text-oat">Steam e Spotify:</b> só se você ligar, para mostrar seu jogo ou sua música.
+          </li>
+          <li>
+            <b className="text-oat">Discord:</b> em canal ligado ao Discord, o que você escreve vai para lá com seu nome e sua foto, e na call ligada a sua voz também passa. Esses canais têm um selo “Discord” no topo.
+          </li>
+          <li>
+            <b className="text-oat">Links no chat:</b> vídeos do Instagram, TikTok e Spotify só carregam depois que você aperta o play.
+          </li>
+          <li>
+            <b className="text-oat">Mapas:</b> o mapa do minijogo carrega imagens da Esri, que vê o seu IP.
+          </li>
+          <li>
+            <b className="text-oat">Avisos no aparelho:</b> passam, embaralhados, pelo serviço do seu navegador (Google, Mozilla, Microsoft ou Apple).
+          </li>
+          <li>
+            <b className="text-oat">Legenda ao vivo:</b> vem desligada. Se você ligar, quem transcreve é o seu navegador, e alguns mandam o áudio para a empresa que faz o navegador.
+          </li>
         </ul>
 
         <h2>Seus direitos</h2>
         <ul>
           <li>
-            <b className="text-oat">Baixar seus dados:</b> em Configurações › Conta › Baixar meus dados você recebe um arquivo com seu perfil,
-            servidores, amizades, mensagens que mandou, figurinhas e emojis.
+            <b className="text-oat">Baixar seus dados:</b> em Configurações › Conta › Baixar meus dados, num arquivo só.
           </li>
           <li>
             <b className="text-oat">Corrigir:</b> quase tudo do perfil dá para mudar em Configurações a qualquer momento.
           </li>
           <li>
-            <b className="text-oat">Apagar a conta:</b> em Configurações › Conta › Apagar conta. O perfil, as amizades, as sessões, a coleção de
-            figurinhas e emojis e a foto, o banner e o som de entrada são apagados na hora. As mensagens que você mandou continuam nas conversas,
-            sem seu nome, para não deixar buraco na conversa dos outros. Se quiser que elas sumam também, apague antes ou fale com quem cuida do
-            servidor.
+            <b className="text-oat">Voltar atrás:</b> jogo, música, Steam, Spotify, aniversário, avisos e legenda podem ser desligados quando você
+            quiser.
+          </li>
+          <li>
+            <b className="text-oat">Apagar a conta:</b> em Configurações › Conta › Apagar conta. O perfil, as amizades, as sessões e a coleção saem do
+            app na hora. As mensagens que você mandou continuam nas conversas, sem seu nome, para não deixar buraco na conversa dos outros. Se quiser
+            que elas sumam também, ou que a gente confira se sobrou algum arquivo seu no servidor, é só escrever.
+          </li>
+          <li>
+            Para qualquer outro pedido, ou para reclamar, use o e-mail abaixo. Você também pode procurar a ANPD, que cuida da proteção de dados no
+            Brasil.
           </li>
         </ul>
 
         <h2>Por quanto tempo</h2>
-        <p>Tudo fica guardado enquanto a conta existir. Mensagens temporárias somem no prazo que foi escolhido, e recados de voz somem quando vencem.</p>
+        <ul>
+          <li>A conta, o perfil e as mensagens ficam enquanto a conta existir, ou até você apagar.</li>
+          <li>Mensagens temporárias somem no prazo escolhido, e recados de voz somem em 7 dias.</li>
+          <li>O histórico de músicas da call some em 400 dias.</li>
+          <li>O servidor guarda cópias de segurança por até 14 dias, então algo que você apagou ainda pode existir nelas por esse tempo.</li>
+        </ul>
 
-        <h2>Dúvidas</h2>
+        <h2>Contato</h2>
         <p>
-          Fale com quem cuida do servidor da sua turma, ou abra uma conversa no{" "}
-          <a href="https://github.com/JoaoAntonio08/call-dos-games/issues" className="font-semibold text-ember-2 hover:underline">
-            repositório do projeto
+          Escreva para{" "}
+          <a href={`mailto:${CONTACT_EMAIL}`} className="break-words font-semibold text-ember-2 hover:underline">
+            {CONTACT_EMAIL}
           </a>
-          .
+          . Não mande sua senha: ninguém vai pedir.
         </p>
+        <p className="mt-3">Quando esta página mudar de um jeito importante, a gente avisa nas novidades do app.</p>
       </article>
     </main>
   );

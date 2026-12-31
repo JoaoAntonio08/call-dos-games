@@ -953,6 +953,8 @@ CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions (user_i
 
 -- selo de conquista secreta ao lado do nome: {"code","name","at"} em texto JSON ('' = nenhum). Só a própria pessoa escolhe.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS secret_badge TEXT NOT NULL DEFAULT '';
+-- até 3 conquistas em destaque no perfil: [{"plate","mode","at","first"}] em texto JSON. NULL = nunca escolheu: valem o selo e a placa de antes.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS showcase TEXT;
 
 -- eventos temáticos do servidor (lista JSON) e as chaves de aniversário
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS theme_events TEXT NOT NULL DEFAULT '[]';
@@ -1045,3 +1047,14 @@ CREATE TABLE IF NOT EXISTS event_badges (
     earned_at  TIMESTAMPTZ,
     PRIMARY KEY (user_id, event, year)
 );
+
+-- ponte: a cópia no Discord de cada mensagem daqui, para apagar lá quando apagarem aqui
+CREATE TABLE IF NOT EXISTS discord_sent (
+    message_id  BIGINT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    webhook_id  TEXT NOT NULL,
+    discord_id  TEXT NOT NULL
+);
+
+-- mascote do servidor: uma imagem que o app monta em partículas; quem administra troca, cada pessoa pode esconder
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS mascot_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
+ALTER TABLE servers ADD COLUMN IF NOT EXISTS mascot_name TEXT NOT NULL DEFAULT '';

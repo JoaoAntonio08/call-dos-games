@@ -6,7 +6,7 @@ import json
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 import asyncpg
 from fastapi import APIRouter, Response, UploadFile
@@ -54,6 +54,11 @@ async def get_me(me: Auth = CurrentUser) -> dict:
     return await me_out(me.id)
 
 
+class ShowcaseIn(BaseModel):
+    plate: str
+    mode: Literal["placa", "selo"]
+
+
 class MeIn(BaseModel):
     display_name: str | None = None
     username: str | None = None
@@ -73,6 +78,8 @@ class MeIn(BaseModel):
     flair: dict[str, str] | None = None
     # código de uma conquista secreta já encontrada ("" tira o selo)
     secret_badge: str | None = None
+    # até 3 conquistas em destaque, na ordem; substitui o selo e a placa de antes
+    showcase: list[ShowcaseIn] | None = None
     # avisar os amigos quando começar um jogo no PC
     share_playing: bool | None = None
     # guardar os jogos que eu abro, para o "Jogos em comum" do perfil
@@ -176,6 +183,13 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
         from ..conquistas import badge_of
 
         sets["secret_badge"] = await badge_of(me.id, body.secret_badge)
+    if body.showcase is not None:
+        from ..conquistas import parse_flair, showcase_of, unlocked_for
+
+        sets["showcase"] = await showcase_of(me.id, [(x.plate, x.mode) for x in body.showcase], await unlocked_for(me.id))
+        flair = parse_flair(sets.get("flair") or await pool().fetchval("SELECT flair FROM users WHERE id = $1", me.id))
+        flair.pop("plate", None)
+        sets.update(secret_badge="", flair=json.dumps(flair))
     if sets:
         from .jogos_comum import forget  # noqa: PLC0415
 
@@ -485,6 +499,10 @@ async def export_me(me: Auth = CurrentUser) -> Response:
 
     selos = await db.fetch("SELECT event, year, earned_at FROM event_badges WHERE user_id = $1 AND earned_at IS NOT NULL ORDER BY year, event", me.id)
 
+    from ..meus_dados import extras  # o resto: uso, preferências, coleção, Fantasy
+
+    more = await extras(db, me.id, EXPORT_MESSAGES)
+
     def attachments(raw: Any) -> list[dict]:
         items = json.loads(raw) if isinstance(raw, str) else (raw or [])
         return [{"nome": a.get("name"), "url": file_url(int(a["id"])) if str(a.get("id", "")).isdigit() else a.get("url")} for a in items if isinstance(a, dict)]
@@ -531,6 +549,7 @@ async def export_me(me: Auth = CurrentUser) -> Response:
         "mensagens_salvas": [sid(m) for m in saved],
         "figurinhas": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in stickers],
         "emojis": [{"nome": r["name"], "url": file_url(r["file_id"]), "desde": _iso(r["created_at"])} for r in emojis],
+        **more,
     }
     if len(messages) == EXPORT_MESSAGES:
         data["aviso"] = f"Só as primeiras {EXPORT_MESSAGES} mensagens entraram no arquivo."

@@ -576,6 +576,7 @@ async def _command(d: dict, arg: str) -> None:
     if old and old["webhook_id"] != str(hook["id"]):
         await _rest("DELETE", f"/webhooks/{old['webhook_id']}/{old['webhook_token']}", bot=False)
     ponte.put(dict(row))
+    await _tell_channel(channel_id)
     name = await pool().fetchval("SELECT name FROM channels WHERE id = $1", channel_id) or "canal"
     await _reply(d, f"Pronto! Este canal agora está ligado ao #{name} do Call dos Games. O que for escrito aqui aparece lá, e vice-versa.")
     await post_webhook_message(
@@ -605,6 +606,7 @@ async def _link_voice(d: dict, code: str, channel_id: int, user_id: int) -> None
         channel_id, dc_channel, str(d["guild_id"]), dc_name, g.get("name", ""), user_id,
     )
     ponte.vput(dict(row))
+    await _tell_channel(channel_id)
     _voice_changed(ponte.vby_channel[channel_id])
     name = await pool().fetchval("SELECT name FROM channels WHERE id = $1", channel_id) or "call"
     await _reply(
@@ -777,11 +779,60 @@ async def _to_app(link: dict, d: dict) -> dict | None:
 # ------------------------------------------------------------------ aqui → Discord
 
 
+def bridge_name(channel_id: int) -> str | None:
+    """Nome do canal do Discord ligado a este, para todo mundo do canal saber que a conversa vai para lá."""
+    link = ponte.by_channel.get(channel_id) or ponte.vby_channel.get(channel_id)
+    return (link["discord_name"] or "canal") if link else None
+
+
+async def _tell_channel(channel_id: int) -> None:
+    """A ponte ligou ou desligou: o selo no topo do canal muda para quem está com o app aberto."""
+    from .servers import announce_server
+
+    try:
+        server_id = await pool().fetchval("SELECT server_id FROM channels WHERE id = $1", channel_id)
+        if server_id:
+            await announce_server(server_id)
+    except Exception as exc:  # a ponte já mudou no banco: sem este aviso, o selo só atualiza ao reabrir o app
+        log.warning("ponte: não avisei o canal (%s)", type(exc).__name__)
+
+
 def on_app_message(channel_id: int, msg: dict) -> None:
     """Chamado quando alguém manda mensagem aqui: se o canal tem ponte, manda para o Discord."""
     link = ponte.by_channel.get(channel_id)
     if link and TOKEN:
         ponte.submit(_to_discord, link, msg)
+
+
+async def discord_copy(message_id: int) -> tuple[str, str] | None:
+    """A cópia desta mensagem no Discord (webhook, id de lá). Ler antes de apagar a daqui: a linha some junto."""
+    row = await pool().fetchrow("SELECT webhook_id, discord_id FROM discord_sent WHERE message_id = $1", message_id)
+    return (row["webhook_id"], row["discord_id"]) if row else None
+
+
+def drop_copy(channel_id: int, copy: tuple[str, str] | None) -> None:
+    """Apagou aqui: apaga lá também. Só dá pelo webhook que mandou (se a ponte foi refeita, a cópia antiga fica)."""
+    link = ponte.by_channel.get(channel_id)
+    if copy and link and TOKEN and str(link["webhook_id"]) == copy[0]:
+        ponte.submit(_delete_copy, link, copy[1])
+
+
+async def _delete_copy(link: dict, discord_id: str) -> None:
+    r = await _rest("DELETE", f"/webhooks/{link['webhook_id']}/{link['webhook_token']}/messages/{discord_id}", bot=False)
+    if r.status_code >= 300 and r.status_code != 404:
+        log.warning("ponte: Discord respondeu %s ao apagar", r.status_code)
+
+
+async def _keep_copy(link: dict, message_id: int, discord_id: str) -> None:
+    """Guarda qual é a cópia de lá. Se a daqui foi apagada enquanto a de lá era enviada, apaga a de lá."""
+    kept = await pool().fetchval(
+        """INSERT INTO discord_sent (message_id, webhook_id, discord_id)
+           SELECT id, $2, $3 FROM messages WHERE id = $1 FOR KEY SHARE
+           ON CONFLICT (message_id) DO NOTHING RETURNING 1""",
+        message_id, str(link["webhook_id"]), discord_id,
+    )
+    if not kept:
+        await _delete_copy(link, discord_id)
 
 
 def _safe_name(name: str) -> str:
@@ -841,7 +892,7 @@ async def _send_to_discord(link: dict, msg: dict) -> None:
     payload: dict[str, Any] = {"content": content, "username": _safe_name(author.get("display_name") or ""), "allowed_mentions": {"parse": []}}
     if avatar.startswith("https://"):
         payload["avatar_url"] = avatar
-    path = f"/webhooks/{link['webhook_id']}/{link['webhook_token']}"
+    path = f"/webhooks/{link['webhook_id']}/{link['webhook_token']}?wait=true"  # wait: a resposta traz o id da cópia
     if files:
         up = {f"files[{i}]": (n, data, mime) for i, (n, data, mime) in enumerate(files)}
         r = await _rest("POST", path, bot=False, data={"payload_json": json.dumps(payload)}, files=up)
@@ -855,6 +906,12 @@ async def _send_to_discord(link: dict, msg: dict) -> None:
         )
     elif r.status_code >= 300:
         log.warning("ponte: Discord respondeu %s ao webhook", r.status_code)
+    elif msg.get("id"):
+        try:
+            copy_id = str(r.json()["id"])
+        except (ValueError, KeyError, TypeError):
+            return
+        await _keep_copy(link, int(msg["id"]), copy_id)
 
 
 async def _unlink(channel_id: int, *, delete_hook: bool = True) -> dict | None:
@@ -865,6 +922,8 @@ async def _unlink(channel_id: int, *, delete_hook: bool = True) -> dict | None:
             await _rest("DELETE", f"/webhooks/{link['webhook_id']}/{link['webhook_token']}", bot=False)
         except Exception:
             pass
+    if link:
+        await _tell_channel(channel_id)
     return link
 
 
@@ -873,6 +932,7 @@ async def _vunlink(channel_id: int) -> dict | None:
     await pool().execute("DELETE FROM discord_voice_links WHERE channel_id = $1", channel_id)
     if link:
         await hub.to_channel(channel_id, "discord_voice", {"channel_id": sid(channel_id), "members": []})
+        await _tell_channel(channel_id)
     return link
 
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Gamepad2, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useStore } from "@/lib/store";
+import { activityOn, chooseActivity } from "@/lib/atividade";
 import { toast } from "@/lib/ui";
 import { Section, Toggle } from "./bits";
 
@@ -19,14 +20,7 @@ interface DesktopGames {
 
 const desktop = (): DesktopGames | undefined => (typeof window === "undefined" ? undefined : (window as unknown as { cdgDesktop?: DesktopGames }).cdgDesktop);
 
-const PREF = "cdg:jogo-auto";
-const prefOn = () => {
-  try {
-    return localStorage.getItem(PREF) !== "0";
-  } catch {
-    return true;
-  }
-};
+const prefOn = () => activityOn("jogo");
 
 let lastSent: string | null | undefined;
 let detected: string | null = null;
@@ -39,7 +33,8 @@ export function onDetectedGame(cb: (g: string | null) => void): () => void {
   return () => listeners.delete(cb);
 }
 
-async function report(force = false) {
+/** Manda (ou tira) o que está aberto agora, conforme a escolha da pessoa. */
+export async function reportGame(force = false) {
   const want = prefOn() ? detected : null;
   if (!force && want === lastSent) return;
   try {
@@ -61,10 +56,10 @@ export function GameReporter() {
     const off = d.onGame((name) => {
       detected = name || null;
       for (const l of listeners) l(detected);
-      void report();
+      void reportGame();
     });
     // a conexão pode cair e voltar (o servidor esquece o jogo): reenvia de vez em quando
-    const t = window.setInterval(() => void report(true), 120_000);
+    const t = window.setInterval(() => void reportGame(true), 120_000);
     return () => {
       off();
       window.clearInterval(t);
@@ -118,12 +113,8 @@ export function DesktopGameSettings() {
           checked={on}
           onChange={(x) => {
             setOn(x);
-            try {
-              localStorage.setItem(PREF, x ? "1" : "0");
-            } catch {
-              /* sem armazenamento */
-            }
-            void report();
+            chooseActivity("jogo", x);
+            void reportGame();
           }}
           label="Mostrar o jogo que estou jogando"
         />

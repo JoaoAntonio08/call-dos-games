@@ -9,6 +9,7 @@ import type { Server } from "@/lib/types";
 import { Avatar, CloseButton, FormError, Modal, Section, Tip } from "../bits";
 import { Crest, Pitch, type SlotData } from "./campo";
 import { Lista } from "@/components/app/lista";
+import { MascoteDaRodada } from "@/components/app/mascote";
 
 /* ------------------------------------------------------------------ */
 /* Ranking da liga                                                      */
@@ -59,6 +60,7 @@ export function RankingPanel({ server, comp, teams, meId }: { server: Server; co
           </div>
         </div>
       )}
+      {data.shown_round !== null && data.shown_round === latest && <MascoteDaRodada key={data.shown_round} server={server} data={data} />}
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-[13px] text-oat/50">Pontos da rodada</p>
         {data.live && (

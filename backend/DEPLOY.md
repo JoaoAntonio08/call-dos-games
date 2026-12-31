@@ -253,6 +253,21 @@ sudo -u calldosgames crontab -e
 
 O script roda `pg_dump` no banco e empacota a pasta `uploads/` em `/var/lib/calldosgames/backups` (guarda 14 dias). De vez em quando, copie essa pasta para outro lugar.
 
+O backup tem as conversas de todo mundo. O script já deixa a pasta fechada para os outros usuários da máquina. Para também **criptografar** (recomendado, principalmente antes de copiar para fora):
+
+```bash
+sudo install -o calldosgames -g calldosgames -m 600 /dev/null /opt/calldosgames/backup.senha
+openssl rand -base64 32 | sudo tee /opt/calldosgames/backup.senha   # guarde num gerenciador de senhas, FORA desta máquina
+```
+
+**Sem essa senha não dá para abrir o backup.** A partir daí os arquivos novos terminam em `.gpg`; os antigos, sem criptografia, saem sozinhos em 14 dias. Para abrir um deles:
+
+```bash
+gpg --batch --pinentry-mode loopback --passphrase-file /opt/calldosgames/backup.senha -d db-AAAA-MM-DD.dump.gpg > db.dump
+```
+
+Teste uma vez se o arquivo abre (`pg_restore --list db.dump`) e apague a cópia aberta. O que fazer se dados vazarem está em [docs/privacidade.md](../docs/privacidade.md).
+
 ## Atualizar
 
 Depois de cada `git push` no GitHub:
