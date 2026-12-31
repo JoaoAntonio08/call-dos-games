@@ -56,7 +56,7 @@ async def get_me(me: Auth = CurrentUser) -> dict:
 
 class ShowcaseIn(BaseModel):
     plate: str
-    mode: Literal["placa", "selo"]
+    mode: Literal["placa", "selo", "destaque"]
 
 
 class MeIn(BaseModel):
@@ -78,7 +78,7 @@ class MeIn(BaseModel):
     flair: dict[str, str] | None = None
     # código de uma conquista secreta já encontrada ("" tira o selo)
     secret_badge: str | None = None
-    # até 3 conquistas em destaque, na ordem; substitui o selo e a placa de antes
+    # as conquistas no perfil: até 3 em destaque, a placa escrita e a insígnia ao lado do nome
     showcase: list[ShowcaseIn] | None = None
     # avisar os amigos quando começar um jogo no PC
     share_playing: bool | None = None

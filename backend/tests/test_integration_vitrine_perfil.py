@@ -44,7 +44,12 @@ async def test_showcase():
             msg = (await client.post(f"/channels/{ch}/messages", headers=h, json={"content": "oi"})).json()
             assert len(msg["author"]["showcase"]) == 3
 
-            await show(("ouvido", "selo"), ("ouvido", "placa"), status=400)
+            # os cinco lugares: a mesma pode ser destaque e selo, mas não duas vezes no mesmo
+            me = await show(("ouvido", "destaque"), ("founder", "destaque"), ("ecletico", "destaque"), ("sempiedade", "placa"), ("ouvido", "selo"))
+            assert [x["mode"] for x in me["showcase"]] == ["destaque"] * 3 + ["placa", "selo"]
+            got = (await client.get("/me/conquistas", headers=h)).json()
+            assert set(got["when"]) == {"ouvido", "mais99", "ecletico"} and got["selos"] == []
+            await show(("ouvido", "destaque"), ("ouvido", "destaque"), status=400)
             await show(("ouvido", "selo"), ("founder", "selo"), ("sempiedade", "selo"), ("ecletico", "selo"), status=400)
             await show(("coruja", "selo"), status=400)
             await show(("ouvido", "gigante"), status=422)

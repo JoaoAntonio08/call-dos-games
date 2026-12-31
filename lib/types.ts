@@ -45,7 +45,8 @@ export interface User {
 /** Conquista em destaque: "placa" aparece por escrito no cartão; "selo", só a insígnia ao lado do nome. */
 export interface ShowItem {
   plate: string;
-  mode: "placa" | "selo";
+  /** em destaque no cartão, placa escrita, ou só a insígnia ao lado do nome */
+  mode: "placa" | "selo" | "destaque";
   /** quando achou (só secretas e caçadas) */
   at?: string;
   /** primeira pessoa do app a achar este item da caçada */
@@ -559,7 +560,11 @@ export interface Achievements {
   /** vêm da conta (ex.: Pioneiro da turma); a pessoa escolhe se mostra */
   specials?: SecretAchievement[];
   /** caçada das datas: uma por data; a carta só vem depois de achar */
-  cacadas?: { id: string; date: string; live: boolean; unlocked: boolean; card?: SecretAchievement }[];
+  cacadas?: { id: string; date: string; live: boolean; unlocked: boolean; year?: number; card?: SecretAchievement }[];
+  /** código da secreta (ou "caca:item-ano") → dia em que ganhou */
+  when?: Record<string, string>;
+  /** selos de quem esteve na call numa data */
+  selos?: { event: string; year: number; at: string }[];
 }
 
 /** Evento temático de um servidor (o servidor confere tudo: backend/app/routes/eventos_servidor.py). */
