@@ -117,10 +117,19 @@ class DB:
 db = DB()
 
 
+def _plain_json(text: str) -> str:
+    """Troca os códigos \\uXXXX pela letra. Banco criado sem UTF-8 (SQL_ASCII) recusa o código, mas aceita a letra."""
+    return json.dumps(json.loads(text), ensure_ascii=False) if "\\u" in text else text
+
+
+async def _init_connection(con: asyncpg.Connection) -> None:
+    await con.set_type_codec("jsonb", schema="pg_catalog", encoder=_plain_json, decoder=str, format="text")
+
+
 async def connect_db() -> None:
     if not settings.database_url:
         raise RuntimeError("DATABASE_URL ausente no .env")
-    db.pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=10)
+    db.pool = await asyncpg.create_pool(settings.database_url, min_size=1, max_size=10, init=_init_connection)
     schema = (Path(__file__).parent / "schema.sql").read_text(encoding="utf-8")
     async with db.pool.acquire() as con:
         await con.execute(schema)

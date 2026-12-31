@@ -7,6 +7,7 @@ No servidor:   uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
@@ -84,6 +85,35 @@ app = FastAPI(
     openapi_url="/openapi.json" if settings.api_docs else None,
 )
 
+log = logging.getLogger("cdg")
+
+
+class ErrorsInsideCors:
+    """Erro inesperado vira um 500 comum, por dentro do CORS. Sem isto o navegador mostra "bloqueado por CORS" e esconde o erro."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+
+        async def watch(message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, receive, watch)
+        except Exception:
+            if started:
+                raise
+            log.exception("erro em %s %s", scope["method"], scope["path"])
+            await secure_response(JSONResponse({"error": "Deu erro no servidor. Tente de novo daqui a pouco."}, status_code=500))(scope, receive, send)
+
+
+app.add_middleware(ErrorsInsideCors)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
