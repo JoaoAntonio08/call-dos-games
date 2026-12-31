@@ -408,7 +408,7 @@ async def websocket_session_valid(token: str, user_id: int) -> bool:
 async def can_access_channel(user_id: int, channel_id: int) -> dict | None:
     row = await pool().fetchrow(
         """
-        SELECT c.id, c.server_id, c.type, c.name, c.send_roles,
+        SELECT c.id, c.server_id, c.type, c.name, c.send_roles, c.slow_seconds,
                (c.server_id IS NULL OR cardinality(c.send_roles) = 0
                 OR EXISTS (SELECT 1 FROM members m WHERE m.server_id = c.server_id AND m.user_id = $2 AND m.role IN ('owner', 'admin'))
                 OR EXISTS (SELECT 1 FROM member_roles mr WHERE mr.server_id = c.server_id AND mr.user_id = $2 AND mr.role_id = ANY(c.send_roles))

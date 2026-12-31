@@ -347,6 +347,8 @@ CREATE TABLE IF NOT EXISTS free_games_seen (
 
 -- limite de pessoas numa sala de voz (0 = sem limite)
 ALTER TABLE channels ADD COLUMN IF NOT EXISTS user_limit INT NOT NULL DEFAULT 0;
+-- modo lento: segundos entre uma mensagem e outra da mesma pessoa (0 = desligado)
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS slow_seconds INT NOT NULL DEFAULT 0;
 
 -- ponte com o Discord: um canal de texto daqui espelhado com um canal do Discord
 ALTER TABLE messages ADD COLUMN IF NOT EXISTS author_avatar TEXT NOT NULL DEFAULT '';

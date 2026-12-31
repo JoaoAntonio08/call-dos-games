@@ -214,6 +214,33 @@ def timeout_text(until: datetime, now: datetime) -> str:
     return f"Você está de castigo neste servidor. Pode voltar a escrever em {left}."
 
 
+SLOW_CHOICES = (0, 5, 10, 15, 30, 60, 120, 300, 600)
+# quando cada um pode escrever de novo em cada canal com modo lento. Só em memória: reiniciou o servidor, todo mundo começa livre
+_slow_until: dict[tuple[int, int], float] = {}
+
+
+async def slow_gate(ch: dict, user_id: int) -> None:
+    """Modo lento: uma mensagem por vez, com espera. Chamar por último, logo antes de gravar (conta a partir daqui)."""
+    wait = int(ch.get("slow_seconds") or 0)
+    if not wait or ch.get("server_id") is None:
+        return
+    from .perms import member  # noqa: PLC0415  (evita ciclo)
+
+    who = await member(int(ch["server_id"]), user_id)
+    if who and (who.can("fixar") or who.can("moderar_voz")):  # dono, admins e quem modera não esperam
+        return
+    now = time.monotonic()
+    key = (int(ch["id"]), user_id)
+    # sem await daqui para baixo: duas mensagens ao mesmo tempo não passam juntas. O tempo escolhido agora vale para quem já esperava
+    left = min(_slow_until.get(key, 0.0) - now, wait)
+    if left > 0:
+        raise err(429, f"Modo lento: espere {int(left) + 1} s para mandar outra.")
+    if len(_slow_until) > 5000:
+        for k in [k for k, t in _slow_until.items() if t <= now]:
+            del _slow_until[k]
+    _slow_until[key] = now + wait
+
+
 async def check_text(ch: dict, user_id: int, content: str) -> None:
     """Texto que não entra como mensagem nova (edição, votação, agendada): as mesmas regras, mais o filtro do bot.
     Não conta para a regra de spam."""

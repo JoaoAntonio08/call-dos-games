@@ -11,6 +11,8 @@ import { saveLayout } from "@/lib/salvar-canais";
 import type { Category, Channel, Server } from "@/lib/types";
 import { ask, openModal, toast } from "@/lib/ui";
 import { ChannelAccess } from "./cargos";
+import { Lista } from "./lista";
+import { SLOW } from "@/lib/modo-lento";
 
 type Drag = { kind: "channel" | "category"; id: string; type?: Channel["type"] };
 /** onde vai cair: na seção `sec` ("" = sem categoria), antes de `before` ou no fim */
@@ -232,8 +234,9 @@ export function ChannelsEditor({ server }: { server: Server }) {
 function ChannelForm({ server, channel }: { server: Server; channel: Channel }) {
   const { id, name, topic, type } = channel;
   const limit = channel.user_limit ?? 0;
-  const [f, setF] = useState({ name, topic, user_limit: limit });
-  const dirty = f.name !== name || f.topic !== topic || f.user_limit !== limit;
+  const slow = channel.slow_seconds ?? 0;
+  const [f, setF] = useState({ name, topic, user_limit: limit, slow_seconds: slow });
+  const dirty = f.name !== name || f.topic !== topic || f.user_limit !== limit || f.slow_seconds !== slow;
   return (
     <div className="space-y-2.5 border-t border-oat/[0.06] p-3">
       <label className="block text-[12px] font-semibold text-oat/55">
@@ -241,10 +244,23 @@ function ChannelForm({ server, channel }: { server: Server; channel: Channel }) 
         <input className="field mt-1 h-10 py-0 text-[14px] font-normal" value={f.name} maxLength={40} onChange={(e) => setF({ ...f, name: e.target.value })} aria-label="Nome do canal" />
       </label>
       {type === "text" ? (
+        <>
         <label className="block text-[12px] font-semibold text-oat/55">
           Tópico
           <input className="field mt-1 h-10 py-0 text-[14px] font-normal" value={f.topic} placeholder="Do que se fala aqui" onChange={(e) => setF({ ...f, topic: e.target.value })} aria-label="Tópico do canal" />
         </label>
+        <div className="text-[12px] font-semibold text-oat/55">
+          Modo lento
+          <Lista className="field mt-1 h-10 py-0 text-[14px] font-normal" value={String(f.slow_seconds)} onChange={(e) => setF({ ...f, slow_seconds: Number(e.target.value) })} aria-label="Modo lento do canal">
+            {SLOW.map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </Lista>
+          <span className="mt-1 block font-normal text-oat/40">Quanto cada pessoa espera entre uma mensagem e outra. Dono, admins e quem modera não esperam.</span>
+        </div>
+        </>
       ) : (
         <label className="flex flex-wrap items-center gap-2 text-[13px] text-oat/60">
           Limite de pessoas

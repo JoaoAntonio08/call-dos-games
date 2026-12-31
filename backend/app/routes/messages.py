@@ -289,9 +289,10 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
         options = clean_options(parts[1:])
         if not parts[0] or len(options) < 2:
             raise err(400, "Use assim: /votar pergunta | opção 1 | opção 2 (até 10 opções).")
-        from ..moderacao import check_text
+        from ..moderacao import check_text, slow_gate
 
         await check_text(ch, me.id, content)
+        await slow_gate(ch, me.id)
         return await start_poll(cid, me.id, parts[0][:200], options[:10])
     attachments: list[dict] = []
     if body.attachment_ids:
@@ -344,11 +345,13 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
             reply = None
     from .comandos import is_private_command, run_command  # aqui para não dar ciclo
     from .bots import on_message
-    from ..moderacao import check_send
+    from ..moderacao import check_send, slow_gate
 
     await check_send(ch, me.id, content)  # castigo, nível de verificação e AutoMod (só canal de servidor)
 
     private = ch["type"] in ("text", "dm") and is_private_command(content)
+    if not private:
+        await slow_gate(ch, me.id)
     msg = await post_message(cid, me.id, content, attachments=attachments, reply_to=None if private else reply, private=private)
     if content.startswith("/") and ch["type"] in ("text", "dm"):
         _spawn(run_command(ch, me.id, content, msg["id"]))
