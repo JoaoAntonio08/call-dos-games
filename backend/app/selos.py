@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from .cacadas import live_on
+from .cacadas import DOORS, live_on
 from .core import pool
 from .realtime import hub
 
@@ -18,7 +18,10 @@ _PLAIN = {"mulher": (3, 8), "consciencia-negra": (11, 20)}
 
 def dates_on(today: date) -> dict[str, int]:
     """Datas valendo hoje -> ano em que começaram (a virada vale até 1º de janeiro)."""
-    return {**live_on(today), **{k: today.year for k, md in _PLAIN.items() if (today.month, today.day) == md}}
+    live = live_on(today)
+    if "portas" in live:  # as três voltam nesse dia só pelos itens; o selo é um só
+        live = {h: y for h, y in live.items() if h not in DOORS}
+    return {**live, **{k: today.year for k, md in _PLAIN.items() if (today.month, today.day) == md}}
 
 
 def together(voice: dict[int, dict[int, dict]]) -> list[int]:
@@ -45,7 +48,25 @@ async def add_event_time(voice: dict[int, dict[int, dict]], seconds: float, toda
     return won
 
 
+_swept: date | None = None
+
+
+async def sweep(today: date) -> int:
+    """Data que passou: some o tempo de quem não chegou aos 10 minutos. Quem ganhou o selo fica com ele para sempre."""
+    dates = dates_on(today)
+    gone = await pool().execute(
+        """DELETE FROM event_badges b WHERE b.earned_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM unnest($1::text[], $2::int[]) AS l(event, year) WHERE l.event = b.event AND l.year = b.year)""",
+        list(dates), list(dates.values()),
+    )
+    return int(gone.split()[-1])
+
+
 async def tick(seconds: float, today: date) -> None:
+    global _swept
+    if _swept != today:
+        await sweep(today)
+        _swept = today
     for uid, event, year in await add_event_time(hub.voice, seconds, today):
         await hub.send([uid], "selo", {"event": event, "year": year})
 

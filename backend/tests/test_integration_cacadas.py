@@ -60,7 +60,7 @@ async def test_hunt(monkeypatch):
             assert (await client.post("/me/caca", headers=h[0], json={"id": "x"})).status_code == 400
             before = (await client.get("/me/conquistas", headers=h[0])).json()
             egg = next(x for x in before["cacadas"] if x["id"] == "pascoa")
-            assert len(before["cacadas"]) == 17 and egg == {"id": "pascoa", "date": "Páscoa", "live": True, "unlocked": False}
+            assert len(before["cacadas"]) == 33 and egg == {"id": "pascoa", "date": "Páscoa", "live": True, "unlocked": False}
             assert (await client.patch("/me", headers=h[0], json={"secret_badge": "caca:pascoa"})).status_code == 400
 
             # dois cliques ao mesmo tempo valem um
@@ -103,3 +103,24 @@ async def test_hunt(monkeypatch):
             assert (await client.post("/me/caca", headers=h[1], json={"id": "pascoa"})).json() == {"new": True}
             await settle()
             assert await jokes(outro) == []
+
+            # Noite das Três Portas: a placa e a moldura só vêm com os três itens
+            monkeypatch.setattr(rc, "today_br", lambda: date(2027, 12, 11))
+            assert (await client.post("/me/caca", headers=h[0], json={"id": "anel"})).json() == {"new": True}
+            monkeypatch.setattr(rc, "today_br", lambda: date(2027, 12, 17))
+            monkeypatch.setattr(ev, "today_br", lambda now=None: date(2027, 12, 17))
+            assert set((await client.get("/me/caca", headers=h[0])).json()["hidden"]) == {"sotao", "caco"}
+            assert (await client.post("/me/caca", headers=h[0], json={"id": "portas"})).status_code == 400
+            await client.post("/me/caca", headers=h[0], json={"id": "sotao"})
+            assert "deco:portas" not in (await client.get("/me/conquistas", headers=h[0])).json()["unlocked"]
+            cards.clear()
+            await client.post("/me/caca", headers=h[0], json={"id": "caco"})
+            assert [c["caca"] for c in cards] == ["caco", "portas"] and [r["reward"] for r in cards[1]["rewards"]] == ["plate:caca_portas", "deco:portas"]
+            got = (await client.get("/me/conquistas", headers=h[0])).json()
+            assert {"plate:caca_portas", "deco:portas"} <= set(got["unlocked"])
+            # evento que acabou e a pessoa não ganhou nem aparece; o que ela ganhou fica
+            ids = {c["id"] for c in got["cacadas"]}
+            assert "colmeia" not in ids and {"anel", "portas", "natal"} <= ids
+            assert (await client.patch("/me", headers=h[0], json={"flair": {"deco": "portas"}})).json()["flair"]["deco"] == "portas"
+            assert (await client.patch("/me", headers=h[1], json={"flair": {"deco": "portas"}})).status_code == 400
+            await settle()

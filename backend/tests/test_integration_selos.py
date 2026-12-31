@@ -21,6 +21,7 @@ def test_dates_and_company():
     assert selos.dates_on(date(2027, 3, 8)) == {"mulher": 2027}
     assert selos.dates_on(date(2027, 11, 20)) == {"consciencia-negra": 2027}
     assert selos.dates_on(date(2027, 1, 2)) == {}
+    assert selos.dates_on(date(2027, 12, 17)) == {"portas": 2027}
     assert selos.together({1: {5: {}}, 2: {7: {}, 6: {}}, 3: {}}) == [6, 7]
     # toda data do calendário do site tem selo
     cal = (Path(__file__).resolve().parents[2] / "lib" / "eventos-app.ts").read_text(encoding="utf-8")
@@ -58,6 +59,18 @@ async def test_badge(monkeypatch):
 
             async def badges(uid):
                 return (await client.get(f"/users/{uid}", headers=h[0])).json()["event_badges"]
+
+            # quem ficou pouco num evento que acabou não deixa nada no banco; o selo ganho fica
+            for _ in range(10):
+                await selos.tick(60, date(2027, 1, 15))
+            monkeypatch.setattr(hub, "voice", {1: {a: {}, c: {}}})
+            await selos.tick(60, date(2027, 2, 6))
+            assert await core.pool().fetchval("SELECT count(*) FROM event_badges") == 6  # dia do eclipse também é Carnaval
+            await selos.tick(60, date(2027, 3, 15))
+            assert [tuple(r) for r in await core.pool().fetch("SELECT event, user_id FROM event_badges ORDER BY user_id")] == [("colmeia", a), ("colmeia", b)]
+            await core.pool().execute("DELETE FROM event_badges")
+            sent.clear()
+            monkeypatch.setattr(hub, "voice", {1: {a: {}, b: {}, 999: {}}, 2: {c: {}}})
 
             await selos.tick(60, date(2026, 12, 19))  # dia sem data nenhuma
             assert await core.pool().fetchval("SELECT count(*) FROM event_badges") == 0

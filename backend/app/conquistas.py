@@ -215,7 +215,7 @@ async def my_achievements(me: Auth = CurrentUser) -> dict:
     got = await secrets_of(me.id)
     special = await specials_of(me.id)
     hunts = await hunts_of(me.id)
-    unlocked = unlocked_from(values) + secret_rewards(got) + special_rewards(special) + [cacadas.reward_of(h) for h in hunts]
+    unlocked = unlocked_from(values) + secret_rewards(got) + special_rewards(special) + [r for h in hunts for r in cacadas.rewards_of(h)]
     flair = parse_flair(await pool().fetchval("SELECT flair FROM users WHERE id = $1", me.id))
     tracks = [
         {
@@ -240,15 +240,21 @@ def _hunt_cards(found: list[str], first: set[str]) -> list[dict]:
     """Uma por data. O que está escondido só aparece depois de achar."""
     from .routes.eventos_servidor import today_br
 
-    live = cacadas.live_on(today_br())
+    today = today_br()
+    live = cacadas.live_on(today)
     out = []
     for h, x in cacadas.HUNTS.items():
+        # evento que não volta mais e a pessoa não ganhou: não fica lembrando do que ela perdeu
+        if h not in found and cacadas.is_over(h, today):
+            continue
         row: dict[str, Any] = {"id": h, "date": x.date, "live": h in live, "unlocked": h in found}
+        if h in cacadas.ONCE:
+            row["year"] = cacadas.ONCE[h][0]
         if h in found:
             r = cacadas.reward_of(h)
             row["card"] = {
                 "code": f"{cacadas.PREFIX}{h}", "name": x.title, "group": "cacada", "how": f"{x.how}.", "reward": r, "label": REWARDS[r],
-                "rewards": [{"reward": r, "label": REWARDS[r], "rarity": rarity_of(r)}], "rarity": rarity_of(r), "unlocked": True, "first": h in first,
+                "rewards": [{"reward": q, "label": REWARDS[q], "rarity": rarity_of(q)} for q in cacadas.rewards_of(h)], "rarity": rarity_of(r), "unlocked": True, "first": h in first,
             }
         out.append(row)
     return out
@@ -303,7 +309,7 @@ async def hunts_of(user_id: int) -> list[str]:
 async def unlocked_for(user_id: int) -> list[str]:
     """Tudo que a pessoa pode usar: trilhas + secretas + especiais + caçadas."""
     base = unlocked_from(await values_of(user_id)) + secret_rewards(await secrets_of(user_id)) + special_rewards(await specials_of(user_id))
-    return base + [cacadas.reward_of(h) for h in await hunts_of(user_id)]
+    return base + [r for h in await hunts_of(user_id) for r in cacadas.rewards_of(h)]
 
 
 _known_secrets: set[tuple[int, str]] = set()

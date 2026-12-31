@@ -20,8 +20,30 @@ export const HUNTS = {
   republica: { item: "o chapéu do marechal", title: "Marechal do Sofá", how: "Achou o chapéu do marechal" },
   natal: { item: "o saco do Papai Noel", title: "Mão no Saco", how: "Achou o saco do Papai Noel" },
   virada: { item: "a rolha", title: "Estourou Cedo", how: "Achou a rolha da virada" },
+  colmeia: { item: "o pote de mel", title: "Ferroada Certeira", how: "Achou o pote de mel da Operação Colmeia" },
+  eclipse: { item: "os óculos do eclipse", title: "Viu o Eclipse", how: "Achou os óculos do eclipse" },
+  inverno: { item: "a chave", title: "Achou a Passagem", how: "Achou a chave da Porta do Inverno" },
+  tita: { item: "a pegada", title: "Pisado pelo Titã", how: "Achou a pegada do titã" },
+  reino: { item: "a moeda antiga", title: "Quebrador de Vaso", how: "Achou a moeda do Reino Perdido", deco: "reino" },
+  dragoes: { item: "o ovo de dragão", title: "Domador de Sofá", how: "Achou o ovo de dragão" },
+  galaxia: { item: "o cristal", title: "Piloto Sem Carteira", how: "Achou o cristal da galáxia", deco: "galaxia" },
+  teias: { item: "a teia", title: "Preso no Teto", how: "Achou a teia no canto do app" },
+  copa: { item: "o apito", title: "Torcida Reunida", how: "Achou o apito da Copa", deco: "copa" },
+  pantano: { item: "a cebola", title: "Dono do Brejo", how: "Achou a cebola do pântano" },
+  blocos: { item: "a picareta", title: "Cavou Reto", how: "Achou a picareta do Mundo em Blocos" },
+  "sexta-treze": { item: "o pé de coelho", title: "Pé de Azar", how: "Achou o pé de coelho na sexta-feira 13" },
+  esgoto: { item: "a fatia de pizza", title: "Rei do Bueiro", how: "Achou a pizza no bueiro" },
+  amarela: { item: "a rosquinha", title: "Só Mais Uma", how: "Achou a rosquinha da Cidade Amarela" },
+  gelo: { item: "o floco", title: "Coração Gelado", how: "Achou o floco do Reino de Gelo" },
+  premiacao: { item: "a bola de cristal", title: "Bola de Cristal", how: "Achou a bola de cristal na noite da premiação" },
+  anel: { item: "o anel velho", title: "Não Largo Esse Anel", how: "Achou o anel no caminho da montanha" },
+  sotao: { item: "a chave do sótão", title: "Ouviu Atrás da Porta", how: "Achou a chave do sótão" },
+  caco: { item: "o caco", title: "Colou os Cacos", how: "Achou o caco dos Mundos Quebrados" },
+  portas: { item: "os três itens", title: "Mestre das Portas", how: "Achou o anel, a chave do sótão e o caco", deco: "portas" },
 } as const;
 export type HuntId = keyof typeof HUNTS;
+/** "dia-gamer" → "caca_dia_gamer", o nome da placa */
+export const plateOfHunt = (id: string) => `caca_${id.replace(/-/g, "_")}`;
 
 /** "app:pascoa-2027" → "pascoa" (só datas que têm caçada). */
 export function huntOf(ev: Pick<ThemedEvent, "id">): HuntId | null {

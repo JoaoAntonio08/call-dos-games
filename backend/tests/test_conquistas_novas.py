@@ -28,14 +28,17 @@ def _block(src: str, start: str, end: str) -> str:
 def test_front_knows_every_reward_with_the_same_rarity():
     src = BADGES_TS.read_text(encoding="utf-8")
     front = dict(re.findall(r'"([a-z_]+:[a-z_]+)":\s*"(\w+)"', _block(src, "export const REWARD_RARITY", "};")))
-    back = {r: rarity for r, (_, rarity) in cq.REWARD_INFO.items()}
+    back = {r: rarity for r, (_, rarity) in cq.REWARD_INFO.items() if r not in cq.cacadas.REWARDS}
     assert front == back
 
 
 def test_front_hides_exactly_the_secret_and_special_rewards():
     src = BADGES_TS.read_text(encoding="utf-8")
     hidden = set(re.findall(r'"([a-z_]+:[a-z_]+)"', _block(src, "const HIDDEN_UNTIL_UNLOCKED", "]);")))
-    assert hidden == set(cq.secret_rewards(list(cq.SECRETS)) + cq.special_rewards(list(cq.SPECIALS)) + list(cq.cacadas.REWARDS))
+    assert hidden == set(cq.secret_rewards(list(cq.SECRETS)) + cq.special_rewards(list(cq.SPECIALS)))
+    # as dos eventos saem da lista de caçadas, e as molduras delas estão escritas na mesma linha
+    line = next(x for x in src.splitlines() if x.startswith("const EVENT_REWARDS"))
+    assert set(re.findall(r'"(deco:[a-z]+)"', line)) == {r for r in cq.cacadas.REWARDS if r.startswith("deco:")}
 
 
 def test_every_track_and_secret_has_a_group():

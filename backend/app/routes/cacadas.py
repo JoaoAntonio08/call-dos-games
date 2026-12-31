@@ -8,7 +8,7 @@ import logging
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from ..cacadas import HUNTS, PREFIX, joke_text, live_on, reward_of
+from ..cacadas import DOORS, HUNTS, PREFIX, joke_text, live_on, rewards_of
 from ..conquistas import unlock_event
 from ..core import Auth, CurrentUser, err, new_id, pool
 from ..realtime import hub
@@ -30,27 +30,37 @@ async def my_hunts(me: Auth = CurrentUser) -> dict:
     codes = {f"{PREFIX}{h}-{y}": h for h, y in live.items()}
     rows = await pool().fetch("SELECT code FROM user_secrets WHERE user_id = $1 AND code = ANY($2::text[])", me.id, list(codes))
     found = {codes[r["code"]] for r in rows}
-    return {"hidden": [h for h in live if h not in found]}
+    return {"hidden": [h for h in live if h not in found and h != "portas"]}
 
 
 @router.post("/me/caca")
 async def found_it(body: HuntIn, me: Auth = CurrentUser) -> dict:
-    year = live_on(today_br()).get(body.id)
-    if year is None:
+    live = live_on(today_br())
+    year = live.get(body.id)
+    if year is None or body.id == "portas":
         raise err(400, "Essa caçada não está valendo hoje.")
-    new = await pool().fetchval(
-        "INSERT INTO user_secrets (user_id, code) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING code", me.id, f"{PREFIX}{body.id}-{year}"
-    )
-    if new:
-        x = HUNTS[body.id]
-        # vale a data de hoje: quem foi primeiro em outro ano não é de novo por isso
-        first = await is_first(me.id, f"{PREFIX}{body.id}-{year}")
-        event = unlock_event([reward_of(body.id)], name=x.title, how=f"{x.how}.")
-        await hub.send([me.id], "conquista", {**event, "code": f"{PREFIX}{body.id}", "caca": body.id, "first": first})
-        t = asyncio.create_task(tell_servers(me.id, body.id, first))
-        _tasks.add(t)
-        t.add_done_callback(_tasks.discard)
-    return {"new": bool(new)}
+    new = await _give(me.id, body.id, year)
+    # Noite das Três Portas: quem juntou os três itens (neste dia ou nos anteriores) leva a placa e a moldura
+    if new and body.id in DOORS and "portas" in live:
+        need = [f"{PREFIX}{h}-{year}" for h in DOORS]
+        if await pool().fetchval("SELECT count(*) FROM user_secrets WHERE user_id = $1 AND code = ANY($2::text[])", me.id, need) == len(need):
+            await _give(me.id, "portas", year)
+    return {"new": new}
+
+
+async def _give(user_id: int, hunt: str, year: int) -> bool:
+    code = f"{PREFIX}{hunt}-{year}"
+    if not await pool().fetchval("INSERT INTO user_secrets (user_id, code) VALUES ($1, $2) ON CONFLICT DO NOTHING RETURNING code", user_id, code):
+        return False
+    x = HUNTS[hunt]
+    # vale a data de hoje: quem foi primeiro em outro ano não é de novo por isso
+    first = await is_first(user_id, code)
+    event = unlock_event(rewards_of(hunt), name=x.title, how=f"{x.how}.")
+    await hub.send([user_id], "conquista", {**event, "code": f"{PREFIX}{hunt}", "caca": hunt, "first": first})
+    t = asyncio.create_task(tell_servers(user_id, hunt, first))
+    _tasks.add(t)
+    t.add_done_callback(_tasks.discard)
+    return True
 
 
 async def is_first(user_id: int, code: str) -> bool:
