@@ -6,6 +6,7 @@ import {
   ArrowDown, ArrowUp, Ban, BadgeCheck, Bell, Bot, Compass, MessageSquareQuote, ChartColumn, Copy, DoorOpen, Download as DownloadIcon, Gamepad2, Gem, Gauge, Hash, IdCard, ImagePlus, KeyRound, Keyboard, LayoutTemplate,
   Link2, Loader2, LogOut, PartyPopper, PawPrint, MailPlus, Mic, Monitor, Music2, Palette, Play, ScrollText, Share2, ShieldAlert, ShieldCheck, Smile, Sparkles, Store, Trash2, Trophy, Upload, UserRound, Users, Volume2, Webhook,
   type LucideIcon,
+  Truck,
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
 import { logout, setMe, useStore } from "@/lib/store";
@@ -71,6 +72,7 @@ import { HuntSpot } from "./cacada";
 import { ChannelsEditor } from "./canais-config";
 import { EventPrefsSection, ServerEventsEditor } from "./efeitos";
 import { MascotPrefsSection } from "./mascote";
+import { Mudanca } from "./mudanca";
 import { MascoteEditor } from "./mascote-editor";
 import { Lista } from "@/components/app/lista";
 import { Cor } from "@/components/app/seletores";
@@ -82,6 +84,8 @@ export function Modals() {
   switch (modal.kind) {
     case "create-server":
       return <CreateServer />;
+    case "mudanca":
+      return <Mudanca />;
     case "invite":
       return servers[modal.serverId] ? <Invite server={servers[modal.serverId]} /> : null;
     case "create-channel":
@@ -164,6 +168,15 @@ function CreateServer() {
         <button type="submit" disabled={busy} className="btn-ember mt-5 h-11 w-full text-[15px]">
           {busy ? "Só um instante…" : mode === "create" ? "Criar servidor" : "Entrar"}
         </button>
+        {mode === "create" && (
+          <button type="button" onClick={() => openModal({ kind: "mudanca" })} className="press mt-3 flex w-full items-center gap-3 rounded-[12px] bg-cocoa-3 p-3 text-left hover:bg-cocoa-4">
+            <Truck className="size-5 shrink-0 text-honey" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold">Já tenho um no Discord</span>
+              <span className="block text-[12.5px] text-oat/50">Traga os canais e chame a turma, passo a passo.</span>
+            </span>
+          </button>
+        )}
         <button type="button" onClick={() => (setMode(mode === "create" ? "join" : "create"), setError(""))} className="link-u mx-auto mt-4 block text-[13.5px] text-oat/55 hover:text-oat">
           {mode === "create" ? "Recebeu um convite? Entrar num servidor" : "Prefiro criar o meu"}
         </button>
@@ -2668,7 +2681,7 @@ function ChannelsTab({ server }: { server: Server }) {
   );
 }
 
-type TemplateChannel = {
+export type TemplateChannel = {
   id: string;
   name: string;
   type: "text" | "voice";
@@ -2679,7 +2692,7 @@ type TemplateChannel = {
   user_limit: number;
 };
 
-type TemplatePreview = { name: string; fingerprint: string; channels: TemplateChannel[] };
+export type TemplatePreview = { name: string; fingerprint: string; channels: TemplateChannel[] };
 
 function DiscordTemplateTab({ server }: { server: Server }) {
   const [code, setCode] = useState("");

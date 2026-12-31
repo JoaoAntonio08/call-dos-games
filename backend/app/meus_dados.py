@@ -29,6 +29,7 @@ LISTS: dict[str, str] = {
     "recados_de_voz": "SELECT file_id AS audio, seconds AS segundos, created_at AS em FROM recados WHERE author_id = $1 ORDER BY id",
     "sons_que_voce_subiu": """SELECT s.name AS servidor, x.name AS nome, x.file_id AS audio FROM sounds x JOIN servers s ON s.id = x.server_id
         WHERE x.uploader_id = $1 ORDER BY x.id""",
+    "servidores_que_voce_ajudou_a_fundar": "SELECT s.name AS servidor, f.at AS em FROM server_founders f JOIN servers s ON s.id = f.server_id WHERE f.user_id = $1 ORDER BY f.at",
     "presenca_em_eventos": "SELECT title AS evento, night AS em, seconds AS segundos FROM event_attendance WHERE user_id = $1 ORDER BY night",
     "respostas_a_eventos": """SELECT e.title AS evento, r.status AS resposta FROM event_rsvps r JOIN server_events e ON e.id = r.event_id
         WHERE r.user_id = $1 ORDER BY e.starts_at""",

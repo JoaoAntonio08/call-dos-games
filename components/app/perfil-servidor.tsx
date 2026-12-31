@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { CalendarHeart, ChevronDown, Flame, Gamepad2, Headphones, LogIn, Sparkles, Sprout, Star, Trophy, type LucideIcon } from "lucide-react";
+import { CalendarHeart, ChevronDown, Flame, Gamepad2, Headphones, KeyRound, LogIn, Sparkles, Sprout, Star, Trophy, type LucideIcon } from "lucide-react";
 import { api } from "@/lib/api";
 import { closeProfile } from "@/lib/ui";
 
@@ -12,8 +12,9 @@ type Selo = { id: string; icon: string; name: string; hint: string };
 type Momento = { at: string; icon: string; text: string; link?: { channel_id: string; message_id: string } };
 type Story = { selos: Selo[]; linha: Momento[] };
 
-const ICONS: Record<string, LucideIcon> = { CalendarHeart, Flame, Gamepad2, Headphones, LogIn, Sparkles, Sprout, Star, Trophy };
+const ICONS: Record<string, LucideIcon> = { CalendarHeart, Flame, Gamepad2, Headphones, KeyRound, LogIn, Sparkles, Sprout, Star, Trophy };
 const TONES: Record<string, string> = {
+  mudanca: "text-[#ffb45c]",
   fundador: "text-[#8fd18a]",
   veterano: "text-[#f0a3c4]",
   maratona: "text-[#8fb6ff]",

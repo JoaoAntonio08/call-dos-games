@@ -30,7 +30,7 @@ interface Noite {
   weekly: boolean;
   voice_channel_id: string | null;
   text_channel_id: string | null;
-  activity: "" | "watch" | "dj" | "jogo" | "papo";
+  activity: "" | "watch" | "dj" | "jogo" | "papo" | "mudanca";
   media_url: string;
   remind_min: number;
   live: boolean;
@@ -65,8 +65,9 @@ const ACTIVITY: Record<Noite["activity"], string> = {
   watch: "Sessão de vídeo (watch party)",
   dj: "Música com o DJ",
   jogo: "Jogatina",
+  mudanca: "Noite da Mudança",
 };
-const ACTIVITY_ICON: Record<Noite["activity"], string> = { "": "🔊", papo: "💬", watch: "🍿", dj: "🎧", jogo: "🎮" };
+const ACTIVITY_ICON: Record<Noite["activity"], string> = { "": "🔊", papo: "💬", watch: "🍿", dj: "🎧", jogo: "🎮", mudanca: "🔑" };
 
 function whenOf(iso: string) {
   const d = new Date(iso);
@@ -90,13 +91,13 @@ function hoursOf(seconds: number) {
 }
 
 /** valor para o campo datetime-local, no horário de quem está mexendo */
-function localInput(d: Date) {
+export function localInput(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 /** próxima sexta às 21h */
-function nextFriday() {
+export function nextFriday() {
   const d = new Date();
   d.setHours(21, 0, 0, 0);
   let add = (5 - d.getDay() + 7) % 7;
@@ -540,10 +541,14 @@ function NoiteForm({ server, noite, onDone }: { server: Server; noite: Noite | n
           Recado (opcional)
           <textarea className="field mt-1.5 min-h-[70px] resize-y" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} placeholder="Ex.: episódio 5 de Frieren, tragam pipoca" />
         </label>
-        <label className="flex items-center gap-2 text-[14px] sm:col-span-2">
-          <input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} className="size-4 accent-[var(--color-ember)]" />
-          Repetir toda semana
-        </label>
+{activity === "mudanca" ? (
+          <p className="text-[13.5px] text-oat/60 sm:col-span-2">Acontece uma vez só. Quem ficar pelo menos 10 minutos na call ganha o selo de Fundador no perfil daqui.</p>
+        ) : (
+                  <label className="flex items-center gap-2 text-[14px] sm:col-span-2">
+            <input type="checkbox" checked={weekly} onChange={(e) => setWeekly(e.target.checked)} className="size-4 accent-[var(--color-ember)]" />
+            Repetir toda semana
+          </label>
+        )}
       </div>
       <FormError>{error}</FormError>
       <div className="mt-4 flex justify-end gap-2">

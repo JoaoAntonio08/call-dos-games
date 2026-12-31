@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 /* Escrita para a turma ler: curta, sem juridiquês. Ao mudar o que o app guarda, atualize aqui. */
-const UPDATED = "28 de dezembro de 2026";
+const UPDATED = "31 de dezembro de 2026";
 
 export default function PrivacidadePage() {
   return (
@@ -64,13 +64,16 @@ export default function PrivacidadePage() {
             <b className="text-oat">Sessões:</b> quando você entrou, o último uso e de qual aparelho (o nome do navegador ou do app), para você poder sair dos outros aparelhos.
           </li>
           <li>
-            <b className="text-oat">Uso:</b> tempo em call, transmitindo e assistindo, minigames, presença em eventos, músicas que você pôs para tocar na call, selos e o time do Fantasy. Serve para as conquistas, a retrospectiva e os placares.
+            <b className="text-oat">Uso:</b> tempo em call, transmitindo e assistindo, minigames, presença em eventos, músicas que você pôs para tocar na call, selos, o time do Fantasy e, no Palpitão, seus palpites e as fichas de brincadeira. Serve para as conquistas, a retrospectiva e os placares.
           </li>
           <li>
             <b className="text-oat">Jogos:</b> no app de Windows, só depois que você deixar, o nome do jogo aberto. O app compara com uma lista de jogos e nunca manda sua lista de programas. Os jogos recentes ficam guardados para mostrar “Jogos em comum” aos amigos: desligue em Configurações e a lista é apagada. Se você ligar a Steam, guardamos o seu ID de lá.
           </li>
           <li>
             <b className="text-oat">Música:</b> no app de Windows, só depois que você deixar, o nome da música que está tocando. Se você ligar o Spotify, guardamos a autorização dele, criptografada. A música aparece na hora e não vira histórico.
+          </li>
+          <li>
+            <b className="text-oat">Músicas que você ouviu nas calls:</b> só se você ligar a contagem, que vem desligada. Aparece na sua retrospectiva, para mais ninguém, e desligar apaga tudo.
           </li>
           <li>
             <b className="text-oat">Aniversário:</b> só dia e mês, se você quiser contar, e só nos servidores que você escolher.
