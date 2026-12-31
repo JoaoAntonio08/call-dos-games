@@ -5,6 +5,7 @@
 // Se a pessoa desligou o evento (ou ele não está valendo), nada disto aparece nem roda.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
+import { isWatching, onCalmChange } from "@/lib/assistindo";
 import { lighter } from "@/lib/aparencia";
 import { EFFECTS, liveDates, liveEffects, pickEvent, useActiveEvent, useEventPrefs, type EffectId, type ThemedEvent } from "@/lib/efeitos";
 import { isAway } from "@/lib/longe";
@@ -220,10 +221,24 @@ function Ambient({ kind, colors }: { kind: EffectId; colors: string[] }) {
     let frame = 0;
     let t = 0;
     let before = 0;
+    let timer = 0;
+    const calm = () => document.hidden || isAway() || isWatching();
+    // 30 quadros por segundo bastam para algo tão lento. A espera é por relógio: pedir quadro ao navegador
+    // para não desenhar nada fazia a janela inteira trabalhar no ritmo do monitor
+    const next = () => {
+      timer = window.setTimeout(() => (frame = requestAnimationFrame(draw)), 28);
+    };
+    const wake = () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      if (!calm()) return next();
+      before = 0;
+      // com a live no palco, os enfeites somem; sem foco, ficam parados onde estavam
+      if (isWatching()) g.clearRect(0, 0, w, h);
+    };
     const draw = (now = 0) => {
-      frame = requestAnimationFrame(draw);
-      // 30 quadros por segundo bastam para algo tão lento; com a janela sem foco, descansa
-      if (document.hidden || isAway() || now - before < 31) return;
+      if (calm()) return;
+      next();
       const dt = before ? Math.min(4, (now - before) / 16.7) : 1;
       before = now;
       t += dt;
@@ -261,8 +276,13 @@ function Ambient({ kind, colors }: { kind: EffectId; colors: string[] }) {
         }
       }
     };
-    draw();
+    wake();
+    const off = onCalmChange(wake);
+    document.addEventListener("visibilitychange", wake);
     return () => {
+      off();
+      document.removeEventListener("visibilitychange", wake);
+      window.clearTimeout(timer);
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", fit);
     };

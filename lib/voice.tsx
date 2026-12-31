@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RoomEvent, Track, type RemoteParticipant } from "livekit-client";
+import { useIsSpeaking } from "./falando";
 import { api, upload } from "./api";
 import { gateway, loadQueue, nameInChannel, setQueue, useNameInChannel, useStore } from "./store";
 import { OWN_AUDIO_OFF, RESOLUTIONS, useCall, type Call, type PeerMeta, type ResolutionId } from "./use-call";
@@ -327,7 +328,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const away = !!channelId && awayIn === channelId;
   const setAway = useCallback((v: boolean) => setAwayIn(v ? channelRef.current : null), []);
   // voltou a falar (com o microfone aberto): já voltou
-  const talking = !!local?.speaking && !!local?.micOn;
+  const talking = useIsSpeaking(local?.identity) && !!local?.micOn;
   const [wasTalking, setWasTalking] = useState(talking);
   if (talking !== wasTalking) {
     setWasTalking(talking);
@@ -978,6 +979,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     resetKey: consentKey,
     enabled: !!channelId && prefs.clipBuffer,
     video: channelId ? (sharer?.screen?.mediaStreamTrack ?? (useOwn ? ownVideo : undefined)) : undefined,
+    source: channelId ? sharer?.screen : undefined,
     audio: clipAudio,
     extraAudio: useOwn ? ownScreen!.getAudioTracks() : [],
   });

@@ -38,7 +38,7 @@ test("enfeite de nome, moldura e selo não anima parado no chat, e tudo descansa
   const css = read("../app/globals.css");
   for (const c of ["fx-name-rgb", "fx-name-neon", "fx-name-glitch", "role-holo", "secret-badge-chip", "deco-spin", "deco-blink", "deco-twinkle", "nplate-brasa"]) {
     assert.match(css, new RegExp(`\\.group:not\\(:hover\\) :is\\([^)]*\\.${c}\\b`), c);
-    assert.match(css, new RegExp(`html\\[data-longe\\] :is\\([^)]*\\.${c}\\b`), c);
+    assert.match(css, new RegExp(`html:is\\(\\[data-longe\\], \\[data-assistindo\\]\\) :is\\([^)]*\\.${c}\\b`), c);
   }
 });
 

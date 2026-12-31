@@ -2,6 +2,7 @@
 // O trabalho é todo da placa de vídeo: a posição de cada ponto sai do shader, e o processador só manda uns números
 // por quadro. Para não pesar: 24 quadros por segundo parado, 60 só durante uma troca de forma, e NENHUM quadro
 // quando a janela perde o foco (jogando), a aba some ou o desenho sai da tela.
+import { isWatching, onCalmChange } from "./assistindo";
 import { STRIDE } from "./mascote-pontos";
 
 const VERT = `
@@ -136,6 +137,7 @@ export class Motor {
   dancing = false;
   /** momentos de festa rodam mesmo com a janela sem foco (some sozinho em segundos) */
   always = false;
+  private offCalm = () => {};
 
   static create(canvas: HTMLCanvasElement, opts: MotorOpts): Motor | null {
     // sem placa de vídeo de verdade o navegador desenharia na CPU: melhor a imagem parada
@@ -179,6 +181,7 @@ export class Motor {
       this.wake();
     });
     this.io.observe(canvas);
+    this.offCalm = onCalmChange(this.wake);
     window.addEventListener("focus", this.wake);
     document.addEventListener("visibilitychange", this.wake);
     canvas.addEventListener("webglcontextlost", this.lost);
@@ -227,7 +230,7 @@ export class Motor {
 
   /** Um pedaço de quadro só é gasto quando alguém está olhando. */
   private awake() {
-    return !this.dead && this.seen && !document.hidden && (this.always || this.morphing || document.hasFocus());
+    return !this.dead && this.seen && !document.hidden && (this.always || this.morphing || (document.hasFocus() && !isWatching()));
   }
 
   wake = () => {
@@ -318,6 +321,7 @@ export class Motor {
     this.dead = true;
     cancelAnimationFrame(this.raf);
     this.io.disconnect();
+    this.offCalm();
     window.removeEventListener("focus", this.wake);
     document.removeEventListener("visibilitychange", this.wake);
     this.canvas.removeEventListener("webglcontextlost", this.lost);

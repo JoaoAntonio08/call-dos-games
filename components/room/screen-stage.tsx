@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Peer } from "@/lib/use-call";
+import { watchLive } from "@/lib/assistindo";
 import { TrackVideo } from "./media";
 
 function labelFor(h: number) {
@@ -32,6 +33,9 @@ export function ScreenStage({
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
+
+  const live = !!peer.screen && !peer.isLocal;
+  useEffect(() => (live ? watchLive() : undefined), [live]);
 
   const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen());
 

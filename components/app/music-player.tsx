@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { create } from "zustand";
 import { Maximize2 } from "lucide-react";
+import { useAnySpeaking } from "@/lib/falando";
 import { useStore } from "@/lib/store";
 import { useVoice } from "@/lib/voice";
 import { YouTubeStage } from "@/components/room/youtube-stage";
@@ -48,6 +49,7 @@ type Box = { left: number; top: number; width: number; height: number };
 export function PersistentPlayer() {
   const v = useVoice();
   const yt = v.yt;
+  const talking = useAnySpeaking(v.call.peers.filter((p) => p.micOn).map((p) => p.identity));
   const slot = useSlot((s) => s.slot);
   const views = useSlot((s) => s.views);
   const [box, setBox] = useState<Box | null>(null);
@@ -62,19 +64,27 @@ export function PersistentPlayer() {
   // acompanha o espaço do palco (muda com o chat aberto, a janela, a barra de membros…)
   useEffect(() => {
     if (!slot) return; // sem palco: o modo abaixo já ignora a última medida
-    let raf = 0;
     let last = "";
-    const tick = () => {
+    const measure = () => {
       const r = slot.getBoundingClientRect();
       const key = `${r.left}|${r.top}|${r.width}|${r.height}`;
       if (key !== last) {
         last = key;
         setBox({ left: r.left, top: r.top, width: r.width, height: r.height });
       }
-      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    // antes media a cada quadro do monitor, o tempo todo; agora só quando algo muda de tamanho,
+    // com uma conferida de vez em quando para o que só muda de lugar
+    const o = new ResizeObserver(measure);
+    for (let el: HTMLElement | null = slot; el; el = el.parentElement) o.observe(el);
+    window.addEventListener("resize", measure);
+    const t = window.setInterval(measure, 400);
+    measure();
+    return () => {
+      o.disconnect();
+      window.removeEventListener("resize", measure);
+      window.clearInterval(t);
+    };
   }, [slot]);
 
   if (!yt.state || !v.channelId) return null;
@@ -89,7 +99,7 @@ export function PersistentPlayer() {
   return (
     <div style={style} aria-hidden={mode === "hidden"} className={mode === "mini" ? "pop-in flex flex-col overflow-hidden rounded-[14px] bg-cocoa-0 shadow-[0_12px_40px_rgb(0_0_0/0.5)]" : ""}>
       <div className={mode === "mini" ? "relative min-h-0 flex-1" : "relative h-full w-full overflow-hidden rounded-[16px]"}>
-        <YouTubeStage yt={yt} talking={v.call.peers.some((p) => p.speaking && p.micOn)} />
+        <YouTubeStage yt={yt} talking={talking} />
       </div>
       {mode === "mini" && (
         <div className="flex h-11 shrink-0 items-center gap-2 px-3">

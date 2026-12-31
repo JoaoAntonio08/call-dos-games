@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsSpeaking } from "@/lib/falando";
 import { Gorro, useShownName } from "./trote";
 import { comboOf, keysOf, matches } from "@/lib/shortcuts";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -697,12 +698,13 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
   const accent = user?.accent ?? peer.meta.accent ?? "#5865f2";
   const vol = v.voiceVol[peer.identity] ?? 1;
   const state = useStore((s) => (v.channelId ? s.voice[v.channelId]?.find((m) => m.user_id === peer.identity) : undefined));
+  const speaking = useIsSpeaking(peer.identity);
   const away = peer.isLocal ? v.away : !!state?.away;
   const listening = peer.isLocal ? v.listen : !!state?.listen;
   return (
     <div
       onContextMenu={(e) => openUserMenu(e, peer.identity, serverId)}
-      className={`group relative aspect-video overflow-hidden rounded-[16px] transition-shadow ${peer.speaking ? "shadow-[0_0_0_3px_var(--color-moss)]" : ""}`}
+      className={`group relative aspect-video overflow-hidden rounded-[16px] ${speaking ? "shadow-[0_0_0_3px_var(--color-moss)]" : ""}`}
       style={{ background: `color-mix(in srgb, ${accent} 18%, var(--color-cocoa-3))` }}
     >
       {peer.camera ? (
@@ -710,7 +712,7 @@ function Tile({ peer, compact, serverId }: { peer: Peer; compact?: boolean; serv
       ) : (
         <div className="grid size-full place-items-center">
           <Gorro size={compact ? 44 : 84}>
-            <Avatar name={name} avatar={avatar} accent={accent} size={compact ? 44 : 84} play={peer.speaking} ring={peer.speaking ? "var(--color-moss)" : undefined} />
+            <Avatar name={name} avatar={avatar} accent={accent} size={compact ? 44 : 84} play={speaking} ring={speaking ? "var(--color-moss)" : undefined} />
           </Gorro>
         </div>
       )}

@@ -15,6 +15,7 @@ import {
   Video,
   VideoOff,
 } from "lucide-react";
+import { useAnySpeaking } from "@/lib/falando";
 import { DEFAULT_SHARE, RESOLUTIONS, keyTokenFetcher, useCall, type ShareSettings } from "@/lib/use-call";
 import { useYouTubeSync } from "@/lib/use-youtube-sync";
 import { loadJSON, loadName, saveJSON, saveName, takeAutoJoin } from "@/lib/prefs";
@@ -71,6 +72,7 @@ function DockButton({
 
 export function RoomClient({ roomKey }: { roomKey: string }) {
   const call = useCall();
+  const talking = useAnySpeaking(call.peers.filter((p) => p.micOn).map((p) => p.identity));
   const yt = useYouTubeSync(call.room, call.flash);
   // minigames sem conta: quem começa a partida roda o jogo no próprio navegador
   const jogos = useSalaJogos(call.room, roomKey, call.flash);
@@ -258,7 +260,7 @@ export function RoomClient({ roomKey }: { roomKey: string }) {
                 {/* o player do YouTube fica montado para não perder a sincronia ao trocar de palco */}
                 {yt.state && (
                   <div className={stage === "yt" ? "absolute inset-0" : "hidden"}>
-                    <YouTubeStage yt={yt} talking={call.peers.some((p) => p.speaking && p.micOn)} />
+                    <YouTubeStage yt={yt} talking={talking} />
                   </div>
                 )}
                 {stage === "game" && jogos.game && (

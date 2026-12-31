@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Track } from "livekit-client";
+import { lightSupported, pipeOf, startLight, type LightClip } from "./clipe-leve";
 
 /* ------------------------------------------------------------------ */
 /* Clipar momento: guarda sempre os últimos ~40 s da call para salvar   */
@@ -11,6 +12,10 @@ import type { Track } from "livekit-client";
 /* Um arquivo de vídeo só pode começar num ponto de cabeçalho, então     */
 /* rodam dois gravadores defasados em meia janela: na hora de clipar,    */
 /* o mais antigo tem entre 20 e 40 s e vira o clipe.                     */
+/*                                                                      */
+/* Gravar vídeo assim custa caro. Quando a tela vem pela call em H.264,  */
+/* lib/clipe-leve.ts guarda o que já chega comprimido e os gravadores    */
+/* nem ligam; eles ficam para o resto (só voz, tela só para clipes).     */
 /* ------------------------------------------------------------------ */
 
 const WINDOW_MS = 40_000;
@@ -62,12 +67,15 @@ export interface ClipResult {
 export function useClipper({
   enabled,
   video,
+  source,
   audio,
   extraAudio = [],
   resetKey = "",
 }: {
   enabled: boolean;
   video?: MediaStreamTrack;
+  /** a tela que passa pela call (sem ela, ou se não der, `video` é gravado) */
+  source?: Track;
   audio: Track[];
   extraAudio?: MediaStreamTrack[];
   /** quando muda (entrou/saiu gente, alguém mudou o consentimento), o que estava gravado é jogado fora */
@@ -87,6 +95,11 @@ export function useClipper({
   const videoTrack = enabled && video?.readyState !== "ended" ? video : undefined;
   const kind: "video" | "audio" = videoTrack ? "video" : "audio";
   const format = formats[kind];
+  // telas que não deram para guardar como chegam (outro formato de vídeo): ficam com os gravadores
+  const [heavy, setHeavy] = useState<string | null>(null);
+  const lightRef = useRef<LightClip | null>(null);
+  const canLight = !!videoTrack && !!source && heavy !== videoTrack.id && lightSupported() && !!pipeOf(source);
+  const lightSource = canLight ? source : undefined;
 
   /* ---------------- mixer de áudio (tela + vozes) ---------------- */
   // os efeitos rodam na ordem em que aparecem: este cria o mixer antes dos de baixo usarem
@@ -134,8 +147,40 @@ export function useClipper({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [audioKey, enabled]);
 
+  /* ---------------- o vídeo como chega ---------------- */
+  const lightKey = useRef(resetKey);
+  useEffect(() => {
+    const dest = destRef.current;
+    const p = pipeOf(lightSource);
+    const sound = dest?.stream.getAudioTracks()[0];
+    if (!enabled || !videoTrack || !p || !sound) return;
+    const giveUp = () => setHeavy(videoTrack.id);
+    const l = startLight(p.pipe, p.side, sound, giveUp);
+    if (!l) {
+      giveUp();
+      return;
+    }
+    lightRef.current = l;
+    bufferRef.current = { epoch: bufferRef.current.epoch + 1, key: lightKey.current };
+    setReady(true);
+    return () => {
+      l.stop();
+      lightRef.current = null;
+      bufferRef.current = { epoch: bufferRef.current.epoch + 1, key: null };
+      setReady(false);
+    };
+  }, [enabled, videoTrack, lightSource]);
+  useEffect(() => {
+    if (lightKey.current === resetKey) return;
+    lightKey.current = resetKey;
+    if (!lightRef.current) return;
+    lightRef.current.reset();
+    bufferRef.current = { epoch: bufferRef.current.epoch + 1, key: resetKey };
+  }, [resetKey]);
+
   /* ---------------- gravadores defasados ---------------- */
   useEffect(() => {
+    if (canLight) return;
     const fmt = format;
     const dest = destRef.current;
     if (!enabled || !fmt || !dest) {
@@ -195,7 +240,7 @@ export function useClipper({
       bufferRef.current = { epoch: bufferRef.current.epoch + 1, key: null };
       setReady(false);
     };
-  }, [enabled, videoTrack, format, resetKey]);
+  }, [enabled, videoTrack, format, resetKey, canLight]);
 
   // sai da call / desliga: fecha o mixer
   useEffect(() => {
@@ -208,6 +253,13 @@ export function useClipper({
   }, [enabled]);
 
   const clip = useCallback(async (): Promise<ClipResult | null> => {
+    const light = lightRef.current;
+    if (light) {
+      setBusy(true);
+      const r = await light.take().catch(() => null);
+      setBusy(false);
+      return r && { ...r, ext: "mp4", kind: "video" };
+    }
     const fmt = format;
     const slot = slotsRef.current.filter((s) => s.rec?.state === "recording").sort((a, b) => a.startedAt - b.startedAt)[0];
     if (!slot || !fmt || slot.take) return null;
@@ -225,5 +277,5 @@ export function useClipper({
   /** o buffer que está gravando agora: `key` é o resetKey com que ele começou (null se parado) */
   const buffer = useCallback(() => ({ ...bufferRef.current }), []);
 
-  return { supported: !!format, ready, busy, clip, kind, buffer };
+  return { supported: !!format || canLight, ready, busy, clip, kind, buffer };
 }

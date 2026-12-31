@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsSpeaking } from "@/lib/falando";
 import { Gorro, useShownName } from "./trote";
 import Link from "next/link";
 import { useState } from "react";
@@ -758,7 +759,7 @@ function VoiceMemberRow({ m, serverId }: { m: VoiceMember; serverId: string }) {
   const me = useStore((s) => s.me);
   const server = useStore((s) => s.servers[serverId]);
   const game = useStore((s) => s.games[m.user_id]);
-  const speaking = v.call.peers.find((p) => p.identity === m.user_id)?.speaking;
+  const speaking = useIsSpeaking(v.channelId ? m.user_id : undefined);
   const name = useShownName(serverId, m.user_id, useNameInServer(serverId, m.user_id));
   if (!user) return null;
   // você pode se arrastar para outra sala; admin arrasta os outros
