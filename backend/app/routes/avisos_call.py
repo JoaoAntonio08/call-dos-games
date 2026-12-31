@@ -11,15 +11,16 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
 import time
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from ..core import SESSION_DAYS, Auth, CurrentUser, err, fetch_user, parse_id, pool, sid, user_out
+from ..core import SESSION_DAYS, Auth, CurrentUser, err, fetch_user, parse_id, pool, settings, sid, user_out
 from ..realtime import hub
 from .. import webpush
 
@@ -93,11 +94,22 @@ async def notify(kind: str, cid: int, by: int, game: str = "") -> int:
     return len(uids)
 
 
+def face(user: dict) -> dict:
+    """Quem aparece na foto do aviso (o aparelho desenha: foto redonda ou a inicial na cor da pessoa)."""
+    return {"name": user["display_name"], "avatar": (user.get("avatar") or {}).get("still"), "accent": user.get("accent")}
+
+
+def mute_button(channel_id: int | str, what: str = "canal") -> dict:
+    """O botão Silenciar: qual canal e com quem falar (o service worker não sabe o endereço da API)."""
+    return {"id": str(channel_id), "what": what, "api": settings.public_url}
+
+
 async def _push(uids: list[int], data: dict) -> None:
     who = data["by"]["display_name"]
     title = f"🎮 {who} começou {data['game']}" if data["kind"] == "game" else f"🔊 {who} entrou em {data['channel_name']}"
     body = f"Na call {data['channel_name']} · {data['server_name']}" if data["kind"] == "game" else f"A call abriu em {data['server_name']}. Bora?"
-    payload = json.dumps({"title": title, "body": body, "tag": f"call-{data['channel_id']}", "url": f"/app/s/{data['server_id']}/{data['channel_id']}"}).encode()
+    payload = json.dumps({"title": title, "body": body, "tag": f"call-{data['channel_id']}", "url": f"/app/s/{data['server_id']}/{data['channel_id']}",
+                          "from": face(data["by"]), "mute": mute_button(data["channel_id"])}).encode()
     s, c = int(data["server_id"]), int(data["channel_id"])
     subs = await pool().fetch(
         f"""SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
@@ -196,7 +208,7 @@ async def friend_playing(uid: int, game: str) -> int:
     by = user_out(user)
     await hub.send([u for u in uids if hub.online(u)], "friend_playing", {"game": game, "by": by})
     if webpush.public_key():
-        payload = json.dumps({"title": f"🎮 {by['display_name']} está jogando {game}", "body": "Chama para jogar junto?", "tag": f"jogo-{uid}", "url": "/app"}).encode()
+        payload = json.dumps({"title": f"🎮 {by['display_name']} está jogando {game}", "body": "Chama para jogar junto?", "tag": f"jogo-{uid}", "url": "/app", "from": face(by)}).encode()
         subs = await pool().fetch(
             f"""SELECT p.endpoint, p.p256dh, p.auth FROM push_subscriptions p JOIN users u ON u.id = p.user_id
                WHERE p.user_id = ANY($1::bigint[]) AND p.friends AND u.status <> 'dnd' AND {_CLOSED}""",
@@ -287,6 +299,44 @@ async def subscribe(body: SubIn, me: Auth = CurrentUser) -> dict:
             json.dumps(until), body.messages, body.mentions, body.hide_text,
         )
     return {"ok": True, "linked": True}
+
+
+MUTE_HOURS = 8  # o mesmo número de public/sw.js
+
+
+class SilenceIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
+    auth: str = Field(max_length=100)
+    channel_id: str
+
+
+@router.post("/push/silenciar")
+async def silence(body: SilenceIn) -> dict:
+    """Botão Silenciar do aviso, com o app fechado: ali não existe login. Quem prova que é o aparelho é o segredo
+    da inscrição, que só ele e este servidor têm, e ele só serve para silenciar um canal neste aparelho."""
+    cid = parse_id(body.channel_id)
+    until = int((time.time() + MUTE_HOURS * 3600) * 1000)
+    async with pool().acquire() as con, con.transaction():
+        row = await con.fetchrow(
+            "SELECT auth, muted_channels, mute_until FROM push_subscriptions WHERE endpoint = $1 AND session_id IS NOT NULL FOR UPDATE", body.endpoint
+        )
+        if not row or not hmac.compare_digest(row["auth"].encode(), body.auth.encode()):
+            raise err(404, "Este aparelho não está inscrito nos avisos.")
+        channels = list(row["muted_channels"])
+        times = json.loads(row["mute_until"]) if isinstance(row["mute_until"], str) else dict(row["mute_until"])
+        if cid in channels:
+            now = times.get(str(cid))
+            if now is None or now >= until:  # já está em silêncio por mais tempo: não encurta
+                return {"ok": True, "until": now}
+        elif len(channels) >= 2000:
+            raise err(400, "Este aparelho já tem silêncios demais.")
+        else:
+            channels.append(cid)
+        times[str(cid)] = until
+        await con.execute(
+            "UPDATE push_subscriptions SET muted_channels = $2, mute_until = $3::jsonb WHERE endpoint = $1", body.endpoint, channels, json.dumps(times)
+        )
+    return {"ok": True, "until": until}
 
 
 class UnsubIn(BaseModel):

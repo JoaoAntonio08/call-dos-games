@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { create } from "zustand";
 import { AtSign, Bell, Gamepad2, MessageCircle, Play, Volume2, X } from "lucide-react";
-import { api, errorText } from "@/lib/api";
-import { alertPermission, systemAlert } from "@/lib/aviso-sistema";
+import { api, API_URL, errorText } from "@/lib/api";
+import { alertPermission, systemAlert, type PhoneAlert } from "@/lib/aviso-sistema";
 import { currentSub } from "@/lib/push";
+import { takeNotes } from "@/lib/silencio-aviso";
 import { oneAtATime, refreshSub, turnOnSub } from "@/lib/push-conta";
 import { clientKind, markRead, nameInChannel, useStore } from "@/lib/store";
 import { toast, useRoute } from "@/lib/ui";
@@ -309,6 +310,18 @@ const mentionRe = (username: string) => new RegExp(`(^|[^\\w@])@(${username.repl
 const soundOk = (m: AlertMode) => m === "ambos" || m === "som";
 const popupOk = (m: AlertMode) => m === "ambos" || m === "popup";
 
+const faceOf = (u: User): PhoneAlert["from"] => ({ name: u.display_name, avatar: u.avatar?.still, accent: u.accent });
+
+/** Passa para este aparelho os canais silenciados pelo botão do aviso. Nunca encurta um silêncio que já existe. */
+async function applyNotes() {
+  const now = Date.now();
+  for (const [id, until] of Object.entries(cleanUntil(await takeNotes()))) {
+    const s = useSilence.getState();
+    if (until <= now || (s.channels.includes(id) && (s.until[id] ?? Infinity) >= until)) continue;
+    save(withMute(s, "channels", id, until));
+  }
+}
+
 /** Fica ouvindo as mensagens novas e avisa (som e/ou pop-up) do jeito que a pessoa escolheu. */
 export function MessageAlerts() {
   const router = useRouter();
@@ -325,6 +338,7 @@ export function MessageAlerts() {
     const on = (e: MessageEvent) => {
       const url = e.data?.type === "cdg:abrir" ? e.data.url : null;
       if (typeof url === "string" && /^\/app(\/|$)/.test(url)) router.push(url);
+      if (e.data?.type === "cdg:silenciou") void applyNotes();
     };
     sw?.addEventListener("message", on);
     return () => sw?.removeEventListener("message", on);
@@ -369,8 +383,13 @@ export function MessageAlerts() {
       const body = (m.content || m.forward?.text || (m.attachments?.length ? "📎 Anexo" : "Mensagem nova")).slice(0, 180);
       const { avatar, accent } = m.author;
       const inApp = () => pushPopup({ kind, channelId: m.channel_id, title, where, body, path, avatar: avatar ?? null, accent: accent || "#5865f2" });
+      const phone: PhoneAlert = {
+        title: dm ? title : `${title} em #${chName}`,
+        from: { name: title, avatar: avatar?.still, accent },
+        mute: { id: m.channel_id, what: dm ? "conversa" : "canal", api: API_URL },
+      };
       // app minimizado ou em outra janela: aviso do sistema (o som já tocou aqui, ele vem sem som)
-      if (!visible && sil.osPopup) void systemAlert({ title: `${title} (${where})`, body, tag: `msg-${m.channel_id}`, path }, clientKind() === "mobile", go).then((ok) => ok || inApp());
+      if (!visible && sil.osPopup) void systemAlert({ title: `${title} (${where})`, body, tag: `msg-${m.channel_id}`, path, phone }, clientKind() === "mobile", go).then((ok) => ok || inApp());
       else inApp();
     };
     window.addEventListener("cdg:message", on);
@@ -393,7 +412,7 @@ export function MessageAlerts() {
       if (!popupOk(sil.call)) return;
       const visible = document.hasFocus() && !document.hidden;
       const inApp = () => pushPopup({ kind: "call", channelId: `call-${d.channel_id}`, title, where, body, path, avatar: d.by.avatar ?? null, accent: d.by.accent || "#5865f2", person: d.by.display_name });
-      if (!visible && sil.osPopup) void systemAlert({ title, body: `${where}. ${body}`, tag: `call-${d.channel_id}`, path }, clientKind() === "mobile", go).then((ok) => ok || inApp());
+      if (!visible && sil.osPopup) void systemAlert({ title, body: `${where}. ${body}`, tag: `call-${d.channel_id}`, path, phone: { from: faceOf(d.by), mute: { id: d.channel_id, what: "canal", api: API_URL } } }, clientKind() === "mobile", go).then((ok) => ok || inApp());
       else inApp();
     };
     window.addEventListener("cdg:call-alert", on);
@@ -414,7 +433,7 @@ export function MessageAlerts() {
       const path = dm ? `/app/dm/${dm.id}` : "/app";
       const inApp = () => pushPopup({ kind: "friend", channelId: `jogo-${d.by.id}`, title: `${d.by.display_name} está jogando`, where: d.game, body, path, avatar: d.by.avatar ?? null, accent: d.by.accent || "#5865f2", person: d.by.display_name });
       const visible = document.hasFocus() && !document.hidden;
-      if (!visible && sil.osPopup) void systemAlert({ title, body, tag: `jogo-${d.by.id}`, path }, clientKind() === "mobile", (p) => router.push(p)).then((ok) => ok || inApp());
+      if (!visible && sil.osPopup) void systemAlert({ title, body, tag: `jogo-${d.by.id}`, path, phone: { from: faceOf(d.by) } }, clientKind() === "mobile", (p) => router.push(p)).then((ok) => ok || inApp());
       else inApp();
     };
     window.addEventListener("cdg:friend-playing", on);
@@ -738,6 +757,17 @@ export function pushSupported() {
   return typeof window !== "undefined" && clientKind() !== "desktop" && !(window as unknown as { cdgAndroid?: unknown }).cdgAndroid && "serviceWorker" in navigator && "PushManager" in window;
 }
 
+/** Android, mas fora do app instalado (o APK ou o "instalar" do Chrome). */
+function androidBrowser() {
+  let app = false;
+  try {
+    app = !!sessionStorage.getItem("cdg:app");
+  } catch {
+    /* sem armazenamento */
+  }
+  return /Android/i.test(navigator.userAgent) && !app && !window.matchMedia("(display-mode: standalone)").matches;
+}
+
 /** optIn só quando a pessoa liga o botão: abrir o app com outra conta não pode autorizar por ela. */
 async function sendSub(sub: PushSubscription, optIn: boolean) {
   const j = sub.toJSON();
@@ -751,6 +781,7 @@ async function sendSub(sub: PushSubscription, optIn: boolean) {
 
 /** Devolve se este navegador está ligado para esta conta (null: não deu para saber agora). */
 async function syncPush(): Promise<boolean | null> {
+  await applyNotes(); // antes de mandar os silêncios daqui, que senão apagariam os do aviso no servidor
   if (!pushSupported()) return false;
   try {
     return await oneAtATime(async () => refreshSub(await currentSub(), sendSub));
@@ -840,6 +871,11 @@ export function PushSection() {
           </span>
           <Toggle checked={state === "ligado"} disabled={busy || state === "carregando"} onChange={(v) => void (v ? turnOn() : turnOff())} label="Avisar mesmo com o app fechado" />
         </label>
+      )}
+      {(state === "ligado" || state === "desligado") && androidBrowser() && (
+        <p className="mt-2 rounded-[12px] bg-cocoa-3 px-3.5 py-3 text-[13px] leading-relaxed text-oat/70">
+          Você está no navegador, e por aqui o aviso aparece com o nome dele. Para chegar como <b className="font-semibold text-oat">Call dos Games</b>, instale o app em Configurações → Baixar o app, abra por ele e ligue os avisos lá dentro.
+        </p>
       )}
       {state === "ligado" && (
         <label className="mt-3 flex items-center justify-between gap-4 py-1">

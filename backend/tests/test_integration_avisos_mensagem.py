@@ -125,7 +125,7 @@ async def test_message_push(monkeypatch):
             await say(0, text, f"@{names[1]} olha isso")
             await say(0, text, "e mais isto")
             got = await flush()
-            assert [x[0] for x in got] == ["b"] and got[0][1] == "Pessoa 1 te chamou" and "olha isso" in got[0][2]
+            assert [x[0] for x in got] == ["b"] and got[0][1].startswith("Pessoa 1 em #") and "olha isso" in got[0][2]
             await say(0, text, "@todos bora")
             assert sorted(x[0] for x in await flush()) == ["b", "c"]
             # quem está fora do servidor não recebe nem citado; canal com cargo não vaza para quem não vê
@@ -139,6 +139,27 @@ async def test_message_push(monkeypatch):
             await client.post("/push/inscrever", headers=h[2], json={**sc, "muted_servers": [str(sid_)], "mute_until": {str(sid_): now + 60_000}})
             await say(0, text, "@todos de novo")
             assert await flush() == []
+
+            # a cara do aviso: quem mandou e o botão de silenciar
+            await say(0, dm, "com foto")
+            assert await flush() == [("b", "Pessoa 1", "com foto")]
+            assert pushed[0][1]["from"]["name"] == "Pessoa 1" and pushed[0][1]["mute"] == {"id": dm, "what": "conversa", "api": core.settings.public_url}
+
+            # botão Silenciar, sem login: só com o segredo do aparelho, e só naquele aparelho
+            quiet = {"endpoint": sb["endpoint"], "auth": sb["auth"], "channel_id": dm}
+            assert (await client.post("/push/silenciar", json={**quiet, "auth": sc["auth"]})).status_code == 404
+            assert (await client.post("/push/silenciar", json={**quiet, "endpoint": sb["endpoint"] + "x"})).status_code == 404
+            await say(0, dm, "ainda chega")
+            assert len(await flush()) == 1
+            r = await client.post("/push/silenciar", json=quiet)
+            assert r.status_code == 200 and 7 * 3600_000 < r.json()["until"] - now < 9 * 3600_000
+            await say(0, dm, "não chega")
+            assert await flush() == []
+            # silêncio sem hora para acabar não vira 8 horas
+            await client.post("/push/inscrever", headers=h[1], json={**sb, "muted_channels": [dm]})
+            assert (await client.post("/push/silenciar", json=quiet)).json()["until"] is None
+            assert await core.pool().fetchval("SELECT mute_until->>$2 FROM push_subscriptions WHERE endpoint = $1", sb["endpoint"], dm) is None
+            await client.post("/push/inscrever", headers=h[1], json=sb)
 
             # comando que só a pessoa vê não avisa ninguém
             await say(0, dm, "/fila")
