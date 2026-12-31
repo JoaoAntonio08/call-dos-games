@@ -3,14 +3,14 @@
 /* Extras do chat: votação ao vivo, áudio curto, mural de fixadas, busca e mensagem agendada. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, CalendarClock, Check, Image as ImageIcon, Link2, Mic, Pause, Pin, PinOff, Play, Search, Send, Trash2, X } from "lucide-react";
+import { BarChart3, CalendarClock, Check, Download, Image as ImageIcon, Link2, Mic, Pause, Pin, PinOff, Play, Search, Send, Trash2, Volume2, VolumeX, X } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { loadMessages, useStore } from "@/lib/store";
 import { toast } from "@/lib/ui";
 import { dayOf, stampOf } from "@/lib/format";
 import type { Attachment, Message, Server, User } from "@/lib/types";
 import { Avatar, Modal, Toggle } from "./bits";
-import { Lista } from "@/components/app/lista";
+import { Barra, Lista } from "@/components/app/lista";
 import { Quando } from "@/components/app/seletores";
 
 /* ------------------------------------------------------------------ */
@@ -214,6 +214,126 @@ export const VOICE_PREFIX = "voz-";
 export const isVoiceNote = (a: Attachment) => a.mime.startsWith("audio/") && a.name.startsWith(VOICE_PREFIX);
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
+/* um áudio por vez: tocar um pausa o outro */
+let current: HTMLAudioElement | null = null;
+function solo(el: HTMLAudioElement) {
+  if (current && current !== el) current.pause();
+  current = el;
+}
+
+const SPEEDS = [1, 1.25, 1.5, 2];
+
+/** Arquivo de áudio no chat: tocar, andar, velocidade, volume e baixar. */
+export function AudioFile({ a, size }: { a: Attachment; size: string }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [pos, setPos] = useState(0);
+  const [len, setLen] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  const [vol, setVol] = useState(1);
+  const [failed, setFailed] = useState(false);
+  const set = (fn: (el: HTMLAudioElement) => void) => audio.current && fn(audio.current);
+  return (
+    <div className="w-[min(400px,100%)] rounded-[14px] bg-cocoa-2 p-3">
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          disabled={failed}
+          onClick={() => set((el) => (el.paused ? void el.play().catch(() => setFailed(true)) : el.pause()))}
+          aria-label={playing ? `Pausar ${a.name}` : `Tocar ${a.name}`}
+          className="press grid size-10 shrink-0 place-items-center rounded-full bg-ember text-white disabled:opacity-40"
+        >
+          {playing ? <Pause className="size-[18px] fill-current" /> : <Play className="ml-0.5 size-[18px] fill-current" />}
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13.5px] font-semibold" title={a.name}>
+            {a.name}
+          </p>
+          <p className="text-[12px] tabular-nums text-oat/50">{failed ? "Este navegador não toca esse formato." : len ? `${mmss(pos)} de ${mmss(len)}` : size}</p>
+        </div>
+        <a href={a.url} download={a.name} aria-label={`Baixar ${a.name}`} title="Baixar" className="press grid size-8 shrink-0 place-items-center rounded-full text-oat/50 hover:bg-cocoa-4 hover:text-oat">
+          <Download className="size-4" />
+        </a>
+      </div>
+      {!failed && (
+        <div className="mt-2.5 flex items-center gap-2.5">
+          <Barra
+            min={0}
+            max={len || 1}
+            step={0.1}
+            value={Math.min(pos, len || 1)}
+            disabled={!len}
+            onChange={(e) => {
+              const t = Number(e.target.value);
+              setPos(t);
+              set((el) => (el.currentTime = t));
+            }}
+            aria-label="Andar no áudio"
+            aria-valuetext={`${mmss(pos)} de ${mmss(len)}`}
+            className="min-w-0 flex-1"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+              setSpeed(next);
+              set((el) => (el.playbackRate = next));
+            }}
+            aria-label={`Velocidade ${String(speed).replace(".", ",")}`}
+            title="Velocidade"
+            className="press min-w-[42px] rounded-full bg-cocoa-4 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-oat/75 hover:text-oat"
+          >
+            {String(speed).replace(".", ",")}×
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const next = vol ? 0 : 1;
+              setVol(next);
+              set((el) => (el.volume = next));
+            }}
+            aria-label={vol ? "Tirar o som" : "Voltar o som"}
+            className="press grid size-7 place-items-center rounded-full text-oat/55 hover:bg-cocoa-4 hover:text-oat"
+          >
+            {vol ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+          </button>
+          <Barra
+            min={0}
+            max={1}
+            step={0.05}
+            value={vol}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setVol(v);
+              set((el) => (el.volume = v));
+            }}
+            aria-label="Volume"
+            className="hidden w-[64px] sm:block"
+          />
+        </div>
+      )}
+      <audio
+        ref={audio}
+        src={a.url}
+        preload="metadata"
+        onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLen(e.currentTarget.duration)}
+        onDurationChange={(e) => Number.isFinite(e.currentTarget.duration) && setLen(e.currentTarget.duration)}
+        onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
+        onPlay={(e) => {
+          solo(e.currentTarget);
+          setPlaying(true);
+        }}
+        onPause={() => setPlaying(false)}
+        onEnded={() => {
+          setPlaying(false);
+          setPos(0);
+        }}
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
+
 /** Recado de voz no chat: tocar/pausar, barrinhas que enchem e o tempo. */
 export function VoiceNote({ a }: { a: Attachment }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -264,7 +384,10 @@ export function VoiceNote({ a }: { a: Attachment }) {
         onLoadedMetadata={(e) => Number.isFinite(e.currentTarget.duration) && setLen(e.currentTarget.duration)}
         onDurationChange={(e) => Number.isFinite(e.currentTarget.duration) && setLen(e.currentTarget.duration)}
         onTimeUpdate={(e) => setPos(e.currentTarget.currentTime)}
-        onPlay={() => setPlaying(true)}
+        onPlay={(e) => {
+          solo(e.currentTarget);
+          setPlaying(true);
+        }}
         onPause={() => setPlaying(false)}
         onEnded={() => {
           setPlaying(false);
