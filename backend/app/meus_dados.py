@@ -18,6 +18,11 @@ LISTS: dict[str, str] = {
         FROM members m JOIN servers s ON s.id = m.server_id WHERE m.user_id = $1 ORDER BY m.joined_at""",
     "votos_em_enquetes": """SELECT p.question AS enquete, p.options->>v.option::int AS voto FROM poll_votes v JOIN polls p USING (message_id)
         WHERE v.user_id = $1 ORDER BY v.message_id""",
+    "palpites_que_voce_criou": """SELECT s.name AS servidor, p.question AS pergunta, p.created_at AS em FROM palpites p JOIN servers s ON s.id = p.server_id
+        WHERE p.author_id = $1 ORDER BY p.id""",
+    "seus_palpites": """SELECT s.name AS servidor, p.question AS pergunta, p.options::json->>a.option AS palpite, a.fichas AS fichas, a.voltou AS voltou
+        FROM palpite_apostas a JOIN palpites p ON p.id = a.palpite_id JOIN servers s ON s.id = p.server_id WHERE a.user_id = $1 ORDER BY p.id""",
+    "fichas_de_brincadeira": "SELECT s.name AS servidor, f.fichas AS fichas FROM palpitao_fichas f JOIN servers s ON s.id = f.server_id WHERE f.user_id = $1 ORDER BY s.name",
     "mensagens_agendadas": "SELECT content AS texto, send_at AS para FROM scheduled_messages WHERE author_id = $1 ORDER BY send_at",
     "recados_de_voz": "SELECT file_id AS audio, seconds AS segundos, created_at AS em FROM recados WHERE author_id = $1 ORDER BY id",
     "sons_que_voce_subiu": """SELECT s.name AS servidor, x.name AS nome, x.file_id AS audio FROM sounds x JOIN servers s ON s.id = x.server_id

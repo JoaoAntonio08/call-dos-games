@@ -301,7 +301,7 @@ class ServerPatch(BaseModel):
 
 AFK_CHOICES = {1, 5, 15, 30, 60}
 # atalhos do topo da lateral (o site tem a mesma lista em components/app/sidebars.tsx)
-PAGE_KEYS = ("guia", "hall", "lista", "noites", "retro", "fantasy")
+PAGE_KEYS = ("guia", "hall", "lista", "noites", "retro", "fantasy", "palpitao")
 
 
 async def _event_extras(s: Any) -> dict:

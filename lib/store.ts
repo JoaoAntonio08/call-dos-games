@@ -640,6 +640,8 @@ function handleEvent(t: string, d: any) {
     case "event_reminder":
     case "event_start":
     case "events_changed":
+    case "palpitao_changed":
+    case "palpite_result":
     case "music_skip":
     case "music_added":
     case "share_block":

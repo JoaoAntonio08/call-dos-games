@@ -5,7 +5,7 @@ import { Gorro, useShownName } from "./trote";
 import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellOff, Bookmark, CalendarDays, Compass, EyeOff, ChevronDown, ChevronRight, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Pin, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
+import { BellOff, Bookmark, CalendarDays, Compass, EyeOff, ChevronDown, ChevronRight, Coins, Crown, Clock, FolderPlus, Hash, HeadphoneOff, LogOut, MicOff, Music2, PartyPopper, Pause, Pin, Plus, Settings, Store, Trophy, TvMinimalPlay, UserPlus, Users, Video, Volume2 } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { isUnread, markRead, useNameInServer, useStore, useUser, usePresence, useClient } from "@/lib/store";
 import { ask, openModal, openProfile, openUserMenu, toast, useUI, type ServerPage } from "@/lib/ui";
@@ -263,6 +263,7 @@ export const SERVER_PAGES: { key: ServerPage; label: string; icon: React.ReactNo
   { key: "noites", label: "Noite da turma", icon: <PartyPopper /> },
   { key: "retro", label: "Retrospectiva", icon: <CalendarDays /> },
   { key: "fantasy", label: "Fantasy", icon: <Crown /> },
+  { key: "palpitao", label: "Palpitão", icon: <Coins /> },
 ];
 
 /** Ordem do servidor; atalho novo (que ainda não está na lista salva) entra no fim. */
