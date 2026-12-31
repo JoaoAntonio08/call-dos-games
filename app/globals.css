@@ -2184,3 +2184,22 @@ html:is([data-longe], [data-assistindo]) .mascote-zzz {
     animation: none;
   }
 }
+
+/* a rodinha do mouse no começo do passeio pela casa */
+.passeio-roda {
+  animation: passeio-roda 1.8s ease-in-out infinite;
+}
+@keyframes passeio-roda {
+  0%,
+  100% {
+    transform: translate(-50%, 0);
+  }
+  50% {
+    transform: translate(-50%, 13px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .passeio-roda {
+    animation: none;
+  }
+}
