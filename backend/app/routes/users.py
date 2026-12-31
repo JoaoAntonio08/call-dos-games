@@ -36,9 +36,9 @@ async def public_user(user_id: int) -> dict[str, Any]:
 async def me_out(user_id: int) -> dict[str, Any]:
     row = await fetch_user(user_id)
     assert row
-    extra = await pool().fetchrow("SELECT email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, share_playing, share_games FROM users WHERE id = $1", user_id)
+    extra = await pool().fetchrow("SELECT email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, share_playing, share_games, count_songs FROM users WHERE id = $1", user_id)
     out = user_out(row)
-    out.update({"email": extra["email"], "has_password": extra["has_password"], "has_google": extra["has_google"], "share_playing": extra["share_playing"], "share_games": extra["share_games"]})
+    out.update({"email": extra["email"], "has_password": extra["has_password"], "has_google": extra["has_google"], "share_playing": extra["share_playing"], "share_games": extra["share_games"], "count_songs": extra["count_songs"]})
     from .uso import is_platform_admin
 
     out["platform_admin"] = is_platform_admin(user_id)
@@ -92,6 +92,8 @@ class MeIn(BaseModel):
     share_playing: bool | None = None
     # guardar os jogos que eu abro, para o "Jogos em comum" do perfil
     share_games: bool | None = None
+    # contar as músicas que ouço nas calls (só eu vejo); desligar apaga a conta
+    count_songs: bool | None = None
 
 
 # insígnias que dá para escolher (o site tem a mesma lista em lib/badges.ts)
@@ -192,6 +194,8 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
         sets["share_playing"] = body.share_playing
     if body.share_games is not None:
         sets["share_games"] = body.share_games
+    if body.count_songs is not None:
+        sets["count_songs"] = body.count_songs
     if body.secret_badge is not None:
         from ..conquistas import badge_of
 
@@ -211,6 +215,8 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
             # tudo já foi conferido acima; se o banco ainda recusar (nome em uso), nada fica gravado pela metade
             async with pool().acquire() as con, con.transaction():
                 await con.execute(f"UPDATE users SET {cols} WHERE id = $1", me.id, *sets.values())
+                if body.count_songs is False:
+                    await con.execute("DELETE FROM music_heard WHERE user_id = $1", me.id)
                 if body.share_games is False:
                     await forget(con, me.id)
         except asyncpg.UniqueViolationError:

@@ -2203,3 +2203,16 @@ html:is([data-longe], [data-assistindo]) .mascote-zzz {
     animation: none;
   }
 }
+
+/* retrospectiva em cards */
+@keyframes retro-bar {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes retro-in {
+  from { opacity: 0; transform: translateY(18px); }
+}
+.retro-in { animation: retro-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .retro-in { animation: none; }
+}

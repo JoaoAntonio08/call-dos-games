@@ -1095,3 +1095,16 @@ CREATE TABLE IF NOT EXISTS palpitao_fichas (
     ajuda_em  DATE,                                 -- último dia em que pegou a ajuda da casa
     PRIMARY KEY (server_id, user_id)
 );
+
+-- "Minhas mais ouvidas": só conta para quem ligou (desligado de fábrica); desligar apaga o que foi contado
+ALTER TABLE users ADD COLUMN IF NOT EXISTS count_songs BOOLEAN NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS music_heard (
+    user_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    server_id BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    month     TEXT NOT NULL,                         -- AAAA-MM
+    video_id  TEXT NOT NULL,
+    title     TEXT NOT NULL DEFAULT '',
+    author    TEXT NOT NULL DEFAULT '',
+    n         INT NOT NULL DEFAULT 1,
+    PRIMARY KEY (user_id, server_id, month, video_id)
+);

@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CalendarDays } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CalendarDays, Play } from "lucide-react";
 import { api, errorText } from "@/lib/api";
 import { useUI } from "@/lib/ui";
 import type { Server, User } from "@/lib/types";
+import { houseCards, myCards, type Song } from "@/lib/retro-cards";
 import { Avatar } from "./bits";
+import { RetroCards } from "./retro-cards";
 
 /* ------------------------------------------------------------------ */
 /* Retrospectiva do mês: quem mais ficou em call, transmitiu, falou,    */
@@ -13,11 +15,11 @@ import { Avatar } from "./bits";
 /* (Mensagens só dos canais abertos a todos; nada de canal privado.)    */
 /* ------------------------------------------------------------------ */
 
-interface Row {
+export interface Row {
   user: User;
   value: number;
 }
-interface Retro {
+export interface Retro {
   month: string;
   messages: { total: number; top: Row[] };
   emojis: { emoji: string; value: number }[];
@@ -28,7 +30,7 @@ interface Retro {
   games: Row[];
   call_total: number;
   songs: { video_id: string; title: string; author: string; value: number }[];
-  me: { messages: number; call_seconds: number; share_seconds: number; watch_seconds: number; games_won: number };
+  me: { messages: number; call_seconds: number; share_seconds: number; watch_seconds: number; games_won: number; songs?: Song[]; count_songs?: boolean };
   fantasy?: {
     top: Row[];
     best_round: { user: User | null; value: number; round: number; comp: string };
@@ -58,6 +60,8 @@ export function RetroView({ server }: { server: Server }) {
   const [month, setMonth] = useState(months[0]);
   const [data, setData] = useState<Retro | null>(null);
   const [error, setError] = useState("");
+  const [cards, setCards] = useState<"casa" | "eu" | null>(null);
+  const [turn, setTurn] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -71,8 +75,10 @@ export function RetroView({ server }: { server: Server }) {
     return () => {
       alive = false;
     };
-  }, [server.id, month]);
+  }, [server.id, month, turn]);
 
+  const closeCards = useCallback(() => setCards(null), []);
+  const reload = useCallback(() => setTurn((n) => n + 1), []);
   const shown = data?.month === month ? data : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -102,10 +108,31 @@ export function RetroView({ server }: { server: Server }) {
 
           {error && <p className="mt-8 text-[14px] text-ember-2">{error}</p>}
           {!shown && !error && <p className="mt-10 text-[14px] text-oat/40">Juntando o mês…</p>}
+          {shown && (houseCards(shown).length > 0 || myCards(shown).length > 0) && (
+            <div className="mt-7 grid gap-3 sm:grid-cols-2">
+              {houseCards(shown).length > 0 && <Open color="#ff5a36" ink="#1b0b06" title="A retrospectiva da turma" text="Todo mundo vê a mesma. Começa pelas músicas." onClick={() => setCards("casa")} />}
+              {myCards(shown).length > 0 && <Open color="#ffcf3f" ink="#1d1602" title="A sua" text="Só você vê. No fim dá para mandar no chat." onClick={() => setCards("eu")} />}
+            </div>
+          )}
+          {shown && cards && <RetroCards data={shown} server={server} month={monthName(month)} mine={cards === "eu"} onClose={closeCards} onChanged={reload} />}
           {shown && <RetroBody data={shown} />}
         </div>
       </div>
     </div>
+  );
+}
+
+function Open({ color, ink, title, text, onClick }: { color: string; ink: string; title: string; text: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="press flex items-center gap-4 rounded-[16px] p-4 text-left hover:brightness-105" style={{ background: color, color: ink }}>
+      <span className="grid size-12 shrink-0 place-items-center rounded-full" style={{ background: ink, color }}>
+        <Play className="ml-0.5 size-5 fill-current" />
+      </span>
+      <span className="min-w-0">
+        <span className="block font-display text-[20px] font-bold leading-tight">{title}</span>
+        <span className="mt-0.5 block text-[13.5px] font-medium opacity-80">{text}</span>
+      </span>
+    </button>
   );
 }
 
