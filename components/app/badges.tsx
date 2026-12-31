@@ -42,8 +42,17 @@ const PLATE_ICON = {
   trophy: Trophy, spade: Spade, coins: Coins, flame: Flame, pencil: Pencil, brain: Brain, star: Star,
 };
 
+/** O desenho da conquista, sozinho (a insígnia ao lado do nome). */
+export function PlateGlyph({ id, className = "" }: { id: string; className?: string }) {
+  const p = PLATES[id];
+  if (!p) return null;
+  if (p.hunt) return <HuntArt id={p.hunt} className={className} />;
+  const Icon = PLATE_ICON[p.icon];
+  return <Icon className={className} aria-hidden />;
+}
+
 /** Placa da vitrine do perfil. A holográfica inclina e troca de cor com o mouse. */
-export function Plate({ id, className = "" }: { id?: string; className?: string }) {
+export function Plate({ id, className = "", first }: { id?: string; className?: string; /** primeira pessoa a achar o item da caçada */ first?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const p = id ? PLATES[id] : undefined;
   if (!p) return null;
@@ -64,7 +73,7 @@ export function Plate({ id, className = "" }: { id?: string; className?: string 
     ref.current?.style.removeProperty("--hue");
   };
   return (
-    <div ref={ref} onPointerMove={move} onPointerLeave={leave} className={`plate plate-${p.tone} ${className}`} title={`${p.title}: ${p.sub}`}>
+    <div ref={ref} onPointerMove={move} onPointerLeave={leave} className={`plate plate-${p.tone} ${first ? "plate-first" : ""} ${className}`} title={`${p.title}: ${p.sub}`}>
       {(p.tone === "holo" || p.tone === "lenda") && <span className="plate-shine" aria-hidden />}
       {p.tone === "cosmos" && <span className="plate-stars" aria-hidden />}
       <span className="plate-icon relative grid size-9 shrink-0 place-items-center rounded-full">
@@ -74,7 +83,7 @@ export function Plate({ id, className = "" }: { id?: string; className?: string 
         <b className="block truncate text-[14px] font-semibold">{p.title}</b>
         <span className="block truncate text-[11.5px] opacity-80">{p.sub}</span>
       </span>
-      {p.tone === "lenda" && <span className="plate-tag relative shrink-0">{p.hunt ? "Caçada" : "Secreta"}</span>}
+      {p.tone === "lenda" && <span className="plate-tag relative shrink-0">{first ? "1º a achar" : p.hunt ? "Caçada" : "Secreta"}</span>}
     </div>
   );
 }

@@ -43,22 +43,28 @@ async def found_it(body: HuntIn, me: Auth = CurrentUser) -> dict:
     )
     if new:
         x = HUNTS[body.id]
+        # vale a data de hoje: quem foi primeiro em outro ano não é de novo por isso
+        first = await is_first(me.id, f"{PREFIX}{body.id}-{year}")
         event = unlock_event([reward_of(body.id)], name=x.title, how=f"{x.how}.")
-        await hub.send([me.id], "conquista", {**event, "code": f"{PREFIX}{body.id}", "caca": body.id})
-        t = asyncio.create_task(tell_servers(me.id, body.id))
+        await hub.send([me.id], "conquista", {**event, "code": f"{PREFIX}{body.id}", "caca": body.id, "first": first})
+        t = asyncio.create_task(tell_servers(me.id, body.id, first))
         _tasks.add(t)
         t.add_done_callback(_tasks.discard)
     return {"new": bool(new)}
 
 
-async def tell_servers(user_id: int, hunt: str) -> int:
+async def is_first(user_id: int, code: str) -> bool:
+    return await pool().fetchval("SELECT user_id FROM user_secrets WHERE code = $1 ORDER BY unlocked_at, user_id LIMIT 1", code) == user_id
+
+
+async def tell_servers(user_id: int, hunt: str, first: bool = False) -> int:
     """Conta nos servidores da pessoa. Quem está invisível acha em silêncio. Devolve quantas mensagens saíram."""
     from .messages import persist_webhook_message, publish_webhook_message
 
     user = await pool().fetchrow("SELECT display_name, status FROM users WHERE id = $1", user_id)
     if not user or user["status"] == "invisible":
         return 0
-    text = joke_text(hunt, user["display_name"])
+    text = joke_text(hunt, user["display_name"]) + ("\n🥇 Primeiro lugar nesta caçada!" if first else "")
     sent = 0
     for r in await pool().fetch("SELECT server_id FROM members WHERE user_id = $1 ORDER BY server_id", user_id):
         s = r["server_id"]

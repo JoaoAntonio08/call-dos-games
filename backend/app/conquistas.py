@@ -233,10 +233,10 @@ async def my_achievements(me: Auth = CurrentUser) -> dict:
     ]
     hidden = [_card(c, SECRETS[c]) for c in SECRETS if c in got]
     specials = [_card(c, SPECIALS[c]) for c in SPECIALS if c in special]
-    return {"tracks": tracks, "unlocked": unlocked, "flair": flair, "secrets": hidden, "secrets_total": len(SECRETS), "specials": specials, "cacadas": _hunt_cards(hunts)}
+    return {"tracks": tracks, "unlocked": unlocked, "flair": flair, "secrets": hidden, "secrets_total": len(SECRETS), "specials": specials, "cacadas": _hunt_cards(hunts, await first_finds(me.id) if hunts else set())}
 
 
-def _hunt_cards(found: list[str]) -> list[dict]:
+def _hunt_cards(found: list[str], first: set[str]) -> list[dict]:
     """Uma por data. O que está escondido só aparece depois de achar."""
     from .routes.eventos_servidor import today_br
 
@@ -248,7 +248,7 @@ def _hunt_cards(found: list[str]) -> list[dict]:
             r = cacadas.reward_of(h)
             row["card"] = {
                 "code": f"{cacadas.PREFIX}{h}", "name": x.title, "group": "cacada", "how": f"{x.how}.", "reward": r, "label": REWARDS[r],
-                "rewards": [{"reward": r, "label": REWARDS[r], "rarity": rarity_of(r)}], "rarity": rarity_of(r), "unlocked": True,
+                "rewards": [{"reward": r, "label": REWARDS[r], "rarity": rarity_of(r)}], "rarity": rarity_of(r), "unlocked": True, "first": h in first,
             }
         out.append(row)
     return out
@@ -523,6 +523,47 @@ async def badge_of(user_id: int, code: str) -> str:
     if code not in SECRETS or when is None:
         raise err(400, "Você ainda não achou essa conquista secreta.")
     return json.dumps({"code": code, "name": SECRETS[code][1], "at": when.date().isoformat()})
+
+
+SHOWCASE_MAX = 3
+# placa -> código em user_secrets (as das trilhas e as especiais não têm data guardada)
+_SECRET_OF_PLATE = {r[len("plate:"):]: code for code, (rewards, _, _) in SECRETS.items() for r in rewards if r.startswith("plate:")}
+_HUNT_OF_PLATE = {cacadas.reward_of(h)[len("plate:"):]: h for h in cacadas.HUNTS}
+
+
+async def showcase_of(user_id: int, picked: list[tuple[str, str]], unlocked: list[str]) -> str:
+    """O texto de users.showcase: até 3 placas liberadas, cada uma escrita ("placa") ou só a insígnia ("selo")."""
+    plates = [p for p, _ in picked]
+    if len(picked) > SHOWCASE_MAX or len(set(plates)) != len(plates):
+        raise err(400, f"Escolha até {SHOWCASE_MAX} conquistas diferentes.")
+    if any(f"plate:{p}" not in unlocked for p in plates):
+        raise err(400, "Essa conquista ainda não foi liberada.")
+    when = {r["code"]: r["unlocked_at"].date().isoformat() for r in await pool().fetch("SELECT code, unlocked_at FROM user_secrets WHERE user_id = $1", user_id)}
+    first = await first_finds(user_id) if any(p in _HUNT_OF_PLATE for p in plates) else set()
+    out: list[dict[str, Any]] = []
+    for plate, mode in picked:
+        item: dict[str, Any] = {"plate": plate, "mode": mode}
+        hunt = _HUNT_OF_PLATE.get(plate)
+        dates = [d for c, d in when.items() if (c.rsplit("-", 1)[0] == f"{cacadas.PREFIX}{hunt}" if hunt else c == _SECRET_OF_PLATE.get(plate))]
+        if dates:
+            item["at"] = min(dates)
+        if hunt in first:
+            item["first"] = True
+        out.append(item)
+    return json.dumps(out)
+
+
+async def first_finds(user_id: int) -> set[str]:
+    """Caçadas em que a pessoa foi a primeira do app a achar, em algum ano. Todo mundo que acha ganha; só ela tem o destaque."""
+    rows = await pool().fetch(
+        """SELECT code FROM (
+               SELECT DISTINCT ON (code) code, user_id FROM user_secrets
+               WHERE code IN (SELECT code FROM user_secrets WHERE user_id = $1 AND starts_with(code, $2))
+               ORDER BY code, unlocked_at, user_id
+           ) f WHERE user_id = $1""",
+        user_id, cacadas.PREFIX,
+    )
+    return set(cacadas.found_in(r["code"] for r in rows))
 
 
 def night_and_marathon(voice: dict[int, dict[int, dict]], now: float) -> list[tuple[int, str]]:

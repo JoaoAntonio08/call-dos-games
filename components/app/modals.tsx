@@ -12,16 +12,16 @@ import { logout, setMe, useStore } from "@/lib/store";
 import { ask, closeModal, openModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
 import { withServerLook, type AchievementTrack, type Achievements, type Flair, type Me, type Rarity, type SecretAchievement, type Server } from "@/lib/types";
-import { BADGES, cardLookOf, FLAIR_SLOTS, MAX_BADGES, nameStyle, plateShown, RARITY, rarityOf, rewardLabel, ringClass } from "@/lib/badges";
+import { BADGES, FLAIR_SLOTS, MAX_BADGES, nameStyle, RARITY, rarityOf, rewardLabel, showcaseOf } from "@/lib/badges";
 import { MemberRow } from "./members";
-import { BadgeIcon, BadgeRow, Plate } from "./badges";
-import { ProfileEffect, RarityTag, RewardPreview, SecretBadge } from "./flair";
+import { BadgeIcon } from "./badges";
+import { RarityTag, RewardPreview } from "./flair";
+import { CardPreview, editShowcase, ShowcaseSlots } from "./destaques";
 import { ShortcutsTab } from "./shortcuts";
-import { CardBanner, ThemeSong } from "./profile";
 import { GuideEditor, GuideModal } from "./guia";
 import { orderedPages, savePages } from "./sidebars";
 import { LojaTab } from "./loja";
-import { AnimImg, Avatar, CloseButton, FormError, Modal, Section, ServerIcon, Toggle, Tip } from "./bits";
+import { AnimImg, CloseButton, FormError, Modal, Section, ServerIcon, Toggle, Tip } from "./bits";
 import { keyName } from "./user-bar";
 import { BotsTab, DiscordTab, SteamSettings } from "./integracoes";
 import { DesktopAppSettings, DesktopGameSettings, hasDesktopApp } from "./jogo-app";
@@ -1224,8 +1224,13 @@ function AchievementsTab() {
               </div>
             </div>
           </div>
+          <section className="mb-5">
+            <h3 className="mb-1 text-[15px] font-semibold">No seu perfil</h3>
+            <p className="mb-2.5 text-[13px] text-oat/55">Até 3 conquistas em destaque. Toque num espaço para escolher.</p>
+            <ShowcaseSlots data={data} />
+          </section>
           <p className="mb-3 text-[13px] text-oat/55">
-            As horas contam sozinhas quando você está numa call com mais alguém, e as vitórias contam em qualquer minijogo. Escolha o que mostrar em Perfil → Enfeites de conquista.
+            As horas contam sozinhas quando você está numa call com mais alguém, e as vitórias contam em qualquer minijogo. Molduras, efeitos e o resto ficam em Perfil → Enfeites de conquista.
           </p>
           <div className="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Filtrar conquistas">
             {ACH_FILTERS.map((f) => (
@@ -1293,7 +1298,7 @@ function AchievementsTab() {
                   {hunts.filter((h) => h.unlocked).length} de {hunts.length} encontradas
                 </span>
               </div>
-              <p className="mb-2 text-[13px] text-oat/55">Em cada data tem um item escondido em algum canto do app, só com a pontinha aparecendo.</p>
+              <p className="mb-2 text-[13px] text-oat/55">Em cada data tem um item escondido em algum canto do app, só com a pontinha aparecendo. Todo mundo que acha ganha; quem acha primeiro leva o destaque de 1º lugar.</p>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {hunts.map((h) =>
                   h.card ? (
@@ -1355,7 +1360,8 @@ function SecretCard({ card, me }: { card: SecretAchievement; me: Me }) {
           <RarityTag rarity={rarity} />
         </div>
         <p className="relative mt-1 text-[12.5px] text-oat/60">{card.how}</p>
-        {card.group !== "especial" && <BadgeToggle code={card.code} />}
+        {card.first && <p className="relative mt-1 text-[12.5px] font-semibold text-honey">🥇 Você foi a primeira pessoa a achar</p>}
+        <ShowcaseButton plate={card.reward.replace("plate:", "")} />
         <div className="relative mt-3 space-y-2">
           {rewards.map((r) => (
             <div key={r.reward}>
@@ -1369,19 +1375,13 @@ function SecretCard({ card, me }: { card: SecretAchievement; me: Me }) {
   );
 }
 
-/** "Mostrar ao lado do nome": um selo por vez; escolher outra troca. */
-function BadgeToggle({ code }: { code: string }) {
-  const on = useStore((s) => s.me?.secret_badge?.code === code);
-  const save = useSaveMe();
+/** Põe a conquista num dos três destaques do perfil (ou muda como ela aparece). */
+function ShowcaseButton({ plate }: { plate: string }) {
+  const on = useStore((s) => !!s.me && showcaseOf(s.me).some((x) => x.plate === plate));
   return (
-    <button
-      type="button"
-      onClick={() => void save({ secret_badge: on ? "" : code })}
-      aria-pressed={on}
-      className={`press relative mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-semibold ${on ? "bg-oat text-cocoa-0" : "bg-cocoa-4 text-oat/80 hover:text-oat"}`}
-    >
-      <Sparkles className="size-3.5" aria-hidden />
-      {on ? "No seu nome · tirar" : "Mostrar ao lado do nome"}
+    <button type="button" onClick={() => editShowcase(plate)} className={`press relative mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] font-semibold ${on ? "bg-oat text-cocoa-0" : "bg-cocoa-4 text-oat/80 hover:text-oat"}`}>
+      <Trophy className="size-3.5" aria-hidden />
+      {on ? "No seu perfil · mudar" : "Destacar no perfil"}
     </button>
   );
 }
@@ -1435,8 +1435,6 @@ function FlairSection() {
   const { data } = useAchievements();
   const save = useSaveMe();
   const unlocked = new Set(data?.unlocked ?? []);
-  // secretas e caçadas já achadas: qualquer uma pode ser o selo do nome
-  const badges = [...(data?.secrets ?? []), ...(data?.cacadas ?? []).flatMap((h) => h.card ?? [])];
   const flair: Flair = me.flair ?? {};
   const needs = (reward: string) => {
     for (const t of data?.tracks ?? []) for (const st of t.steps) if (st.reward === reward) return `${fmtAmount(st.at, t.unit)} · ${t.name.toLowerCase()}`;
@@ -1445,26 +1443,12 @@ function FlairSection() {
   const chip = (on: boolean) =>
     `press inline-flex h-8 items-center gap-1.5 rounded-[8px] px-3 text-[13px] disabled:cursor-not-allowed disabled:opacity-45 ${on ? "bg-ember text-white" : "bg-cocoa-0 text-oat/70 hover:text-oat"}`;
   return (
+    <>
+    <Section title="Conquistas em destaque" hint="Até 3 no seu perfil. Cada uma aparece por escrito ou só como insígnia, ao lado do nome.">
+      <ShowcaseSlots data={data} />
+    </Section>
     <Section title="Enfeites de conquista" hint="A cor do pontinho é a raridade. Ganhe mais em Configurações → Conquistas.">
-      {!!badges.length && (
-        <div className="mb-3">
-          <p className="mb-1.5 text-[13px] text-oat/60">Selo de conquista secreta ou de caçada, ao lado do seu nome. A placa da mesma conquista fica guardada nele: aparece ao passar o mouse ou tocar.</p>
-          <div className="flex flex-wrap gap-1.5">
-            <button type="button" aria-pressed={!me.secret_badge} onClick={() => void save({ secret_badge: "" })} className={chip(!me.secret_badge)}>
-              Nenhum
-            </button>
-            {badges.map((s) => {
-              const on = me.secret_badge?.code === s.code;
-              return (
-                <button key={s.code} type="button" aria-pressed={on} onClick={() => void save({ secret_badge: s.code })} className={chip(on)}>
-                  <Sparkles className="size-3.5" aria-hidden /> {s.name}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      {FLAIR_SLOTS.map(({ slot, title, options }) => {
+      {FLAIR_SLOTS.filter((x) => x.slot !== "plate").map(({ slot, title, options }) => {
         // secreta ou especial que você ainda não tem nem aparece
         const visible = options.filter((o) => unlocked.has(`${slot}:${o.value}`) || !o.secret);
         if (!visible.length) return null;
@@ -1504,6 +1488,7 @@ function FlairSection() {
         );
       })}
     </Section>
+    </>
   );
 }
 
@@ -1526,8 +1511,6 @@ function ProfileTab() {
   const [f, setF] = useState({ display_name: me.display_name, pronouns: me.pronouns, bio: me.bio, custom_status: me.custom_status });
   const [busy, setBusy] = useState<string | null>(null);
   const dirty = f.display_name !== me.display_name || f.pronouns !== me.pronouns || f.bio !== me.bio || f.custom_status !== me.custom_status;
-  const look = cardLookOf(me);
-
   async function media(kind: "avatar" | "banner" | "join-sound", file: File | null) {
     setBusy(kind);
     try {
@@ -1644,8 +1627,8 @@ function ProfileTab() {
               [
                 ["", "Padrão", "Banner em cima, degradê embaixo."],
                 ["cheio", "Cartão inteiro na cor", "Cor forte no cartão todo."],
-                ["imagem", "Imagem no cartão inteiro", "O banner vira o fundo; a cor faz a vinheta."],
-                ["transparente", "Transparente", "Só a imagem, com o texto por cima."],
+                ["imagem", "Imagem no cartão inteiro", "O banner inteiro no alto, sumindo na cor do tema."],
+                ["transparente", "Transparente", "O banner inteiro no alto, com ele mesmo desfocado no fundo."],
               ] as const
             ).map(([id, label, hint]) => (
               <button
@@ -1740,32 +1723,7 @@ function ProfileTab() {
       {/* prévia ao vivo do cartão */}
       <div className="lg:sticky lg:top-0 lg:self-start">
         <p className="label mb-3 text-oat/40">Prévia</p>
-        <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: look.ring ?? "var(--color-cocoa-0)", background: look.bg }}>
-          <CardBanner user={me} height={100} />
-          <ProfileEffect id={me.flair?.effect} />
-          <div className="relative h-[100px]">
-            {me.theme_song && <ThemeSong key={me.theme_song.video_id + me.theme_song.start} song={me.theme_song} autoplay={false} />}
-          </div>
-          <div className="relative px-4 pb-4">
-            <span className={`-mt-10 inline-block rounded-full p-1.5 ${ringClass(me)}`} style={{ background: look.ring ?? "var(--color-cocoa-0)" }}>
-              <Avatar name={f.display_name || me.display_name} avatar={me.avatar} accent={me.accent} size={72} status={me.status} play deco={me.flair?.deco} />
-            </span>
-            <BadgeRow user={me} className="mt-1" />
-            <Plate id={plateShown(me)} className="mt-2" />
-            <div className={`relative mt-2 rounded-[14px] p-3 ${look.panel}`}>
-              <p className={`relative font-display text-[22px] font-semibold leading-tight ${nameStyle(me).className}`} style={{ ...nameStyle(me).style, color: me.name_color || undefined }}>
-                {f.display_name || " "}
-                <SecretBadge card badge={me.secret_badge} className="mb-1 ml-2" />
-              </p>
-              <p className="text-[13px] text-oat/55">
-                @{me.username}
-                {f.pronouns && ` · ${f.pronouns}`}
-              </p>
-              {f.custom_status && <p className="mt-2 text-[13px]">{f.custom_status}</p>}
-              {f.bio && <p className="mt-2 whitespace-pre-wrap border-t border-oat/[0.08] pt-2 text-[13px] text-oat/80">{f.bio}</p>}
-            </div>
-          </div>
-        </div>
+        <CardPreview user={{ ...me, ...f }} song />
       </div>
     </div>
   );

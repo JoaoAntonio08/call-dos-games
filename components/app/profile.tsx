@@ -1,8 +1,8 @@
 "use client";
 
-import { bannerClass, cardLookOf, nameStyle, plateShown, ringClass } from "@/lib/badges";
-import { BadgeRow, Plate } from "./badges";
-import { ProfileEffect, SecretBadge } from "./flair";
+import { bannerClass, cardLookOf, nameStyle, ringClass } from "@/lib/badges";
+import { BadgeRow } from "./badges";
+import { NameBadges, ProfileEffect, ShowPlates } from "./flair";
 import { SteamCard } from "./integracoes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageCircle, Music2, Pause, Pencil, Play, UserCheck, UserPlus } from "lucide-react";
@@ -69,6 +69,7 @@ export function ProfilePopover() {
   const relation = isMe ? "self" : full?.relation;
   const accent = u.accent || "#5865f2";
   const look = cardLookOf(u);
+  const top = look.fullImage ? 144 : 112;
 
   async function addFriend() {
     try {
@@ -83,9 +84,9 @@ export function ProfilePopover() {
   return (
     <Popover anchor={profile.rect} onClose={closeProfile} side="right" className="w-[320px]">
       <div className="relative overflow-hidden rounded-[18px] bg-cocoa-0" style={{ ["--dot-ring" as string]: look.ring ?? "var(--color-cocoa-0)", background: look.bg }}>
-        <CardBanner user={u} height={112} />
+        <CardBanner user={u} height={top} />
         <ProfileEffect id={u.flair?.effect} />
-        <div className="relative h-[112px]">
+        <div className="relative" style={{ height: top }}>
           {u.theme_song && <ThemeSong song={u.theme_song} />}
         </div>
         <div className="relative px-4 pb-4">
@@ -108,11 +109,11 @@ export function ProfilePopover() {
               ))}
             </div>
           )}
-          <Plate id={plateShown(u)} className="mt-2" />
+          <ShowPlates user={u} className="mt-2" />
           <div className={`mt-2 rounded-[14px] p-3.5 ${look.panel}`}>
             <p className={`relative font-display text-[24px] font-semibold leading-tight ${nameStyle(u).className}`} style={{ ...nameStyle(u).style, color: u.name_color || undefined }}>
               {member?.nickname || u.display_name}
-              <SecretBadge card badge={u.secret_badge} className="mb-1 ml-2" />
+              <NameBadges user={u} card className="mb-1 ml-2" />
             </p>
             <p className="flex flex-wrap items-center gap-x-1.5 text-[13.5px] text-oat/55">
               <span>
@@ -256,15 +257,22 @@ function Note({ userId, initial, name }: { userId: string; initial: string; name
 }
 
 /**
- * Banner do cartão: faixa no topo ou, conforme o estilo, o fundo do cartão todo. A imagem é sempre a mesma no lugar
- * (só muda de tamanho): trocar de estilo não carrega nem abre de novo um GIF de vários MB.
+ * Banner do cartão: faixa no topo ou, conforme o estilo, a imagem inteira no alto, se dissolvendo no fundo do cartão.
  */
+/** imagem inteira, na proporção dela; só as muito largas são cortadas dos lados, para não virar uma tirinha */
+const NATURAL = "block h-auto min-h-[200px] w-full";
 export function CardBanner({ user: u, height }: { user: User; height: number }) {
   const look = cardLookOf(u);
   return (
     <>
       <span className={`absolute inset-x-0 top-0 block overflow-hidden ${look.fullImage ? "" : bannerClass(u)}`} style={{ height: look.fullImage ? "100%" : height, background: look.fullImage ? undefined : look.bannerBg }}>
-        {u.banner && !look.hideBanner && <AnimImg media={u.banner} alt="" className="absolute inset-0 size-full object-cover" play />}
+        {u.banner && look.ambient && <img src={u.banner.still} alt="" aria-hidden className="absolute inset-0 size-full scale-125 object-cover blur-[28px]" draggable={false} />}
+        {u.banner && !look.hideBanner && !look.fullImage && <AnimImg media={u.banner} alt="" className="absolute inset-0 size-full object-cover" play />}
+        {u.banner && look.fullImage && (
+          <span className="absolute inset-x-0 top-0 block" style={{ maskImage: "linear-gradient(180deg, #000 58%, transparent)", WebkitMaskImage: "linear-gradient(180deg, #000 58%, transparent)" }}>
+            {u.banner.animated ? <AnimImg media={u.banner} alt="" natural={NATURAL} play /> : <img src={u.banner.url} alt="" className={`object-cover ${NATURAL}`} draggable={false} />}
+          </span>
+        )}
       </span>
       {look.fullImage && <span className="absolute inset-0" style={{ background: look.overlay }} />}
     </>

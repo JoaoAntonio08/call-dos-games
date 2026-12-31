@@ -857,19 +857,22 @@ html[data-look="glass"] .toast-glass {
 .plate b + span {
   opacity: 0.62;
 }
-.plate-prata {
+.plate-prata,
+.ach-chip-prata {
   --plate-tint: rgb(220 226 238 / 0.09);
   --plate-edge: linear-gradient(135deg, #f3f4f7, #80858f 40%, #d5d8de 65%, #6b6f78);
   --plate-medal: linear-gradient(150deg, #fafbfc, #bcc0c8 55%, #8d929b);
   --plate-medal-ink: #2a2d33;
 }
-.plate-ouro {
+.plate-ouro,
+.ach-chip-ouro {
   --plate-tint: rgb(255 196 92 / 0.12);
   --plate-edge: linear-gradient(135deg, #fff0b5, #b78423 40%, #f2cf74 65%, #8a5f14);
   --plate-medal: linear-gradient(150deg, #fff1bf, #e6b54e 55%, #a8761d);
   --plate-medal-ink: #4a3308;
 }
-.plate-holo {
+.plate-holo,
+.ach-chip-holo {
   --plate-tint: rgb(170 140 255 / 0.14);
   --plate-edge: linear-gradient(135deg, #ffd3ea, #b9a6ff 35%, #9ee3ff 65%, #ffe3a8);
   --plate-medal: linear-gradient(150deg, #ffd8ec, #c7b6ff 50%, #a5e6ff);
@@ -948,7 +951,8 @@ html[data-look="glass"] .toast-glass {
   color: #ffcf85;
   box-shadow: inset 0 0 0 1px rgb(255 207 133 / 0.45);
 }
-.plate-cosmos {
+.plate-cosmos,
+.ach-chip-cosmos {
   --plate-edge: linear-gradient(135deg, #c3c9ff, #4a50c0 45%, #8f97ff 70%, #2c2f80);
   --plate-medal: linear-gradient(150deg, #ffc08a, #ff7d68 55%, #e2557a);
   --plate-medal-ink: #fff;
@@ -1862,6 +1866,23 @@ html[data-theme-img] .shell-main {
 /* Selo da conquista secreta e o momento de achar uma                  */
 /* ------------------------------------------------------------------ */
 
+.ach-chip {
+  color: var(--plate-medal-ink, #fff);
+  background: var(--plate-medal, rgb(255 255 255 / 0.12));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+/* primeira pessoa a achar o item da caçada */
+.ach-chip-first {
+  outline: 1.5px solid #ffd24a;
+  outline-offset: 1px;
+}
+.plate-first {
+  box-shadow: 0 0 0 1.5px #ffd24a, 0 0 18px -4px rgb(255 210 74 / 0.6);
+}
+.plate-first .plate-tag {
+  color: #3a2a00;
+  background: linear-gradient(135deg, #fff1bf, #ffd24a);
+}
 .secret-badge-chip {
   color: #fff;
   background: linear-gradient(120deg, #ff9ad5, #9ab8ff 30%, #8affd6 55%, #ffe28a 80%, #ff9ad5);

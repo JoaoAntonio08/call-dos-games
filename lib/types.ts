@@ -34,10 +34,22 @@ export interface User {
   flair?: Flair;
   /** selo de uma conquista secreta, ao lado do nome (o "como liberar" não vem: continua segredo) */
   secret_badge?: { code: string; name: string; at: string } | null;
+  /** até 3 conquistas em destaque; null = nunca escolheu (valem secret_badge e flair.plate) */
+  showcase?: ShowItem[] | null;
   /** mensagem de webhook (bot) */
   bot?: boolean;
   /** veio pela ponte com o Discord */
   via?: "discord";
+}
+
+/** Conquista em destaque: "placa" aparece por escrito no cartão; "selo", só a insígnia ao lado do nome. */
+export interface ShowItem {
+  plate: string;
+  mode: "placa" | "selo";
+  /** quando achou (só secretas e caçadas) */
+  at?: string;
+  /** primeira pessoa do app a achar este item da caçada */
+  first?: boolean;
 }
 
 export interface Me extends User {
@@ -512,6 +524,8 @@ export interface SecretAchievement {
   rewards?: RewardInfo[];
   rarity?: Rarity;
   unlocked: boolean;
+  /** caçada: foi a primeira pessoa do app a achar */
+  first?: boolean;
   /** "call", "jogos", "fantasy" ou "especial" */
   group?: string;
 }
@@ -527,6 +541,8 @@ export interface UnlockEvent {
   code?: string;
   /** item da caçada das datas (lib/cacadas.ts) */
   caca?: string;
+  /** foi a primeira pessoa do app a achar o item */
+  first?: boolean;
   rarity?: Rarity;
   rewards?: RewardInfo[];
 }
