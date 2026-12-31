@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Dices, Globe, Monitor, Smartphone } from "lucide-react";
 import { CallLoop } from "@/components/landing-loop";
+import { Passeio } from "@/components/passeio";
 import { WarpCarousel, type WarpCard } from "@/components/ui/warp-carousel";
 import { api, getToken } from "@/lib/api";
 import { DOWNLOADS, SITE_URL } from "@/lib/changelog";
@@ -93,40 +94,45 @@ export function Landing() {
 
   const k = normalizeKey(key);
 
-  return (
-    <main className="flex-1 overflow-x-hidden bg-cocoa-1">
-      {/* topo */}
-      <header className="mx-auto flex max-w-[1240px] items-center justify-between px-5 py-5 sm:px-8">
-        <Link href="/" className="font-display text-[24px] leading-none">
-          Call dos Games
-        </Link>
-        <nav className="flex items-center gap-2 text-[14.5px]">
-          {logged ? (
-            <Link href="/app" className="btn-ember px-4 py-2">
-              Abrir o app →
+  const Title = logged ? "h1" : "h2";
+  const header = (
+    <header className="mx-auto flex max-w-[1240px] items-center justify-between px-5 py-5 sm:px-8">
+      <Link href="/" className="font-display text-[24px] leading-none">
+        Call dos Games
+      </Link>
+      <nav className="flex items-center gap-2 text-[14.5px]">
+        {logged ? (
+          <Link href="/app" className="btn-ember px-4 py-2">
+            Abrir o app →
+          </Link>
+        ) : (
+          <>
+            <Link href="/entrar" className="link-u px-3 py-2 text-oat/75 hover:text-oat">
+              Entrar
             </Link>
-          ) : (
-            <>
-              <Link href="/entrar" className="link-u px-3 py-2 text-oat/75 hover:text-oat">
-                Entrar
-              </Link>
-              <Link href="/criar-conta" className="btn-ember px-4 py-2">
-                Criar conta
-              </Link>
-            </>
-          )}
-        </nav>
-      </header>
+            <Link href="/criar-conta" className="btn-ember px-4 py-2">
+              Criar conta
+            </Link>
+          </>
+        )}
+      </nav>
+    </header>
+  );
+
+  return (
+    <main className="flex-1 overflow-x-clip bg-cocoa-1">
+      {/* quem ainda não tem conta entra pela casa; quem já tem vai direto ao ponto */}
+      {logged ? header : <Passeio>{header}</Passeio>}
 
       {/* abertura: título grande à esquerda, "foto" da call inclinada à direita */}
-      <section className="mx-auto grid max-w-[1240px] gap-12 px-5 pb-20 pt-10 sm:px-8 lg:grid-cols-[1.25fr_1fr] lg:pt-16">
+      <section id="conteudo" className={`mx-auto grid max-w-[1240px] gap-12 px-5 pb-20 sm:px-8 lg:grid-cols-[1.25fr_1fr] ${logged ? "pt-10 lg:pt-16" : "pt-20 lg:pt-28"}`}>
         <div>
           <p className="label text-ember">Feito para a turma, não para o mundo</p>
-          <h1 className="mt-5 font-display text-[clamp(56px,9vw,128px)] leading-[0.9] tracking-[-0.025em]">
+          <Title className="mt-5 font-display text-[clamp(56px,9vw,128px)] leading-[0.9] tracking-[-0.025em]">
             Um cantinho
             <br />
             <span className="font-display-wonk text-ember-2">pra turma</span> toda.
-          </h1>
+          </Title>
           <p className="mt-7 max-w-[44ch] text-[17px] leading-relaxed text-oat/65">
             Servidor, chat e call num lugar só, hospedado por vocês mesmos. Sem plano pago, sem limite de tela e com o soundboard cheio de piada interna.
           </p>
