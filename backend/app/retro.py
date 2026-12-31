@@ -19,7 +19,7 @@ from fastapi import APIRouter
 
 from .core import Auth, CurrentUser, err, fetch_user, parse_id, pool, sid, user_out
 from .perms import member as perms_member
-from .realtime import can_access_channel
+from .realtime import can_access_channel, hub
 
 router = APIRouter()
 BRT = timezone(timedelta(hours=-3))
@@ -33,6 +33,15 @@ async def log_play(server_id: int | None, channel_id: int, video_id: str, title:
            VALUES ($1, $2, $3, $4, $5, $6, $7)""",
         server_id, channel_id, video_id, (title or "")[:200], (author or "")[:100], by, from_radio,
     )
+    # quem está na call ouvindo e deixou contar as próprias músicas (ninguém mais vê essa conta)
+    ears = [u for u, st in hub.voice.get(channel_id, {}).items() if not st.get("deaf")]
+    if ears:
+        await pool().execute(
+            """INSERT INTO music_heard (user_id, server_id, month, video_id, title, author)
+               SELECT id, $2, $3, $4, $5, $6 FROM users WHERE id = ANY($1::bigint[]) AND count_songs ORDER BY id
+               ON CONFLICT (user_id, server_id, month, video_id) DO UPDATE SET n = music_heard.n + 1, title = EXCLUDED.title""",
+            ears, server_id, month_range(None)[0], video_id, (title or "")[:200], (author or "")[:100],
+        )
 
 
 MUSIC_LOG_DAYS = 400  # a retrospectiva olha meses; o jogo, até 1 ano
@@ -40,6 +49,7 @@ MUSIC_LOG_DAYS = 400  # a retrospectiva olha meses; o jogo, até 1 ano
 
 async def prune_music_log() -> None:
     await pool().execute(f"DELETE FROM music_log WHERE played_at < now() - interval '{MUSIC_LOG_DAYS} days'")
+    await pool().execute("DELETE FROM music_heard WHERE month < $1", (datetime.now(BRT) - timedelta(days=MUSIC_LOG_DAYS)).strftime("%Y-%m"))
 
 
 async def _member(server_id: int, user_id: int) -> None:
@@ -217,6 +227,10 @@ async def retrospective(server_id: str, mes: str | None = None, me: Auth = Curre
         return [{"user": people[u], "value": v} for u, v in top(key) if u in people]
 
     fantasy = await _fantasy(srv, me.id, start, end)
+    counting = await pool().fetchval("SELECT count_songs FROM users WHERE id = $1", me.id)
+    heard = await pool().fetch(
+        "SELECT video_id, title, author, n FROM music_heard WHERE user_id = $1 AND server_id = $2 AND month = $3 ORDER BY n DESC, video_id LIMIT 5", me.id, srv, month,
+    )
 
     return {
         "month": month,
@@ -240,5 +254,8 @@ async def retrospective(server_id: str, mes: str | None = None, me: Auth = Curre
             "share_seconds": mine["share_seconds"] if mine else 0,
             "watch_seconds": mine["watch_seconds"] if mine else 0,
             "games_won": mine["games_won"] if mine else 0,
+            # só a própria pessoa recebe isto
+            "count_songs": bool(counting),
+            "songs": [{"video_id": r["video_id"], "title": r["title"], "author": r["author"], "value": r["n"]} for r in heard],
         },
     }

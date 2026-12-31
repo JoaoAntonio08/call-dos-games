@@ -71,6 +71,8 @@ export interface Me extends User {
   share_playing?: boolean;
   /** guarda os jogos que eu abro, para o "Jogos em comum" */
   share_games?: boolean;
+  /** contar as músicas que ouço nas calls, para a minha retrospectiva */
+  count_songs?: boolean;
   /** admin da plataforma toda (vê o uso de todos os servidores) */
   platform_admin?: boolean;
 }

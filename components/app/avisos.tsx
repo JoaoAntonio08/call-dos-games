@@ -616,6 +616,7 @@ export function NotificationsTab() {
           title="Jogos em comum"
           hint="Guarda o nome dos jogos que você abre, para mostrar no perfil de um amigo os que vocês dois jogam. Desligar apaga a sua lista."
         />
+        <GameChoice field="count_songs" title="Contar as músicas que eu ouço nas calls" hint="Para a sua retrospectiva mostrar as que você mais ouviu. Só você vê. Desligar apaga a conta." />
       </section>
 
       <section className="mb-8 space-y-4">
@@ -715,8 +716,9 @@ function MutedUntil({ until }: { until?: number }) {
 }
 
 /** O que os meus amigos ficam sabendo dos meus jogos: o aviso de quando eu começo e a lista de jogos em comum. */
-function GameChoice({ field, title, hint }: { field: "share_playing" | "share_games"; title: string; hint: string }) {
-  const on = useStore((s) => s.me?.[field] !== false);
+function GameChoice({ field, title, hint }: { field: "share_playing" | "share_games" | "count_songs"; title: string; hint: string }) {
+  // a conta das músicas nasce desligada; as outras duas, ligadas
+  const on = useStore((s) => (field === "count_songs" ? s.me?.count_songs === true : s.me?.[field] !== false));
   const [busy, setBusy] = useState(false);
   const change = async (v: boolean) => {
     setBusy(true);

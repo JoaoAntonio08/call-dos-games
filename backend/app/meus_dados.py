@@ -18,6 +18,8 @@ LISTS: dict[str, str] = {
         FROM members m JOIN servers s ON s.id = m.server_id WHERE m.user_id = $1 ORDER BY m.joined_at""",
     "votos_em_enquetes": """SELECT p.question AS enquete, p.options->>v.option::int AS voto FROM poll_votes v JOIN polls p USING (message_id)
         WHERE v.user_id = $1 ORDER BY v.message_id""",
+    "musicas_que_voce_ouviu": """SELECT s.name AS servidor, h.month AS mes, h.title AS musica, h.author AS de, h.n AS vezes
+        FROM music_heard h JOIN servers s ON s.id = h.server_id WHERE h.user_id = $1 ORDER BY h.month, h.n DESC, h.video_id""",
     "palpites_que_voce_criou": """SELECT s.name AS servidor, p.question AS pergunta, p.created_at AS em FROM palpites p JOIN servers s ON s.id = p.server_id
         WHERE p.author_id = $1 ORDER BY p.id""",
     "seus_palpites": """SELECT s.name AS servidor, p.question AS pergunta, p.options::json->>a.option AS palpite, a.fichas AS fichas, a.voltou AS voltou
@@ -87,7 +89,7 @@ def _row(r: Any) -> dict:
 async def extras(db: Any, user_id: int, limit: int) -> dict[str, Any]:
     u = await db.fetchrow(
         """SELECT steam_id, birthday, name_color, theme, theme_style, theme_song, theme_song_title, badges, secret_badge, flair, showcase, banner_fx, server_tag,
-                  share_playing, share_games,
+                  share_playing, share_games, count_songs,
                   (SELECT linked_at FROM spotify_links WHERE user_id = users.id) AS spotify
            FROM users WHERE id = $1""",
         user_id,
@@ -100,7 +102,7 @@ async def extras(db: Any, user_id: int, limit: int) -> dict[str, Any]:
             "musica_do_perfil": u["theme_song"], "titulo_da_musica": u["theme_song_title"],
             "insignias": list(u["badges"]), "selo_secreto": u["secret_badge"], "enfeites": _json(u["flair"]),
             "conquistas_no_perfil": _json(u["showcase"] or None), "efeito_do_banner": _json(u["banner_fx"] or None), "tag_de_servidor": _json(u["server_tag"]),
-            "avisar_amigos_quando_jogar": u["share_playing"], "guardar_jogos_em_comum": u["share_games"],
+            "avisar_amigos_quando_jogar": u["share_playing"], "guardar_jogos_em_comum": u["share_games"], "contar_musicas_ouvidas": u["count_songs"],
         },
         "uso_total": {
             "segundos_em_call": use["call_seconds"] if use else 0,
