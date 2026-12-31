@@ -34,6 +34,7 @@ import { UpdateBanner } from "./update-banner";
 import { GameInviteAlert, HypeAlert, StreamInviteAlert } from "./hype";
 import { ControleHost } from "./controle";
 import { NoiteAlert, NoitesView } from "./noites";
+import { PalpitaoView, PalpiteAlert } from "./palpitao";
 import { FantasyAlerts } from "./fantasy/alertas";
 import { RetroView } from "./retro";
 import { FantasyView } from "./fantasy/view";
@@ -185,7 +186,7 @@ export function Shell() {
     document.title = channel
       ? `${channel.type === "text" ? "#" : ""}${channel.name} · ${server?.name}`
       : page && server
-        ? `${page === "hall" ? "Hall da Fama" : page === "noites" ? "Noite da turma" : page === "retro" ? "Retrospectiva" : page === "fantasy" ? "Fantasy" : page === "guia" ? "Guia do servidor" : "Onde paramos"} · ${server.name}`
+        ? `${page === "hall" ? "Hall da Fama" : page === "noites" ? "Noite da turma" : page === "retro" ? "Retrospectiva" : page === "fantasy" ? "Fantasy" : page === "guia" ? "Guia do servidor" : page === "palpitao" ? "Palpitão" : "Onde paramos"} · ${server.name}`
       : dm
         ? `${dm.recipients.map((u) => u.display_name).join(", ")} · Call dos Games`
         : "Call dos Games";
@@ -202,6 +203,7 @@ export function Shell() {
   if (server && page === "noites") main = <NoitesView server={server} />;
   if (server && page === "retro") main = <RetroView server={server} />;
   if (server && page === "fantasy") main = <FantasyView server={server} />;
+  if (server && page === "palpitao") main = <PalpitaoView key={server.id} server={server} />;
   if (server && page === "guia") main = <GuideView server={server} />;
 
   const members = server && channel?.type === "text" && showMembers;
@@ -276,6 +278,7 @@ export function Shell() {
         <StreamInviteAlert />
         <ControleHost />
         <NoiteAlert />
+      <PalpiteAlert />
         <FantasyAlerts />
       </ScreenGuard>
       <ScreenGuard compact>

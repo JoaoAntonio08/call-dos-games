@@ -1062,3 +1062,36 @@ CREATE TABLE IF NOT EXISTS discord_sent (
 -- mascote do servidor: uma imagem que o app monta em partículas; quem administra troca, cada pessoa pode esconder
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS mascot_id BIGINT REFERENCES files(id) ON DELETE SET NULL;
 ALTER TABLE servers ADD COLUMN IF NOT EXISTS mascot_name TEXT NOT NULL DEFAULT '';
+
+-- Palpitão: palpites do servidor valendo fichas de brincadeira. As fichas não se compram, não se vendem e não passam de uma pessoa para outra.
+CREATE TABLE IF NOT EXISTS palpites (
+    id         BIGINT PRIMARY KEY,
+    server_id  BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    author_id  BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    question   TEXT NOT NULL,
+    options    TEXT NOT NULL,                       -- lista JSON
+    pack       TEXT NOT NULL DEFAULT '',            -- "premiacao:2027": palpites da mesma noite, com placar próprio
+    closes_at  TIMESTAMPTZ NOT NULL,
+    status     TEXT NOT NULL DEFAULT 'open',        -- open | done | void
+    winner     INT,
+    settled_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+    settled_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS palpites_server ON palpites (server_id, status, closes_at);
+CREATE TABLE IF NOT EXISTS palpite_apostas (
+    palpite_id BIGINT NOT NULL REFERENCES palpites(id) ON DELETE CASCADE,
+    user_id    BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option     INT NOT NULL,
+    fichas     INT NOT NULL CHECK (fichas > 0),
+    voltou     INT NOT NULL DEFAULT 0,              -- o que recebeu de volta quando saiu o resultado
+    PRIMARY KEY (palpite_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS palpite_apostas_user ON palpite_apostas (user_id);
+CREATE TABLE IF NOT EXISTS palpitao_fichas (
+    server_id BIGINT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+    user_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    fichas    INT NOT NULL CHECK (fichas >= 0),
+    ajuda_em  DATE,                                 -- último dia em que pegou a ajuda da casa
+    PRIMARY KEY (server_id, user_id)
+);

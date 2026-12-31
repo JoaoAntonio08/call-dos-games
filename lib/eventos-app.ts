@@ -40,7 +40,7 @@ function nthSunday(year: number, month: number, n: number): string {
 }
 
 /** 2ª quinta de dezembro, como costuma ser a noite da premiação dos jogos. Anunciaram outra data? Muda aqui e no servidor. */
-function awardsNight(year: number): string {
+export function awardsNight(year: number): string {
   const first = new Date(Date.UTC(year, 11, 1));
   return iso(addDays(first, ((11 - first.getUTCDay()) % 7) + 7));
 }

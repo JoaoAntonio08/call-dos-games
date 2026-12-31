@@ -127,7 +127,7 @@ if (typeof window !== "undefined") {
   );
 }
 
-export type ServerPage = "hall" | "lista" | "noites" | "retro" | "fantasy" | "guia";
+export type ServerPage = "hall" | "lista" | "noites" | "retro" | "fantasy" | "guia" | "palpitao";
 export type Route =
   | { kind: "home"; page?: "salvas" }
   | { kind: "dm"; id: string }
@@ -138,7 +138,7 @@ export function useRoute(): Route {
   const slug = params.slug ?? [];
   if (slug[0] === "dm" && slug[1]) return { kind: "dm", id: slug[1] };
   if (slug[0] === "s" && slug[1]) {
-    if (slug[2] === "hall" || slug[2] === "lista" || slug[2] === "noites" || slug[2] === "retro" || slug[2] === "fantasy" || slug[2] === "guia") return { kind: "server", serverId: slug[1], channelId: null, page: slug[2] };
+    if (slug[2] === "hall" || slug[2] === "lista" || slug[2] === "noites" || slug[2] === "retro" || slug[2] === "fantasy" || slug[2] === "guia" || slug[2] === "palpitao") return { kind: "server", serverId: slug[1], channelId: null, page: slug[2] };
     return { kind: "server", serverId: slug[1], channelId: slug[2] ?? null };
   }
   return slug[0] === "salvas" ? { kind: "home", page: "salvas" } : { kind: "home" };
