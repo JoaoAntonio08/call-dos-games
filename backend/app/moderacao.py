@@ -221,24 +221,37 @@ _slow_until: dict[tuple[int, int], float] = {}
 
 async def slow_gate(ch: dict, user_id: int) -> None:
     """Modo lento: uma mensagem por vez, com espera. Chamar por último, logo antes de gravar (conta a partir daqui)."""
+    left = await slow_take(ch, user_id)
+    if left > 0:
+        raise err(429, f"Modo lento: espere {int(left) + 1} s para mandar outra.")
+
+
+async def slow_take(ch: dict, user_id: int) -> float:
+    """Gasta a vez da pessoa e devolve 0; se ainda não é a vez dela, não gasta nada e devolve quantos segundos faltam."""
     wait = int(ch.get("slow_seconds") or 0)
     if not wait or ch.get("server_id") is None:
-        return
+        return 0
     from .perms import member  # noqa: PLC0415  (evita ciclo)
 
     who = await member(int(ch["server_id"]), user_id)
     if who and (who.can("fixar") or who.can("moderar_voz")):  # dono, admins e quem modera não esperam
-        return
+        return 0
     now = time.monotonic()
     key = (int(ch["id"]), user_id)
     # sem await daqui para baixo: duas mensagens ao mesmo tempo não passam juntas. O tempo escolhido agora vale para quem já esperava
     left = min(_slow_until.get(key, 0.0) - now, wait)
     if left > 0:
-        raise err(429, f"Modo lento: espere {int(left) + 1} s para mandar outra.")
+        return left
     if len(_slow_until) > 5000:
         for k in [k for k, t in _slow_until.items() if t <= now]:
             del _slow_until[k]
     _slow_until[key] = now + wait
+    return 0
+
+
+def slow_free(ch: dict, user_id: int) -> None:
+    """Devolve a vez: a mensagem acabou não saindo."""
+    _slow_until.pop((int(ch["id"]), user_id), None)
 
 
 async def check_text(ch: dict, user_id: int, content: str) -> None:

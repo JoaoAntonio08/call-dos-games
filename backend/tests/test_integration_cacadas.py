@@ -124,3 +124,38 @@ async def test_hunt(monkeypatch):
             assert (await client.patch("/me", headers=h[0], json={"flair": {"deco": "portas"}})).json()["flair"]["deco"] == "portas"
             assert (await client.patch("/me", headers=h[1], json={"flair": {"deco": "portas"}})).status_code == 400
             await settle()
+
+            # falhou ao gravar o prêmio: o terceiro item também não fica, e clicar de novo entrega os dois
+            db = core.pool()
+            u2 = int((await client.get("/me", headers=h[1])).json()["id"])
+
+            async def codes():
+                return {r["code"].split(":")[1] for r in await db.fetch("SELECT code FROM user_secrets WHERE user_id = $1 AND code LIKE '%-2027'", u2)} & {
+                    "anel-2027", "sotao-2027", "caco-2027", "portas-2027"}
+
+            for x in ("anel", "sotao"):
+                assert (await client.post("/me/caca", headers=h[1], json={"id": x})).json() == {"new": True}
+            await db.execute("""CREATE FUNCTION quebra_portas() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                IF NEW.code LIKE '%portas-2027' THEN RAISE EXCEPTION 'falha de teste'; END IF; RETURN NEW; END $$""")
+            await db.execute("CREATE TRIGGER quebra_portas BEFORE INSERT ON user_secrets FOR EACH ROW EXECUTE FUNCTION quebra_portas()")
+            try:
+                assert (await client.post("/me/caca", headers=h[1], json={"id": "caco"})).status_code == 500
+            finally:
+                await db.execute("DROP FUNCTION quebra_portas CASCADE")
+            assert await codes() == {"anel-2027", "sotao-2027"}
+            assert (await client.get("/me/caca", headers=h[1])).json()["hidden"] == ["caco"]
+            assert (await client.post("/me/caca", headers=h[1], json={"id": "caco"})).json() == {"new": True}
+            assert "portas-2027" in await codes()
+
+            # os dois últimos itens ao mesmo tempo
+            await db.execute("DELETE FROM user_secrets WHERE user_id = $1 AND code <> ALL($2::text[])", u2, ["caca:anel-2027"])
+            await asyncio.gather(*(client.post("/me/caca", headers=h[1], json={"id": x}) for x in ("sotao", "caco")))
+            assert "portas-2027" in await codes()
+
+            # já tinha os três antes da noite: abrir o app entrega, uma vez só
+            await db.execute("DELETE FROM user_secrets WHERE user_id = $1 AND code LIKE '%portas-2027'", u2)
+            cards.clear()
+            for _ in range(2):
+                assert (await client.get("/me/caca", headers=h[1])).json() == {"hidden": []}
+            assert "portas-2027" in await codes() and [c["caca"] for c in cards] == ["portas"]
+            await settle()

@@ -35,6 +35,12 @@ let kept: Kept[] = [];
 let bytes = 0;
 let askKey: (() => void) | null = null;
 let told = false;
+/** muda a cada recomeço, a pedido do app: o que foi guardado numa geração nunca é entregue a outra */
+let gen = 0;
+/** se o app já sabe que dá para clipar */
+let usable = false;
+/** quadros que passaram por aqui, guardados ou não: o app compara com o que a conexão recebeu */
+let seen = 0;
 const now = () => performance.timeOrigin + performance.now();
 
 function trim(at: number) {
@@ -52,10 +58,21 @@ function trim(at: number) {
 function clear() {
   kept = [];
   bytes = 0;
+  tell();
+}
+/** só dá para clipar com um quadro inteiro na frente e pelo menos 1 s de vídeo depois dele */
+function tell() {
+  const ok = kept.length > 1 && kept[0].key && kept[kept.length - 1].at - kept[0].at >= 1000;
+  if (ok === usable) return;
+  usable = ok;
+  ctx.postMessage({ kind: "ready", gen, ok });
 }
 
 ctx.onrtctransform = ({ transformer }) => {
   clear();
+  // quem transmite e não consegue pedir um quadro inteiro (Chrome e Edge de hoje) não teria onde começar o clipe.
+  // O vídeo continua passando por aqui até o app desligar isto
+  if (transformer.options.side === "sender" && !transformer.generateKeyFrame) ctx.postMessage({ kind: "no" });
   let lastKey = 0;
   let asked = 0;
   const wait = KEY_EVERY + Math.random() * 4000; // cada pessoa num instante: o primeiro pedido serve para todas
@@ -68,6 +85,7 @@ ctx.onrtctransform = ({ transformer }) => {
     .pipeThrough(
       new TransformStream<Frame, Frame>({
         transform(f, out) {
+          seen++;
           try {
             const meta = f.getMetadata();
             if (!told && meta.mimeType) {
@@ -81,6 +99,7 @@ ctx.onrtctransform = ({ transformer }) => {
               kept.push({ data: f.data.slice(0), key, at, rtp: meta.rtpTimestamp ?? null });
               bytes += f.data.byteLength;
               if (key || bytes > MAX_BYTES) trim(at);
+              if (!usable) tell();
             }
             if (at - lastKey > (kept.length ? wait : 1500) && at - asked > 3000) askKey?.();
           } catch {
@@ -95,12 +114,18 @@ ctx.onrtctransform = ({ transformer }) => {
 };
 
 ctx.onmessage = (e) => {
-  const m = e.data as { kind: "reset" } | { kind: "take"; id: number };
+  const m = e.data as { kind: "reset"; gen: number } | { kind: "count" } | { kind: "take"; id: number };
+  if (m.kind === "count") {
+    ctx.postMessage({ kind: "count", seen });
+    return;
+  }
   if (m.kind === "reset") {
+    gen = m.gen;
+    usable = false;
     clear();
     askKey?.();
     return;
   }
   const list = kept.map((k) => ({ ...k, data: k.data.slice(0) }));
-  ctx.postMessage({ kind: "taken", id: m.id, list, at: now() }, list.map((k) => k.data));
+  ctx.postMessage({ kind: "taken", id: m.id, gen, list, at: now() }, list.map((k) => k.data));
 };

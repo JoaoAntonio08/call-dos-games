@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from ..core import Auth, CurrentUser, err, new_id, parse_id, pool, sid
-from ..moderacao import check_text, slow_gate
+from ..moderacao import check_text, slow_free, slow_gate, slow_take
 from ..perms import member as perms_member
 from . import avisos_mensagem
 from .messages import MAX_LEN, emit, fetch_messages, message_by_id, persist_message, post_message, require_channel
@@ -275,7 +275,6 @@ async def schedule_message(channel_id: str, body: ScheduleIn, me: Auth = Current
     await check_text(ch, me.id, content)
     if await pool().fetchval("SELECT count(*) FROM scheduled_messages WHERE author_id = $1", me.id) >= MAX_SCHEDULED:
         raise err(400, f"Você já tem {MAX_SCHEDULED} mensagens agendadas.")
-    await slow_gate(ch, me.id)  # agendar várias não é atalho para fugir do modo lento
     row = await pool().fetchrow(
         "INSERT INTO scheduled_messages (id, channel_id, author_id, content, send_at) VALUES ($1, $2, $3, $4, $5) RETURNING *",
         new_id(), cid, me.id, content, when,
@@ -300,7 +299,7 @@ async def cancel_scheduled(scheduled_id: str, me: Auth = CurrentUser) -> dict:
 
 async def _deliver_scheduled(row: Any) -> bool:
     """Grava a mensagem e tira a agendada da fila na mesma transação: ou as duas coisas, ou nenhuma.
-    False = recusada de vez (sem acesso, castigo, AutoMod) ou cancelada nesse meio-tempo."""
+    False = recusada de vez (sem acesso, castigo, AutoMod), cancelada nesse meio-tempo ou à espera do modo lento."""
     mid = new_id()
     try:
         ch = await require_channel(row["author_id"], row["channel_id"])
@@ -312,11 +311,25 @@ async def _deliver_scheduled(row: Any) -> bool:
         if e.status_code >= 500:
             raise
         allowed = False
-    async with pool().acquire() as con, con.transaction():
-        gone = await con.fetchval("DELETE FROM scheduled_messages WHERE id = $1 RETURNING id", row["id"])
-        if gone is None or not allowed:
+    if allowed:
+        # o modo lento vale na hora de sair: várias agendadas para o mesmo minuto saem uma por vez
+        left = await slow_take(ch, row["author_id"])
+        if left > 0:
+            await pool().execute(
+                "UPDATE scheduled_messages SET tries = GREATEST(tries - 1, 0), retry_at = now() + $2 * interval '1 second' WHERE id = $1", row["id"], float(left),
+            )
             return False
-        await persist_message(con, mid, row["channel_id"], row["author_id"], row["content"])
+    saved = False
+    try:
+        async with pool().acquire() as con, con.transaction():
+            gone = await con.fetchval("DELETE FROM scheduled_messages WHERE id = $1 RETURNING id", row["id"])
+            if gone is None or not allowed:
+                return False
+            await persist_message(con, mid, row["channel_id"], row["author_id"], row["content"])
+        saved = True
+    finally:
+        if allowed and not saved:
+            slow_free(ch, row["author_id"])
     try:
         msg = await message_by_id(mid, row["author_id"])
         if msg:

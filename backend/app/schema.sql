@@ -397,6 +397,10 @@ CREATE TABLE IF NOT EXISTS server_events (
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS server_events_server ON server_events (server_id, starts_at);
+-- Noite da Mudança: uma por servidor. Se um teste antigo deixou duas, a mais nova vira noite comum (nada é apagado)
+UPDATE server_events e SET activity = '' WHERE activity = 'mudanca'
+    AND EXISTS (SELECT 1 FROM server_events o WHERE o.server_id = e.server_id AND o.activity = 'mudanca' AND o.id < e.id);
+CREATE UNIQUE INDEX IF NOT EXISTS server_events_one_move ON server_events (server_id) WHERE activity = 'mudanca';
 CREATE TABLE IF NOT EXISTS event_rsvps (
     event_id BIGINT NOT NULL REFERENCES server_events(id) ON DELETE CASCADE,
     user_id  BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

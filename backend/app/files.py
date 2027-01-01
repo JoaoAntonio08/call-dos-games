@@ -295,6 +295,25 @@ async def upload_attachment(file: UploadFile, clip: bool = False, me: Auth = Cur
     return await save_upload(file, "attachment", me.id, clip=clip)
 
 
+@router.delete("/files/{file_id}")
+async def discard_upload(file_id: str, me: Auth = CurrentUser) -> dict[str, bool]:
+    """Desistiu do anexo que acabou de subir (ex.: o clipe que perdeu o acordo da call). Só o próprio, e só se nenhuma
+    mensagem usa: apagar o que já foi publicado é assunto de apagar a mensagem."""
+    fid = parse_id(file_id)
+    gone = await pool().fetchrow(
+        """DELETE FROM files WHERE id = $1 AND owner_id = $2 AND kind = 'attachment' AND created_at > now() - interval '1 hour'
+             AND NOT EXISTS (SELECT 1 FROM messages WHERE attachments @> $3::jsonb OR embeds @> $4::jsonb OR embeds @> $5::jsonb)
+           RETURNING path, still_path""",
+        fid, me.id, json.dumps([{"id": sid(fid)}]), json.dumps([{"image": {"file_id": sid(fid)}}]), json.dumps([{"thumbnail": {"file_id": sid(fid)}}]),
+    )
+    if not gone:
+        raise err(404, "Arquivo não encontrado.")
+    for rel in (gone["path"], gone["still_path"]):
+        if rel:
+            (settings.upload_dir / rel).unlink(missing_ok=True)
+    return {"ok": True}
+
+
 async def _serve(file_id: str, still: bool, me: Auth | None) -> FileResponse:
     row = await pool().fetchrow(
         "SELECT id, owner_id, kind, mime, path, still_path, name FROM files WHERE id = $1", parse_id(file_id)
