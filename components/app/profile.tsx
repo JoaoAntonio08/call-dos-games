@@ -300,8 +300,12 @@ export function CardBanner({ user: u, height }: { user: User; height: number }) 
 
 /**
  * Tema musical: um trecho de até 1 minuto do YouTube, tocado só aqui, enquanto o cartão está aberto.
- * Quem não quer ouvir desliga em Voz e vídeo > Sons; o volume é o mesmo dos sons de entrada.
+ * Quem não quer ouvir desliga em Voz e vídeo > Sons; o volume acompanha o dos sons de entrada, bem mais baixo.
  */
+// música pronta do YouTube sai muito mais alta que um som de entrada: toca ao fundo, sem dar susto em quem abre o perfil
+const SONG_LEVEL = 0.3;
+const songVolume = (joinVolume: number) => Math.round(joinVolume * SONG_LEVEL * 100);
+
 type ThemeSongProps = {
   song: { video_id: string; start: number; title: string };
   autoplay?: boolean;
@@ -314,13 +318,13 @@ export function ThemeSong(props: ThemeSongProps) {
 }
 
 function ThemeSongPlayer({ song, autoplay = true, joinVolume }: ThemeSongProps & { joinVolume: number }) {
-  const volume = useRef(Math.round(joinVolume * 100));
+  const volume = useRef(songVolume(joinVolume));
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
   const [playing, setPlaying] = useState(false);
   const [wanted, setWanted] = useState(autoplay);
   useEffect(() => {
-    volume.current = Math.round(joinVolume * 100);
+    volume.current = songVolume(joinVolume);
   }, [joinVolume]);
   useEffect(() => {
     if (!wanted || !host.current) return;

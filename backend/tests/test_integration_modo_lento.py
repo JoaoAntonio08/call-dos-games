@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -70,5 +71,43 @@ async def test_slow_mode():
             moderacao._slow_until.clear()
             assert (await say(1)).status_code == 200
             assert (await say(1)).status_code == 429
+
+            # agendadas: agendar não gasta a vez, mas na hora de sair o intervalo vale igual
+            from app.routes import chat_extra
+
+            await slow(0, 60)
+            moderacao._slow_until.clear()
+            when = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+            for c in ("primeira", "segunda"):
+                assert (await client.post(f"/channels/{text}/scheduled", headers=h[1], json={"content": c, "send_at": when})).status_code == 200
+
+            async def out():
+                rows = await db.fetch("SELECT content FROM messages WHERE channel_id = $1 AND content IN ('primeira', 'segunda') ORDER BY id", int(text))
+                return [r["content"] for r in rows]
+
+            await db.execute("UPDATE scheduled_messages SET send_at = now() - interval '1 second' WHERE author_id = $1", b)
+            assert await chat_extra.send_due() == 1 and len(await out()) == 1
+            left = await db.fetchrow("SELECT tries, EXTRACT(EPOCH FROM retry_at - now())::float AS secs FROM scheduled_messages WHERE author_id = $1", b)
+            assert left["tries"] == 0 and 50 < left["secs"] <= 61, "volta para a fila pelo tempo que falta"
+            assert (await say(1)).status_code == 429, "a agendada que saiu também gasta a vez"
+            assert await chat_extra.send_due() == 0
+
+            # a gravação falhou: a vez volta, e a mensagem continua na fila
+            moderacao._slow_until.clear()
+            await db.execute("UPDATE scheduled_messages SET retry_at = NULL WHERE author_id = $1", b)
+            real = chat_extra.persist_message
+
+            async def boom(*_a, **_k):
+                raise RuntimeError("banco caiu")
+
+            chat_extra.persist_message = boom
+            try:
+                assert await chat_extra.send_due() == 0
+            finally:
+                chat_extra.persist_message = real
+            assert not moderacao._slow_until and len(await out()) == 1
+            await db.execute("UPDATE scheduled_messages SET retry_at = NULL WHERE author_id = $1", b)
+            assert await chat_extra.send_due() == 1 and sorted(await out()) == ["primeira", "segunda"]
+
             await slow(0, 0)
             assert [(await say(1)).status_code for _ in range(2)] == [200] * 2

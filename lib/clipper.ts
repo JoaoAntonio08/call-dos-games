@@ -155,14 +155,15 @@ export function useClipper({
     const sound = dest?.stream.getAudioTracks()[0];
     if (!enabled || !videoTrack || !p || !sound) return;
     const giveUp = () => setHeavy(videoTrack.id);
-    const l = startLight(p.pipe, p.side, sound, giveUp);
+    // o botão de clipar só aparece quando já tem vídeo guardado que preste
+    const l = startLight(p.pipe, p.side, sound, setReady, giveUp);
     if (!l) {
       giveUp();
       return;
     }
     lightRef.current = l;
     bufferRef.current = { epoch: bufferRef.current.epoch + 1, key: lightKey.current };
-    setReady(true);
+    setReady(false);
     return () => {
       l.stop();
       lightRef.current = null;
@@ -175,6 +176,7 @@ export function useClipper({
     lightKey.current = resetKey;
     if (!lightRef.current) return;
     lightRef.current.reset();
+    setReady(false);
     bufferRef.current = { epoch: bufferRef.current.epoch + 1, key: resetKey };
   }, [resetKey]);
 
@@ -254,11 +256,14 @@ export function useClipper({
 
   const clip = useCallback(async (): Promise<ClipResult | null> => {
     const light = lightRef.current;
+    const { epoch } = bufferRef.current;
+    // recomeçou no meio (alguém entrou, saiu ou mudou de ideia): o que foi pedido não vale mais
+    const same = () => bufferRef.current.epoch === epoch;
     if (light) {
       setBusy(true);
       const r = await light.take().catch(() => null);
       setBusy(false);
-      return r && { ...r, ext: "mp4", kind: "video" };
+      return r && same() ? { ...r, ext: "mp4", kind: "video" } : null;
     }
     const fmt = format;
     const slot = slotsRef.current.filter((s) => s.rec?.state === "recording").sort((a, b) => a.startedAt - b.startedAt)[0];
@@ -271,7 +276,7 @@ export function useClipper({
       slot.rec!.stop();
     });
     setBusy(false);
-    return blob && blob.size > 0 ? { blob, ext: fmt.ext, seconds, kind } : null;
+    return blob && blob.size > 0 && same() ? { blob, ext: fmt.ext, seconds, kind } : null;
   }, [format, kind]);
 
   /** o buffer que está gravando agora: `key` é o resetKey com que ele começou (null se parado) */

@@ -15,6 +15,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import asyncpg
 from fastapi import APIRouter
 from pydantic import BaseModel
 
@@ -94,10 +95,28 @@ async def _one_move(server_id: int, activity: str, event_id: int = 0) -> None:
     """A mudança é uma só: não marca a segunda, nem outra depois que já aconteceu."""
     if activity != "mudanca":
         return
+    # nesta ordem: a noite que termina grava os fundadores e só depois sai da lista, então uma das duas sempre aparece.
+    # Dois pedidos juntos passam os dois por aqui; quem barra o segundo é o índice server_events_one_move
+    if await pool().fetchval("SELECT 1 FROM server_events WHERE server_id = $1 AND activity = 'mudanca' AND id <> $2", server_id, event_id):
+        raise _taken()
     if await pool().fetchval("SELECT 1 FROM server_founders WHERE server_id = $1 LIMIT 1", server_id):
         raise err(409, "A Noite da Mudança desta casa já aconteceu.")
-    if await pool().fetchval("SELECT 1 FROM server_events WHERE server_id = $1 AND activity = 'mudanca' AND id <> $2", server_id, event_id):
-        raise err(409, "Já tem uma Noite da Mudança marcada.")
+
+
+def _taken() -> Exception:
+    return err(409, "Já tem uma Noite da Mudança marcada.")
+
+
+async def _same_move(server_id: int, user_id: int, v: dict, voice: int | None, text: int | None) -> Any:
+    """O mesmo pedido de novo (clique duplo, internet que caiu antes da resposta): devolve a noite que já foi criada."""
+    if v["activity"] != "mudanca":
+        return None
+    return await pool().fetchrow(
+        """SELECT * FROM server_events WHERE server_id = $1 AND activity = 'mudanca' AND created_by = $2 AND title = $3 AND description = $4
+               AND starts_at = $5 AND duration_min = $6 AND voice_channel_id IS NOT DISTINCT FROM $7::bigint AND text_channel_id IS NOT DISTINCT FROM $8::bigint
+               AND media_url = $9 AND remind_min = $10""",
+        server_id, user_id, v["title"], v["description"], v["starts_at"], v["duration_min"], voice, text, v["media_url"], v["remind_min"],
+    )
 
 
 async def _event_out(r: Any, viewer: int) -> dict:
@@ -166,22 +185,30 @@ async def list_events(server_id: str, me: Auth = CurrentUser) -> dict:
 async def create_event(server_id: str, body: EventIn, me: Auth = CurrentUser) -> dict:
     s = parse_id(server_id)
     await require_admin(s, me.id)
+    v = _clean(body)
+    voice, text = await _channels_ok(s, body)
+    if again := await _same_move(s, me.id, v, voice, text):
+        return await _event_out(again, me.id)
     if await pool().fetchval("SELECT count(*) FROM server_events WHERE server_id = $1", s) >= 20:
         raise err(400, "Já tem noites demais marcadas (máximo 20).")
-    v = _clean(body)
     if v["starts_at"] + timedelta(minutes=v["duration_min"]) < datetime.now(timezone.utc):
         raise err(400, "Esse horário já passou.")
     await _one_move(s, v["activity"])
-    voice, text = await _channels_ok(s, body)
     eid = new_id()
-    r = await pool().fetchrow(
-        """INSERT INTO server_events (id, server_id, title, description, starts_at, duration_min, weekly, voice_channel_id, text_channel_id,
-                                      activity, media_url, remind_min, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *""",
-        eid, s, v["title"], v["description"], v["starts_at"], v["duration_min"], v["weekly"], voice, text,
-        v["activity"], v["media_url"], v["remind_min"], me.id,
-    )
-    await pool().execute("INSERT INTO event_rsvps (event_id, user_id, status) VALUES ($1, $2, 'vou') ON CONFLICT DO NOTHING", eid, me.id)
+    try:
+        async with pool().acquire() as con, con.transaction():
+            r = await con.fetchrow(
+                """INSERT INTO server_events (id, server_id, title, description, starts_at, duration_min, weekly, voice_channel_id, text_channel_id,
+                                              activity, media_url, remind_min, created_by)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *""",
+                eid, s, v["title"], v["description"], v["starts_at"], v["duration_min"], v["weekly"], voice, text,
+                v["activity"], v["media_url"], v["remind_min"], me.id,
+            )
+            await con.execute("INSERT INTO event_rsvps (event_id, user_id, status) VALUES ($1, $2, 'vou') ON CONFLICT DO NOTHING", eid, me.id)
+    except asyncpg.UniqueViolationError:
+        if again := await _same_move(s, me.id, v, voice, text):
+            return await _event_out(again, me.id)
+        raise _taken()
     await _changed(s)
     return await _event_out(r, me.id)
 
@@ -192,11 +219,16 @@ async def update_event(event_id: str, body: EventIn, me: Auth = CurrentUser) -> 
     v = _clean(body)
     await _one_move(old["server_id"], v["activity"], old["id"])
     voice, text = await _channels_ok(old["server_id"], body)
-    r = await pool().fetchrow(
-        """UPDATE server_events SET title=$2, description=$3, starts_at=$4, duration_min=$5, weekly=$6, voice_channel_id=$7,
-               text_channel_id=$8, activity=$9, media_url=$10, remind_min=$11 WHERE id = $1 RETURNING *""",
-        old["id"], v["title"], v["description"], v["starts_at"], v["duration_min"], v["weekly"], voice, text, v["activity"], v["media_url"], v["remind_min"],
-    )
+    try:
+        r = await pool().fetchrow(
+            """UPDATE server_events SET title=$2, description=$3, starts_at=$4, duration_min=$5, weekly=$6, voice_channel_id=$7,
+                   text_channel_id=$8, activity=$9, media_url=$10, remind_min=$11 WHERE id = $1 RETURNING *""",
+            old["id"], v["title"], v["description"], v["starts_at"], v["duration_min"], v["weekly"], voice, text, v["activity"], v["media_url"], v["remind_min"],
+        )
+    except asyncpg.UniqueViolationError:
+        raise _taken()
+    if r is None:  # apagada, ou terminou, enquanto a pessoa editava
+        raise err(404, "Noite não encontrada.")
     await _changed(old["server_id"])
     return await _event_out(r, me.id)
 

@@ -36,12 +36,17 @@ async def log_play(server_id: int | None, channel_id: int, video_id: str, title:
     # quem está na call ouvindo e deixou contar as próprias músicas (ninguém mais vê essa conta)
     ears = [u for u, st in hub.voice.get(channel_id, {}).items() if not st.get("deaf")]
     if ears:
-        await pool().execute(
-            """INSERT INTO music_heard (user_id, server_id, month, video_id, title, author)
-               SELECT id, $2, $3, $4, $5, $6 FROM users WHERE id = ANY($1::bigint[]) AND count_songs ORDER BY id
-               ON CONFLICT (user_id, server_id, month, video_id) DO UPDATE SET n = music_heard.n + 1, title = EXCLUDED.title""",
-            ears, server_id, month_range(None)[0], video_id, (title or "")[:200], (author or "")[:100],
-        )
+        async with pool().acquire() as con, con.transaction():
+            # a trava na linha da pessoa põe esta conta e o "desligar" (que apaga tudo) em fila: se ela desligou
+            # primeiro, a linha volta já desligada e não conta; se a conta veio primeiro, o apagar leva junto
+            on = [r["id"] for r in await con.fetch("SELECT id FROM users WHERE id = ANY($1::bigint[]) AND count_songs ORDER BY id FOR SHARE", ears)]
+            if on:
+                await con.execute(
+                    """INSERT INTO music_heard (user_id, server_id, month, video_id, title, author)
+                       SELECT u, $2, $3, $4, $5, $6 FROM unnest($1::bigint[]) AS u ORDER BY u
+                       ON CONFLICT (user_id, server_id, month, video_id) DO UPDATE SET n = music_heard.n + 1, title = EXCLUDED.title""",
+                    on, server_id, month_range(None)[0], video_id, (title or "")[:200], (author or "")[:100],
+                )
 
 
 MUSIC_LOG_DAYS = 400  # a retrospectiva olha meses; o jogo, até 1 ano
@@ -230,7 +235,7 @@ async def retrospective(server_id: str, mes: str | None = None, me: Auth = Curre
     counting = await pool().fetchval("SELECT count_songs FROM users WHERE id = $1", me.id)
     heard = await pool().fetch(
         "SELECT video_id, title, author, n FROM music_heard WHERE user_id = $1 AND server_id = $2 AND month = $3 ORDER BY n DESC, video_id LIMIT 5", me.id, srv, month,
-    )
+    ) if counting else []
 
     return {
         "month": month,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -38,11 +39,22 @@ async def test_noite_da_mudanca():
             voice = next(c["id"] for c in s["channels"] if c["type"] == "voice")
             body = {"title": "Noite da Mudança", "starts_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
                     "weekly": True, "voice_channel_id": voice, "activity": "mudanca"}
-            r = await client.post(f"/servers/{srv}/noites", headers=h[0], json=body)
-            assert r.status_code == 200, r.text
-            ev = r.json()
+            # dois cliques juntos (ou a internet repetindo o pedido) criam uma noite só, e os dois recebem a mesma
+            rs = await asyncio.gather(*(client.post(f"/servers/{srv}/noites", headers=h[0], json=body) for _ in range(4)))
+            assert [r.status_code for r in rs] == [200] * 4, [r.text for r in rs]
+            assert len({r.json()["id"] for r in rs}) == 1
+            assert await db.fetchval("SELECT count(*) FROM server_events WHERE server_id = $1", srv) == 1
+            ev = rs[0].json()
             assert ev["weekly"] is False, "a mudança não se repete"
-            assert (await client.post(f"/servers/{srv}/noites", headers=h[0], json=body)).status_code == 409
+            assert (await client.post(f"/servers/{srv}/noites", headers=h[0], json={**body, "title": "Outra"})).status_code == 409
+            # duas diferentes ao mesmo tempo, e uma noite comum virando mudança: também só cabe uma
+            s2 = (await client.post("/servers", headers=h[0], json={"name": "Nova 2"})).json()
+            two = {**body, "voice_channel_id": next(c["id"] for c in s2["channels"] if c["type"] == "voice")}
+            s2 = s2["id"]
+            rs = await asyncio.gather(*(client.post(f"/servers/{s2}/noites", headers=h[0], json={**two, "title": t}) for t in ("Uma", "Duas", "Três")))
+            assert sorted(r.status_code for r in rs) == [200, 409, 409]
+            comum = (await client.post(f"/servers/{s2}/noites", headers=h[0], json={**two, "activity": ""})).json()["id"]
+            assert (await client.patch(f"/noites/{comum}", headers=h[0], json=two)).status_code == 409
             assert (await client.patch(f"/noites/{ev['id']}", headers=h[0], json={**body, "title": "Mudança"})).status_code == 200
 
             # a noite passou: o 1 ficou, o 2 só deu uma olhada
