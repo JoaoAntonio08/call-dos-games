@@ -47,6 +47,21 @@ async def test_noite_da_mudanca():
             ev = rs[0].json()
             assert ev["weekly"] is False, "a mudança não se repete"
             assert (await client.post(f"/servers/{srv}/noites", headers=h[0], json={**body, "title": "Outra"})).status_code == 409
+            # o gêmeo gravou logo depois da primeira conferência: ainda recebe a mesma noite
+            from app.routes import noites
+
+            same, calls = noites._same_move, []
+
+            async def late(*a):
+                calls.append(1)
+                return None if len(calls) == 1 else await same(*a)
+
+            noites._same_move = late
+            try:
+                r = await client.post(f"/servers/{srv}/noites", headers=h[0], json=body)
+            finally:
+                noites._same_move = same
+            assert r.status_code == 200 and r.json()["id"] == ev["id"] and len(calls) == 2
             # duas diferentes ao mesmo tempo, e uma noite comum virando mudança: também só cabe uma
             s2 = (await client.post("/servers", headers=h[0], json={"name": "Nova 2"})).json()
             two = {**body, "voice_channel_id": next(c["id"] for c in s2["channels"] if c["type"] == "voice")}

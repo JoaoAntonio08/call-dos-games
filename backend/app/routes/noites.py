@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..core import Auth, CurrentUser, env, err, new_id, parse_id, pool, sid
@@ -193,7 +193,13 @@ async def create_event(server_id: str, body: EventIn, me: Auth = CurrentUser) ->
         raise err(400, "Já tem noites demais marcadas (máximo 20).")
     if v["starts_at"] + timedelta(minutes=v["duration_min"]) < datetime.now(timezone.utc):
         raise err(400, "Esse horário já passou.")
-    await _one_move(s, v["activity"])
+    try:
+        await _one_move(s, v["activity"])
+    except HTTPException:
+        # o pedido gêmeo gravou entre a primeira conferência e esta
+        if again := await _same_move(s, me.id, v, voice, text):
+            return await _event_out(again, me.id)
+        raise
     eid = new_id()
     try:
         async with pool().acquire() as con, con.transaction():
