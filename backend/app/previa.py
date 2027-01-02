@@ -22,6 +22,7 @@ from fastapi import HTTPException, UploadFile
 from PIL import Image
 
 from .core import env, pool, settings
+from .descarte import drop_unused
 from .outbound import get_public_https
 
 Picture = tuple[bytes, str, int, int]
@@ -284,17 +285,9 @@ async def _stored(card: dict) -> bool:
 async def _drop(embeds: Any) -> None:
     """Apaga as imagens destes cartões que nenhuma mensagem usa mais (a encaminhada continua com a dela)."""
     for fid in dict.fromkeys(_files(embeds)):
-        gone = await pool().fetchrow(
-            """DELETE FROM files WHERE id = $1 AND kind = 'attachment'
-                 AND NOT EXISTS (SELECT 1 FROM messages WHERE embeds @> $2::jsonb OR embeds @> $3::jsonb) RETURNING path, still_path""",
-            fid, json.dumps([{"image": {"file_id": str(fid)}}]), json.dumps([{"thumbnail": {"file_id": str(fid)}}]),
-        )
-        if gone:
+        if await drop_unused(fid):
             for url in [u for u, (_, c) in _cache.items() if c and fid in _files([c])]:
                 _cache.pop(url, None)
-        for rel in (gone["path"], gone["still_path"]) if gone else ():
-            if rel:
-                (settings.upload_dir / rel).unlink(missing_ok=True)
 
 
 async def forget(embeds: Any) -> None:

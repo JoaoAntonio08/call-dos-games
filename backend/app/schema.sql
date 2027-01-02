@@ -17,6 +17,19 @@ CREATE TABLE IF NOT EXISTS files (
 ALTER TABLE files ADD COLUMN IF NOT EXISTS stored_size BIGINT;
 UPDATE files SET stored_size = size WHERE stored_size IS NULL;
 ALTER TABLE files ALTER COLUMN stored_size SET NOT NULL;
+-- clipe da call que subiu e ainda não foi publicado: só sai com o passe (app/clipes.py)
+ALTER TABLE files ADD COLUMN IF NOT EXISTS clip BOOLEAN NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS files_clip_pending ON files (created_at) WHERE clip;
+-- arquivos apagados que ainda estão no disco: contam na cota até saírem de verdade (app/descarte.py)
+CREATE TABLE IF NOT EXISTS file_removals (
+    id          BIGINT PRIMARY KEY,
+    owner_id    BIGINT,
+    path        TEXT NOT NULL,
+    still_path  TEXT,
+    stored_size BIGINT NOT NULL,
+    tries       INT NOT NULL DEFAULT 0,
+    retry_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 CREATE TABLE IF NOT EXISTS users (
     id             BIGINT PRIMARY KEY,

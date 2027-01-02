@@ -7,7 +7,7 @@ import { api, upload } from "./api";
 import { gateway, loadQueue, nameInChannel, setQueue, useNameInChannel, useStore } from "./store";
 import { OWN_AUDIO_OFF, RESOLUTIONS, useCall, type Call, type PeerMeta, type ResolutionId } from "./use-call";
 import { useYouTubeSync } from "./use-youtube-sync";
-import { CLIP_DROPPED, clipConsentKey } from "./clipe-acordo";
+import { CLIP_DROPPED, clipConsentKey, type ClipPass } from "./clipe-acordo";
 import { useClipper } from "./clipper";
 import { useLaughDetector } from "./laugh";
 import { ask, toast } from "./ui";
@@ -987,7 +987,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const clipperClip = clipper.clip;
   const clipperBuffer = clipper.buffer;
   const sharerName = sharer ? (sharer.isLocal ? myName : nameInChannel(channelId, sharer.identity, sharer.name)) : useOwn ? myName : undefined;
-  const saveClip = useCallback(async (label?: string, allowed?: () => boolean) => {
+  const saveClip = useCallback(async (label?: string, allowed?: () => boolean, given?: ClipPass) => {
     if (!channelId) return;
     // o clipe só vale se, do pedido até sair, a call, a turma e o acordo forem os mesmos. Lê direto da fonte, sem
     // esperar a tela redesenhar. (Se o buffer recomeçar com o clipe ainda sendo montado, clipperClip já devolve null;
@@ -996,8 +996,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const turn = consentTurn.current;
     const valid = () =>
       clipChannel.current === channelId && key !== null && turn === consentTurn.current && key === clipConsentKey(useStore.getState(), channelId) && (allowed?.() ?? true);
-    const res = valid() ? await clipperClip() : null;
-    if (!res) {
+    // o servidor confere a mesma coisa na hora de gravar. O passe tem que ser do mesmo acordo deste buffer: se alguém
+    // mudou de ideia e o aviso ainda não chegou aqui, a chave vem diferente
+    const pass = valid() ? (given ?? (await api<ClipPass>("/voice/clipe", { json: { channel_id: channelId } }).catch(() => null))) : null;
+    const res = pass && pass.key === key && valid() ? await clipperClip() : null;
+    if (!pass || !res) {
       toast("Não deu para clipar agora. Tenta de novo em alguns segundos.");
       return;
     }
@@ -1018,10 +1021,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const file = new File([res.blob], `clipe-${stamp}.${res.ext}`, { type: res.blob.type });
     toast(`Salvando clipe de ${res.seconds}s…`);
     try {
-      const up = await upload<Attachment>("/files?clip=1", file);
+      const up = await upload<Attachment>(`/files?clip=1&ticket=${encodeURIComponent(pass.ticket)}`, file);
+      const discard = () => void api(`/files/${up.id}`, { method: "DELETE" }).catch(() => {});
       if (!valid()) {
         // o envio demorou e alguém entrou, saiu ou mudou de ideia: não publica, e o arquivo sai do servidor
-        void api(`/files/${up.id}`, { method: "DELETE" }).catch(() => {});
+        discard();
         toast(CLIP_DROPPED);
         return;
       }
@@ -1034,6 +1038,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
               : `🎬 Clipe${sharerName ? ` da tela de ${sharerName}` : ""}${voiceName ? ` na ${voiceName}` : ""}`),
           attachment_ids: [up.id],
         },
+      }).catch((e) => {
+        // recusado (a call mudou no último instante, por exemplo): o arquivo não fica para trás
+        discard();
+        throw e;
       });
       toast(server ? `Clipe salvo no #${target.name}.` : "Clipe salvo na conversa.");
       // no app de Windows o atalho funciona com o jogo na frente: o sininho avisa que salvou
@@ -1091,7 +1099,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       return prefsRef.current.laughOk && members.length >= 2 && members.every((m) => m.laugh) && !(st.discordVoice[cid]?.length ?? 0);
     };
     const onClipIt = (e: Event) => {
-      const cid = (e as CustomEvent<{ channel_id: string }>).detail?.channel_id;
+      const d = (e as CustomEvent<{ channel_id: string } & ClipPass>).detail;
+      const cid = d?.channel_id;
       if (!cid || cid !== channelId) return;
       if (laughTimer.current) window.clearTimeout(laughTimer.current);
       laughTimer.current = null;
@@ -1102,7 +1111,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       laughTimer.current = window.setTimeout(() => {
         laughTimer.current = null;
         const now = clipperBuffer();
-        if (everyoneOk(cid) && now.epoch === buf.epoch) void saveClip("😂 Momento de risada", () => everyoneOk(cid));
+        if (everyoneOk(cid) && now.epoch === buf.epoch) void saveClip("😂 Momento de risada", () => everyoneOk(cid), d);
       }, 3500);
     };
     window.addEventListener("cdg:risada", onRisada);

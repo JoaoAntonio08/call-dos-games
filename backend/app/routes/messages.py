@@ -8,7 +8,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..core import Auth, CurrentUser, err, file_url, new_id, parse_id, pool, sid, user_out
@@ -228,12 +228,21 @@ async def persist_message(
 async def post_message(
     channel_id: int, author_id: int, content: str, *, kind: str = "default", attachments: list | None = None, reply_to: int | None = None,
     private: bool = False, embeds: list | None = None, forward_text: str | None = None, forward_from: int | None = None,
+    clips: list[int] | None = None,
 ) -> dict:
+    """`clips`: anexos que são clipes da call ainda não publicados; só entram com o passe valendo (app/clipes.py)."""
+    from ..clipes import publishing
+    from ..descarte import hold
+
     mid = new_id()
-    await persist_message(
-        pool(), mid, channel_id, author_id, content, kind=kind, attachments=attachments, reply_to=reply_to, private=private,
-        embeds=embeds, forward_text=forward_text, forward_from=forward_from,
-    )
+    async with pool().acquire() as con, publishing(con, clips, author_id, channel_id) if clips else con.transaction():
+        # os arquivos ficam presos até gravar: ninguém apaga um anexo no meio
+        if not await hold(con, attachments, embeds):
+            raise err(409, "Um dos arquivos não existe mais. Envie de novo.")
+        await persist_message(
+            con, mid, channel_id, author_id, content, kind=kind, attachments=attachments, reply_to=reply_to, private=private,
+            embeds=embeds, forward_text=forward_text, forward_from=forward_from,
+        )
     msg = await message_by_id(mid, author_id)
     assert msg
     await emit(channel_id, author_id if private else None, "message_create", msg)
@@ -295,13 +304,17 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
         await slow_gate(ch, me.id)
         return await start_poll(cid, me.id, parts[0][:200], options[:10])
     attachments: list[dict] = []
+    clips: list[int] = []
     if body.attachment_ids:
         ids = [parse_id(a) for a in body.attachment_ids[:MAX_ATTACHMENTS]]
         rows = await pool().fetch(
-            "SELECT id, name, mime, size, width, height, animated FROM files WHERE id = ANY($1::bigint[]) AND owner_id = $2 AND kind = 'attachment'",
+            "SELECT id, name, mime, size, width, height, animated, clip FROM files WHERE id = ANY($1::bigint[]) AND owner_id = $2 AND kind = 'attachment'",
             ids, me.id,
         )
         by_id = {r["id"]: r for r in rows}
+        if len(by_id) != len(set(ids)):
+            raise err(409, "Um dos arquivos não existe mais. Envie de novo.")
+        clips = [r["id"] for r in rows if r["clip"]]
         for i in ids:
             r = by_id.get(i)
             if r:
@@ -318,6 +331,7 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
         )
         if not r:
             raise err(404, "Figurinha não encontrada.")
+        clips = []
         attachments = [
             {"id": sid(r["id"]), "url": file_url(r["id"]), "name": r["name"], "mime": r["mime"], "size": r["size"],
              "width": r["width"], "height": r["height"], "animated": r["animated"], "sticker": True}
@@ -331,6 +345,7 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
         if not GIF_URL.match(url):
             raise err(400, "GIF inválido.")
         w, h = body.gif.get("width"), body.gif.get("height")
+        clips = []
         attachments = [
             {"url": url, "name": str(body.gif.get("title") or "GIF")[:80], "mime": "image/gif", "size": 0,
              "width": int(w) if isinstance(w, (int, float)) else None, "height": int(h) if isinstance(h, (int, float)) else None,
@@ -345,14 +360,18 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
             reply = None
     from .comandos import is_private_command, run_command  # aqui para não dar ciclo
     from .bots import on_message
-    from ..moderacao import check_send, slow_gate
+    from ..moderacao import check_send, slow_free, slow_gate
 
     await check_send(ch, me.id, content)  # castigo, nível de verificação e AutoMod (só canal de servidor)
 
     private = ch["type"] in ("text", "dm") and is_private_command(content)
     if not private:
         await slow_gate(ch, me.id)
-    msg = await post_message(cid, me.id, content, attachments=attachments, reply_to=None if private else reply, private=private)
+    try:
+        msg = await post_message(cid, me.id, content, attachments=attachments, reply_to=None if private else reply, private=private, clips=clips)
+    except HTTPException:
+        slow_free(ch, me.id)  # recusada na hora de gravar: não gasta a vez no modo lento
+        raise
     if content.startswith("/") and ch["type"] in ("text", "dm"):
         _spawn(run_command(ch, me.id, content, msg["id"]))
     elif ch["type"] == "text" and ch.get("server_id") is not None and content:
