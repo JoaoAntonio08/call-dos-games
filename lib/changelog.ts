@@ -59,11 +59,12 @@ export const RELEASES: Release[] = [
       {
         tag: "melhorou",
         items: [
+          { title: "Clipes com quem quer", text: "O clipe de risada já vem ligado, e no clipe só entram a voz e a tela de quem aceitou. Quem não quer fica de fora sem travar os outros. Mude na call, em Mais." },
           { title: "Live mais leve", text: "Assistir à tela de alguém pesa bem menos no computador." },
           { title: "Conquistas e Equipar", text: "A coleção ganhou filtro e busca, e você vê o perfil mudando enquanto escolhe os enfeites." },
           { title: "Aviso do celular", text: "Foto de quem mandou e botões para abrir ou silenciar." },
           { title: "Tela de membros", text: "Uma linha por pessoa, com as ações num menu só." },
-          { title: "Privacidade", text: "Jogo e música no app de Windows só aparecem depois que você deixar. A política foi reescrita, com contato por e-mail." },
+          { title: "Privacidade", text: "Jogo e música no app de Windows só aparecem depois que você deixar. Ao entrar, uma tela mostra o que o app guarda e pede o seu aceite." },
         ],
       },
       {
