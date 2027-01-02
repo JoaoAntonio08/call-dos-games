@@ -33,6 +33,47 @@ export const TAG_LABEL: Record<Tag, string> = { novo: "Novidades", melhorou: "Me
 
 export const RELEASES: Release[] = [
   {
+    version: "3.3.0",
+    date: "2026-12-31",
+    title: "Casa cheia",
+    summary: "Mascote do servidor, Palpitão com fichas de brincadeira, retrospectiva em cards, esteira de minijogos e um ano inteiro de eventos. E para quem ainda tem a turma no Discord, a mudança ficou fácil.",
+    scene: "servidor",
+    groups: [
+      {
+        tag: "novo",
+        items: [
+          { title: "Mascote do servidor", text: "Transforme uma foto no bicho da turma. Ele recebe quem chega, dança na call e dorme quando todo mundo sai." },
+          { title: "Palpitão", text: "Faça uma pergunta e a turma põe fichas na resposta. Quem acerta divide o bolo. Ficha não vale dinheiro." },
+          { title: "Retrospectiva em cards", text: "A da turma começa pelas músicas que não saíram da call. A sua só você vê, e vira imagem se quiser mostrar.", demo: "retro" },
+          { title: "As que você mais ouviu", text: "Ligue em Notificações para o app contar as músicas que você ouve nas calls. Vem desligado, e desligar apaga tudo." },
+          { title: "Esteira de minijogos", text: "Os doze jogos passam numa esteira na call. Prefere a lista? Ela continua lá." },
+          { title: "Eventos de 2027", text: "Cenas próprias para as datas do ano, de abelhas a dragões. Cada um pode desligar as que não quiser, e o que ganhar é seu para sempre." },
+          { title: "Mudança do Discord", text: "Ao criar um servidor, escolha “Já tenho um no Discord”: os canais vêm junto, a primeira noite fica marcada e o convite sai pronto para colar." },
+          { title: "Selo de Fundador", text: "Quem fica na call na Noite da Mudança ganha um selo daquele servidor. Acontece uma vez só." },
+          { title: "Banner em pontos ou letras", text: "Dois estilos novos, desenhados a partir da sua própria imagem." },
+          { title: "Três conquistas em destaque", text: "Escolha até três para mostrar no perfil, por escrito ou só a insígnia." },
+          { title: "Modo lento", text: "Quem administra pode definir uma espera entre mensagens em cada canal." },
+          { title: "Player de áudio", text: "Áudio no chat agora toca ali mesmo, com velocidade e volume." },
+        ],
+      },
+      {
+        tag: "melhorou",
+        items: [
+          { title: "Clipes com quem quer", text: "O clipe de risada já vem ligado, e no clipe só entram a voz e a tela de quem aceitou. Quem não quer fica de fora sem travar os outros. Mude na call, em Mais." },
+          { title: "Live mais leve", text: "Assistir à tela de alguém pesa bem menos no computador." },
+          { title: "Conquistas e Equipar", text: "A coleção ganhou filtro e busca, e você vê o perfil mudando enquanto escolhe os enfeites." },
+          { title: "Aviso do celular", text: "Foto de quem mandou e botões para abrir ou silenciar." },
+          { title: "Tela de membros", text: "Uma linha por pessoa, com as ações num menu só." },
+          { title: "Privacidade", text: "Jogo e música no app de Windows só aparecem depois que você deixar. Ao entrar, uma tela mostra o que o app guarda e pede o seu aceite." },
+        ],
+      },
+      {
+        tag: "corrigido",
+        items: [{ title: "Tag do servidor", text: "Salvar a tag e outros textos com acento não dá mais erro." }],
+      },
+    ],
+  },
+  {
     version: "3.2.0",
     date: "2026-12-27",
     title: "Perto da turma",
