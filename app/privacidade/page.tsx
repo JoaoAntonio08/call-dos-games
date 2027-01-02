@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 /* Escrita para a turma ler: curta, sem juridiquês. Ao mudar o que o app guarda, atualize aqui. */
-const UPDATED = "31 de dezembro de 2026";
+const UPDATED = "2 de janeiro de 2027";
 
 export default function PrivacidadePage() {
   return (
@@ -82,6 +82,9 @@ export default function PrivacidadePage() {
             <b className="text-oat">Avisos:</b> se você ligar os avisos com o app fechado, o endereço de aviso do seu aparelho e o que você escolheu receber.
           </li>
           <li>
+            <b className="text-oat">Seu aceite:</b> qual versão da tela de entrada você aceitou e quando, e se deixa sua voz e sua tela entrarem nos clipes.
+          </li>
+          <li>
             <b className="text-oat">Cuidado do servidor:</b> castigos, banimentos, pedidos de entrada e o registro do que os admins fizeram ou o filtro automático barrou. Só os admins daquele servidor veem.
           </li>
         </ul>
@@ -90,8 +93,17 @@ export default function PrivacidadePage() {
         <ul>
           <li>A voz e o vídeo das calls não são gravados no servidor. Eles passam pelo servidor de voz só para chegar em quem está na call.</li>
           <li>
-            Os clipes guardam os últimos segundos da call só no seu aparelho, e só viram arquivo quando alguém aperta para clipar. O clipe de risada
-            só acontece se todo mundo na call tiver ligado a opção.
+            Os clipes guardam os últimos 40 segundos da call só no aparelho de cada pessoa. Viram arquivo no chat quando alguém na call aperta para
+            clipar, ou sozinhos no clipe de risada.
+          </li>
+          <li>
+            No clipe só entram a voz e a tela de quem deixou. A opção já vem ligada na tela de entrada, onde dá para desligar antes de aceitar, e depois
+            em Configurações › Voz e vídeo › Clipes. Quem desliga fica de fora, e o clipe dos outros sai sem essa pessoa. Ainda assim, a sua voz pode
+            aparecer ao fundo se alguém estiver usando caixa de som perto do microfone.
+          </li>
+          <li>
+            O clipe de risada sai sozinho quando duas pessoas que deixaram riem juntas. Para perceber a risada, o app ouve o seu microfone no seu
+            aparelho, e esse áudio não sai dele.
           </li>
           <li>Não usamos rastreador nem serviço que mede o que você faz, e seus dados não vão para inteligência artificial.</li>
         </ul>
@@ -152,7 +164,7 @@ export default function PrivacidadePage() {
             <b className="text-oat">Corrigir:</b> quase tudo do perfil dá para mudar em Configurações a qualquer momento.
           </li>
           <li>
-            <b className="text-oat">Voltar atrás:</b> jogo, música, Steam, Spotify, aniversário, avisos e legenda podem ser desligados quando você
+            <b className="text-oat">Voltar atrás:</b> jogo, música, Steam, Spotify, aniversário, avisos, legenda e a sua voz nos clipes podem ser desligados quando você
             quiser.
           </li>
           <li>
@@ -182,7 +194,7 @@ export default function PrivacidadePage() {
           </a>
           . Não mande sua senha: ninguém vai pedir.
         </p>
-        <p className="mt-3">Quando esta página mudar de um jeito importante, a gente avisa nas novidades do app.</p>
+        <p className="mt-3">Quando esta página mudar de um jeito importante, a tela de entrada aparece de novo para você ler e aceitar.</p>
       </article>
     </main>
   );

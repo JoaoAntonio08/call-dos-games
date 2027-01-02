@@ -375,7 +375,7 @@ class Hub:
                 "deaf": bool(state.get("deaf", False)) or mods["deaf"],
                 "video": bool(state.get("video", False)),
                 "stream": bool(state.get("stream", False)),
-                # aceita o clipe de risada (só vale quando todo mundo da call aceitou)
+                # aceita entrar nos clipes, inclusive o de risada (quem não aceita fica de fora deles)
                 "laugh": bool(state.get("laugh", False)),
                 # "já volto": saiu um instante (volta sozinho quando a pessoa fala)
                 "away": bool(state.get("away", False)),
@@ -395,6 +395,13 @@ class Hub:
                 from .routes import avisos_call  # noqa: PLC0415 — aqui para não dar ciclo
 
                 avisos_call.schedule("call", channel_id, user_id)
+
+    async def laugh_off(self, user_id: int) -> None:
+        """Não quer mais entrar nos clipes: a call em que a pessoa está fica sabendo na hora."""
+        cid = self.user_voice.get(user_id)
+        st = self.voice.get(cid, {}).get(user_id) if cid is not None else None
+        if st and st.get("laugh"):
+            await self.set_voice(user_id, cid, {**st, "laugh": False})
 
     async def _mods(self, channel_id: int, user_id: int) -> dict[str, Any]:
         from .routes.voz import mods_of  # noqa: PLC0415
@@ -579,7 +586,9 @@ async def handle(user_id: int, ws: WebSocket, msg: dict) -> None:
             cid = parse_id(raw)
             ch = await can_access_channel(user_id, cid)
             if ch and ch["type"] in ("voice", "dm"):
-                await hub.set_voice(user_id, cid, msg)
+                # o aceite que vale é o da conta, não o que o aparelho diz
+                laugh = bool(msg.get("laugh")) and bool(await pool().fetchval("SELECT laugh_ok FROM users WHERE id = $1", user_id))
+                await hub.set_voice(user_id, cid, {**msg, "laugh": laugh})
 
 
 async def activity_loop() -> None:

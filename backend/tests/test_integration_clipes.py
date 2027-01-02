@@ -159,11 +159,11 @@ async def test_clip_and_files(monkeypatch):
                 went("78", "900")
                 went("77", None)
                 await asyncio.sleep(0.2)
-                assert not posting.done() and there() == set() and minigames.laugh_allowed(cid), "espera o clipe sair"
+                assert not posting.done() and there() == set(), "espera o clipe sair"
                 await tx.rollback()
             assert (await posting).status_code == 200
             await ponte.mover
-            assert there() == {"78"} and not ponte.moves and not minigames.laugh_allowed(cid)
+            assert there() == {"78"} and not ponte.moves
             went("78", None)  # sem clipe no meio, vale na hora
             assert there() == set()
 

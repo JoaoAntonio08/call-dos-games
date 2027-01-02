@@ -1,7 +1,7 @@
 """O passe do clipe: garante no servidor que o clipe só é publicado com a mesma turma e o mesmo acordo de quando foi pedido.
 
 Cada pedido de clipe recebe um passe, preso à pessoa, à call e à versão do acordo (quem está na call, quem aceitou o
-clipe de risada e quem está do lado do Discord). O arquivo sobe com o passe, e a mensagem só é gravada se ele ainda
+clipe e quem está do lado do Discord). O arquivo sobe com o passe, e a mensagem só é gravada se ele ainda
 valer. A conferência e a gravação acontecem com a trava da call presa, e é essa mesma trava que entrar, sair ou mudar de
 ideia espera: ou a mudança veio antes e o clipe é recusado, ou ela veio depois de ele já estar publicado.
 

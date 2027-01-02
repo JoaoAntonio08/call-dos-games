@@ -1566,19 +1566,9 @@ _pruned: dict[str, float] = {"music": -1e9}
 
 
 def laugh_allowed(cid: int) -> bool:
-    """Clipe de risada só quando TODO MUNDO na call ligou a opção (quem não quer, desliga para a call)."""
-    members = hub.voice.get(cid, {})
-    if len(members) < 2 or not all(bool(st.get("laugh")) for st in members.values()):
-        return False
-    # quem entra pela ponte do Discord não tem como aceitar: com gente de lá na call, não clipa
-    try:
-        from .routes.discord import discord_voice_snapshot  # noqa: PLC0415
-
-        if discord_voice_snapshot([cid]).get(sid(cid)):
-            return False
-    except Exception:  # noqa: BLE001
-        return False
-    return True
+    """Clipe de risada com pelo menos duas pessoas que aceitaram. Quem não aceitou (e quem está pela ponte do Discord, que
+    não tem como aceitar) não trava os outros: o app deixa a voz e a tela dessas pessoas fora do clipe."""
+    return sum(bool(st.get("laugh")) for st in hub.voice.get(cid, {}).values()) >= 2
 
 
 class LaughIn(BaseModel):
@@ -1595,13 +1585,15 @@ async def laugh(body: LaughIn, me: Auth = CurrentUser) -> dict:
     if now - _last_report.get(me.id, 0) < 2.0:
         return {"ok": True}
     _last_report[me.id] = now
+    if not hub.voice.get(cid, {}).get(me.id, {}).get("laugh"):
+        return {"ok": True, "off": True}  # não aceitou: a risada dela não conta
     if not laugh_allowed(cid):
         _laughs.pop(cid, None)
         return {"ok": True, "off": True}
     d = _laughs.setdefault(cid, {})
     d[me.id] = (now, bool(body.can_clip))
     for uid, (t, _) in list(d.items()):
-        if now - t > LAUGH_WINDOW or not in_call(uid, cid):
+        if now - t > LAUGH_WINDOW or not in_call(uid, cid) or not hub.voice.get(cid, {}).get(uid, {}).get("laugh"):
             d.pop(uid, None)
     if len(d) < 2 or now - _last_laugh_clip.get(cid, -1e9) < LAUGH_COOLDOWN:
         return {"ok": True}
