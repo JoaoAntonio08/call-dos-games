@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from PIL import Image, ImageSequence
 
 from .core import CurrentUser, Auth, err, file_url, new_id, parse_id, pool, settings, sid, user_from_token
+from .descarte import drop_unused, queue_leftover
 from .realtime import can_access_channel
 
 router = APIRouter()
@@ -60,7 +61,7 @@ UPLOAD_ADVISORY_LOCK = 0x43444701
 async def enforce_upload_budget(owner_id: int, incoming: int, database: Any | None = None) -> None:
     database = database or pool()
     usage = await database.fetchrow(
-        """SELECT COALESCE(SUM(stored_size), 0) AS bytes,
+        """SELECT COALESCE(SUM(stored_size), 0) + (SELECT COALESCE(SUM(stored_size), 0) FROM file_removals WHERE owner_id = $1) AS bytes,
                   COUNT(*) FILTER (WHERE created_at > now() - interval '1 hour') AS recent
            FROM files WHERE owner_id = $1""",
         owner_id,
@@ -70,7 +71,7 @@ async def enforce_upload_budget(owner_id: int, incoming: int, database: Any | No
         raise err(413, f"Sua cota de arquivos chegou ao limite de {settings.upload_user_quota_mb} MB.")
     if int(usage["recent"]) >= settings.upload_rate_per_hour:
         raise err(429, f"Limite de {settings.upload_rate_per_hour} uploads por hora. Tente mais tarde.")
-    total = int(await database.fetchval("SELECT COALESCE(SUM(stored_size), 0) FROM files") or 0)
+    total = int(await database.fetchval("SELECT (SELECT COALESCE(SUM(stored_size), 0) FROM files) + (SELECT COALESCE(SUM(stored_size), 0) FROM file_removals)") or 0)
     if total + incoming > settings.upload_total_quota_mb * MB:
         raise err(507, "O armazenamento de arquivos do servidor chegou ao limite.")
     free = shutil.disk_usage(settings.upload_dir).free
@@ -267,14 +268,17 @@ async def _save_upload_unlocked(upload: UploadFile, kind: str, owner_id: int, *,
             if still_path and still_data:
                 still_path.write_bytes(still_data)
             await con.execute(
-                """INSERT INTO files (id, owner_id, kind, mime, size, stored_size, name, width, height, animated, path, still_path)
-                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)""",
-                file_id, owner_id, kind, mime, len(data), len(data) + len(still_data or b""), original, width, height, animated, rel, still_rel,
+                """INSERT INTO files (id, owner_id, kind, mime, size, stored_size, name, width, height, animated, path, still_path, clip)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)""",
+                file_id, owner_id, kind, mime, len(data), len(data) + len(still_data or b""), original, width, height, animated, rel, still_rel, clip,
             )
     except Exception:
-        path.unlink(missing_ok=True)
-        if still_path:
-            still_path.unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+            if still_path:
+                still_path.unlink(missing_ok=True)
+        except OSError:
+            await queue_leftover(file_id, owner_id, rel, still_rel, len(data) + len(still_data or b""))
         raise
     return {
         "id": sid(file_id),
@@ -290,27 +294,25 @@ async def _save_upload_unlocked(upload: UploadFile, kind: str, owner_id: int, *,
 
 
 @router.post("/files")
-async def upload_attachment(file: UploadFile, clip: bool = False, me: Auth = CurrentUser) -> dict[str, Any]:
-    """Anexo de mensagem. Sobe primeiro, depois vai junto na mensagem pelo id. `clip=1`: vídeo da call, até 80 MB."""
-    return await save_upload(file, "attachment", me.id, clip=clip)
+async def upload_attachment(file: UploadFile, clip: bool = False, ticket: str = "", me: Auth = CurrentUser) -> dict[str, Any]:
+    """Anexo de mensagem. Sobe primeiro, depois vai junto na mensagem pelo id. `clip=1`: vídeo da call, até 80 MB, com o
+    passe de POST /voice/clipe."""
+    if not clip:
+        return await save_upload(file, "attachment", me.id)
+    from . import clipes  # noqa: PLC0415 — aqui para não dar ciclo
+
+    clipes.check_upload(ticket, me.id)
+    up = await save_upload(file, "attachment", me.id, clip=True)
+    clipes.bind(ticket, int(up["id"]))
+    return up
 
 
 @router.delete("/files/{file_id}")
 async def discard_upload(file_id: str, me: Auth = CurrentUser) -> dict[str, bool]:
     """Desistiu do anexo que acabou de subir (ex.: o clipe que perdeu o acordo da call). Só o próprio, e só se nenhuma
     mensagem usa: apagar o que já foi publicado é assunto de apagar a mensagem."""
-    fid = parse_id(file_id)
-    gone = await pool().fetchrow(
-        """DELETE FROM files WHERE id = $1 AND owner_id = $2 AND kind = 'attachment' AND created_at > now() - interval '1 hour'
-             AND NOT EXISTS (SELECT 1 FROM messages WHERE attachments @> $3::jsonb OR embeds @> $4::jsonb OR embeds @> $5::jsonb)
-           RETURNING path, still_path""",
-        fid, me.id, json.dumps([{"id": sid(fid)}]), json.dumps([{"image": {"file_id": sid(fid)}}]), json.dumps([{"thumbnail": {"file_id": sid(fid)}}]),
-    )
-    if not gone:
+    if not await drop_unused(parse_id(file_id), owner=me.id, recent=True):
         raise err(404, "Arquivo não encontrado.")
-    for rel in (gone["path"], gone["still_path"]):
-        if rel:
-            (settings.upload_dir / rel).unlink(missing_ok=True)
     return {"ok": True}
 
 

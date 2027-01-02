@@ -18,6 +18,7 @@ from ..core import (
 )
 from ..conquistas import forget_channels
 from ..moderacao import audit
+from ..descarte import retire, sweep
 from ..files import save_upload
 from ..perms import PERMS, RANK
 from ..realtime import hub
@@ -449,11 +450,9 @@ async def _drop_mascot_file(file_id: int | None) -> None:
     """A imagem antiga só servia ao mascote: sai do disco e da cota de quem mandou."""
     if not file_id:
         return
-    row = await pool().fetchrow("DELETE FROM files WHERE id = $1 AND kind = 'mascot' RETURNING path", file_id)
-    if row:
-        path = (settings.upload_dir / row["path"]).resolve()
-        if settings.upload_dir in path.parents:
-            path.unlink(missing_ok=True)
+    async with pool().acquire() as con, con.transaction():
+        ids = await retire(con, [r["id"] for r in await con.fetch("SELECT id FROM files WHERE id = $1 AND kind = 'mascot' FOR UPDATE", file_id)])
+    await sweep(ids)
 
 
 @router.post("/servers/{server_id}/mascot")

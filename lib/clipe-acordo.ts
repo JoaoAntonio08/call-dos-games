@@ -5,7 +5,13 @@ interface Here {
   discordVoice: Record<string, { id: string }[] | undefined>;
 }
 
-/** Muda quando alguém entra, sai (daqui ou do Discord) ou muda de ideia sobre o clipe de risada. */
+/** O passe do servidor: `key` é o acordo da call na hora em que ele foi dado. Sem um que valha, o clipe não é publicado. */
+export interface ClipPass {
+  ticket: string;
+  key: string;
+}
+
+/** Muda quando alguém entra, sai (daqui ou do Discord) ou muda de ideia sobre o clipe de risada. O servidor monta igual (consent_key em backend/app/clipes.py). */
 export function clipConsentKey(s: Here, channelId: string | null | undefined): string {
   if (!channelId) return "";
   const here = (s.voice[channelId] ?? []).map((m) => `${m.user_id}:${m.laugh ? 1 : 0}`).sort().join(",");

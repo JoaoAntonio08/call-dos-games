@@ -334,6 +334,8 @@ def _voice_state(gid: str, vs: dict, member: dict | None = None) -> None:
     for ch in {before, after}:
         link = ponte.vlinks.get(ch or "")
         if link:
+            if before != after:
+                hub.clip_changed(link["channel_id"])
             _voice_changed(link)
 
 

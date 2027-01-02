@@ -16,6 +16,7 @@ from ..core import (
     USER_COLUMNS, USER_JOINS, Auth, CurrentUser, check_password, err, fetch_user, file_url, new_id, parse_id, pool, settings, sid,
     user_out,
 )
+from ..descarte import retire, sweep
 from ..files import save_upload
 from ..realtime import hub
 from .auth import validate_username
@@ -608,11 +609,8 @@ async def delete_me(body: DeleteMeIn, response: Response, me: Auth = CurrentUser
     personal = [f for f in (row["avatar_id"], row["banner_id"], row["join_sound_id"]) if f]
     async with pool().acquire() as con, con.transaction():
         await con.execute("DELETE FROM users WHERE id = $1", me.id)
-        gone = await con.fetch("DELETE FROM files WHERE id = ANY($1::bigint[]) RETURNING path, still_path", personal) if personal else []
-    for f in gone:
-        for rel in (f["path"], f["still_path"]):
-            if rel:
-                (settings.upload_dir / rel).unlink(missing_ok=True)
+        gone = await retire(con, personal)
+    await sweep(gone)
     # derruba as conexões abertas da conta (o finally do gateway cuida da call e da presença)
     for ws in list(hub.sockets.get(me.id, ())):
         try:

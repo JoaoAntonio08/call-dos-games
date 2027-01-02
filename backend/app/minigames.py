@@ -1608,8 +1608,14 @@ async def laugh(body: LaughIn, me: Auth = CurrentUser) -> dict:
     clippers = sorted(uid for uid, (_, ok) in d.items() if ok and in_call(uid, cid))
     d.clear()
     _last_laugh_clip[cid] = now
+    home = await server_of(cid) if clippers else None
+    if clippers and (not laugh_allowed(cid) or not in_call(clippers[0], cid)):
+        return {"ok": True, "off": True}  # alguém mudou de ideia neste instante
     members = call_members(cid)
     await hub.send(members, "risada", {"channel_id": sid(cid), "clip": bool(clippers)})
     if clippers:
-        await hub.send([clippers[0]], "risada_clip", {"channel_id": sid(cid)})
+        from . import clipes  # noqa: PLC0415 — aqui para não dar ciclo
+
+        # o passe vale para esta turma e este acordo: se mudar até publicar, o servidor recusa
+        await hub.send([clippers[0]], "risada_clip", {"channel_id": sid(cid), **clipes.issue(hub, clippers[0], cid, home, laugh=True)})
     return {"ok": True, "clip": bool(clippers)}
