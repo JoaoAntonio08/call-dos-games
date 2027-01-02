@@ -72,6 +72,25 @@ async def test_slow_mode():
             assert (await say(1)).status_code == 200
             assert (await say(1)).status_code == 429
 
+            # comando privado recusado na hora de gravar não devolve a vez da mensagem de antes; a recusada de verdade devolve a dela
+            from fastapi import HTTPException
+
+            from app.routes import messages
+
+            sent = messages.post_message
+
+            async def refuse(*_a, **_k):
+                raise HTTPException(409, "sumiu")
+
+            messages.post_message = refuse
+            try:
+                private = await client.post(f"/channels/{text}/messages", headers=h[1], json={"content": "/ajuda"})
+                assert private.status_code == 409 and (await say(1)).status_code == 429
+                moderacao._slow_until.clear()
+                assert (await say(1)).status_code == 409 and not moderacao._slow_until
+            finally:
+                messages.post_message = sent
+
             # agendadas: agendar não gasta a vez, mas na hora de sair o intervalo vale igual
             from app.routes import chat_extra
 

@@ -297,6 +297,11 @@ class Hub:
                 del self._clip_locks[cid]
         return self._clip_locks.setdefault(channel_id, asyncio.Lock())
 
+    def clip_busy(self, channel_id: int) -> bool:
+        """Tem um clipe desta call sendo gravado agora?"""
+        k = self._clip_locks.get(channel_id)
+        return bool(k and k.locked())
+
     def clip_changed(self, channel_id: int) -> None:
         self.clip_turn[channel_id] = next(self._turns)
 

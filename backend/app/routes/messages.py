@@ -365,12 +365,11 @@ async def create_message(channel_id: str, body: MessageIn, me: Auth = CurrentUse
     await check_send(ch, me.id, content)  # castigo, nível de verificação e AutoMod (só canal de servidor)
 
     private = ch["type"] in ("text", "dm") and is_private_command(content)
-    if not private:
-        await slow_gate(ch, me.id)
+    turn = None if private else await slow_gate(ch, me.id)
     try:
         msg = await post_message(cid, me.id, content, attachments=attachments, reply_to=None if private else reply, private=private, clips=clips)
     except HTTPException:
-        slow_free(ch, me.id)  # recusada na hora de gravar: não gasta a vez no modo lento
+        slow_free(ch, me.id, turn)  # recusada na hora de gravar: não gasta a vez no modo lento
         raise
     if content.startswith("/") and ch["type"] in ("text", "dm"):
         _spawn(run_command(ch, me.id, content, msg["id"]))

@@ -134,6 +134,65 @@ async def test_clip_and_files(monkeypatch):
             hub.voice[cid][ids[1]]["laugh"] = True
             assert (await say(f)).status_code == 200
 
+            # ---- a ponte do Discord usa a mesma trava: quem entra por lá espera a gravação, na ordem em que chegou
+            from app.routes import discord as dc
+
+            ponte = dc._Ponte()
+            monkeypatch.setattr(dc, "ponte", ponte)
+            ponte.vput({"channel_id": cid, "discord_channel_id": "900", "discord_guild_id": "9", "discord_name": "x", "guild_name": "y"})
+
+            def went(uid, ch):
+                dc._dispatch("VOICE_STATE_UPDATE", {"guild_id": "9", "user_id": uid, "channel_id": ch, "member": {"user": {"id": uid, "username": uid}}})
+
+            def there():
+                return {p["id"] for p in dc.discord_voice_snapshot([cid])[voice]}
+
+            ticket = clipes.issue(hub, ids[0], cid, int(srv["id"]), laugh=True)["ticket"]
+            f = (await up(ticket)).json()["id"]
+            async with db.acquire() as con:
+                tx = con.transaction()
+                await tx.start()
+                await con.execute("SELECT 1 FROM channels WHERE id = $1 FOR UPDATE", int(text))
+                posting = asyncio.create_task(say(f))
+                await asyncio.sleep(0.4)
+                went("77", "900")
+                went("78", "900")
+                went("77", None)
+                await asyncio.sleep(0.2)
+                assert not posting.done() and there() == set() and minigames.laugh_allowed(cid), "espera o clipe sair"
+                await tx.rollback()
+            assert (await posting).status_code == 200
+            await ponte.mover
+            assert there() == {"78"} and not ponte.moves and not minigames.laugh_allowed(cid)
+            went("78", None)  # sem clipe no meio, vale na hora
+            assert there() == set()
+
+            # no COMMIT de verdade: a mudança chega com ele andando e só vale depois
+            from asyncpg.transaction import Transaction
+
+            f = (await up(clipes.issue(hub, ids[0], cid, int(srv["id"]), laugh=True)["ticket"])).json()["id"]
+            commit, seen = Transaction._Transaction__commit, []
+
+            async def slow_commit(self):
+                if hub.clip_busy(cid) and not seen:
+                    went("77", "900")
+                    await asyncio.sleep(0.1)
+                    seen.append(there())
+                return await commit(self)
+
+            monkeypatch.setattr(Transaction, "_Transaction__commit", slow_commit)
+            assert (await say(f)).status_code == 200 and seen == [set()]
+            monkeypatch.setattr(Transaction, "_Transaction__commit", commit)
+            await ponte.mover
+            assert there() == {"77"}
+            went("77", None)
+            # e o contrário: entrou e saiu de lá antes de publicar, o clipe não sai
+            for laughing in (True, False):
+                f = (await up(clipes.issue(hub, ids[0], cid, int(srv["id"]), laugh=laughing)["ticket"])).json()["id"]
+                went("77", "900")
+                went("77", None)
+                assert (await say(f)).status_code == 409
+
             # reiniciou o servidor: o passe some e o clipe pendente não sai
             f = (await up((await ask()).json()["ticket"])).json()["id"]
             clipes._passes.clear()

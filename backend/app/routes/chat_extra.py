@@ -311,9 +311,10 @@ async def _deliver_scheduled(row: Any) -> bool:
         if e.status_code >= 500:
             raise
         allowed = False
+    turn = None
     if allowed:
         # o modo lento vale na hora de sair: várias agendadas para o mesmo minuto saem uma por vez
-        left = await slow_take(ch, row["author_id"])
+        left, turn = await slow_take(ch, row["author_id"])
         if left > 0:
             await pool().execute(
                 "UPDATE scheduled_messages SET tries = GREATEST(tries - 1, 0), retry_at = now() + $2 * interval '1 second' WHERE id = $1", row["id"], float(left),
@@ -329,7 +330,7 @@ async def _deliver_scheduled(row: Any) -> bool:
         saved = True
     finally:
         if allowed and not saved:
-            slow_free(ch, row["author_id"])
+            slow_free(ch, row["author_id"], turn)
     try:
         msg = await message_by_id(mid, row["author_id"])
         if msg:
