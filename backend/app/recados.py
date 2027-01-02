@@ -17,6 +17,7 @@ from fastapi import APIRouter, Form, UploadFile
 
 from .audio_len import audio_seconds, decoded_seconds
 from .core import Auth, CurrentUser, err, fetch_user, file_url, new_id, parse_id, pool, settings, sid, user_out
+from .descarte import retire, sweep
 from .perms import member as perms_member
 from .realtime import can_access_channel, hub
 
@@ -39,17 +40,10 @@ async def _voice_channel(user_id: int, channel_id: int) -> dict:
     return ch
 
 
-def _unlink(rel: str | None) -> None:
-    if not rel:
-        return
-    try:
-        (settings.upload_dir / rel).unlink(missing_ok=True)
-    except OSError:
-        pass  # a faxina de hora em hora tenta de novo
-
-
 async def _drop_file(file_id: int) -> None:
-    _unlink(await pool().fetchval("DELETE FROM files WHERE id = $1 RETURNING path", file_id))
+    async with pool().acquire() as con, con.transaction():
+        ids = await retire(con, [file_id])
+    await sweep(ids)
 
 
 async def _counts(db, cid: int, uid: int) -> tuple[int, int]:
@@ -183,8 +177,8 @@ async def delete_recado(recado_id: str, me: Auth = CurrentUser) -> dict:
             raise err(403, "Só quem gravou (ou quem modera a call) apaga o recado.")
     async with pool().acquire() as con, con.transaction():
         await con.execute("DELETE FROM recados WHERE id = $1", rid)
-        path = await con.fetchval("DELETE FROM files WHERE id = $1 RETURNING path", row["file_id"])
-    _unlink(path)
+        ids = await retire(con, [row["file_id"]])
+    await sweep(ids)
     await hub.to_channel(row["channel_id"], "recados", {"channel_id": sid(row["channel_id"])})
     return {"ok": True}
 
@@ -195,17 +189,17 @@ async def cleanup_recados() -> int:
     removed = 0
     async with pool().acquire() as con, con.transaction():
         old = await con.fetch(f"DELETE FROM recados WHERE created_at < now() - interval '{KEEP_DAYS} days' RETURNING file_id")
-        paths = await con.fetch(
-            """DELETE FROM files f WHERE f.kind = 'recado'
+        lost = await con.fetch(
+            """SELECT f.id FROM files f WHERE f.kind = 'recado'
                  AND (f.id = ANY($1::bigint[])
                       OR (f.created_at < now() - interval '1 hour'
                           AND NOT EXISTS (SELECT 1 FROM recados r WHERE r.file_id = f.id)))
-               RETURNING f.path""",
+               FOR UPDATE""",
             [r["file_id"] for r in old],
         )
-    for r in paths:
-        _unlink(r["path"])
-        removed += 1
+        ids = await retire(con, [r["id"] for r in lost])
+    await sweep(ids)
+    removed += len(ids)
     folder = settings.upload_dir / "recado"
     if folder.is_dir():
         known = {r["path"] for r in await pool().fetch("SELECT path FROM files WHERE kind = 'recado'")}

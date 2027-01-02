@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 
 import httpx
@@ -62,3 +63,34 @@ async def test_musicas_ouvidas():
             r = await client.patch("/me", headers=h[0], json={"count_songs": False})
             assert r.status_code == 200
             assert await db.fetchval("SELECT count(*) FROM music_heard WHERE user_id = $1", ids[0]) == 0
+
+            # a pessoa desliga enquanto a música está sendo contada: o "desligar" já mexeu na linha dela, mas ainda não terminou
+            await client.patch("/me", headers=h[0], json={"count_songs": True})
+            hub.voice[voice] = {ids[0]: {}}
+            try:
+                async with db.acquire() as con:
+                    tx = con.transaction()
+                    await tx.start()
+                    await con.execute("UPDATE users SET count_songs = false WHERE id = $1", ids[0])
+                    await con.execute("DELETE FROM music_heard WHERE user_id = $1", ids[0])
+                    counting = asyncio.create_task(log_play(srv, voice, "ccccccccccc", "Atrasada", "Banda", ids[1], False))
+                    await asyncio.sleep(0.4)
+                    assert not counting.done(), "a conta espera o desligar terminar"
+                    await tx.commit()
+                await counting
+                assert await db.fetchval("SELECT count(*) FROM music_heard WHERE user_id = $1", ids[0]) == 0
+
+                # muitas vezes seguidas, as duas coisas juntas: nunca sobra nada
+                for _ in range(10):
+                    await client.patch("/me", headers=h[0], json={"count_songs": True})
+                    await asyncio.gather(
+                        *(log_play(srv, voice, "ddddddddddd", "Junto", "Banda", ids[1], False) for _ in range(3)),
+                        client.patch("/me", headers=h[0], json={"count_songs": False}),
+                    )
+                    assert await db.fetchval("SELECT count(*) FROM music_heard WHERE user_id = $1", ids[0]) == 0
+            finally:
+                hub.voice.pop(voice, None)
+
+            # e, desligado, nem uma linha que sobrasse apareceria
+            await db.execute("INSERT INTO music_heard (user_id, server_id, month, video_id, title) VALUES ($1, $2, $3, 'eeeeeeeeeee', 'Resto')", ids[0], srv, a["month"])
+            assert (await mine(0))["me"]["songs"] == []

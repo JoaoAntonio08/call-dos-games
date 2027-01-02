@@ -20,7 +20,8 @@ import random
 import re
 import secrets
 import time
-from typing import Any
+from collections import deque
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -85,6 +86,9 @@ class _Ponte:
         self.vby_channel: dict[int, dict] = {}
         # quem está nas calls do Discord: servidor -> pessoa -> estado (canal, nome, foto, mudo, sem som, bot)
         self.voice: dict[str, dict[str, dict]] = {}
+        # mudanças de quem está na call, em ordem, esperando um clipe acabar de ser gravado (_change_audience)
+        self.moves: deque[tuple[Callable[[], set[int]], Callable[[], Any], bool, asyncio.Future]] = deque()
+        self.mover: asyncio.Task | None = None
         self.locks: dict[int, asyncio.Lock] = {}
         # mensagem do Discord -> a daqui (só as últimas: serve para a prévia que chega depois)
         self.recent: dict[str, asyncio.Future] = {}
@@ -309,8 +313,75 @@ def _guild_from(d: dict) -> dict:
     }
 
 
-def _voice_state(gid: str, vs: dict, member: dict | None = None) -> None:
-    """Atualiza quem está em qual call do Discord e avisa aqui se mexeu num canal ligado."""
+def _change_audience(cids: Callable[[], set[int]], change: Callable[[], Any], *, force: bool = False) -> asyncio.Future | None:
+    """Muda quem ouve as calls ligadas, na mesma fila de quem publica um clipe (hub.clip_lock). `cids`: as calls daqui afetadas.
+
+    Sem clipe sendo gravado, muda na hora e devolve None (não há pausa entre olhar a trava e mudar). Senão espera a vez
+    sem segurar a leitura do Discord, e as mudanças seguintes entram atrás, na ordem em que chegaram."""
+    if not ponte.moves and not any(hub.clip_busy(c) for c in cids()):
+        _apply_audience(cids(), change, force)
+        return None
+    done = asyncio.get_running_loop().create_future()
+    ponte.moves.append((cids, change, force, done))
+    if ponte.mover is None or ponte.mover.done():
+        ponte.mover = asyncio.create_task(_drain_audience())
+    return done
+
+
+def _audience_ids(cid: int) -> set[str]:
+    link = ponte.vby_channel.get(cid)
+    return {p["id"] for p in ponte.in_call(link)} if link else set()
+
+
+def _apply_audience(cids: set[int], change: Callable[[], Any], force: bool) -> None:
+    before = {c: _audience_ids(c) for c in cids}
+    change()
+    for c, ids in before.items():
+        if force or _audience_ids(c) != ids:
+            hub.clip_changed(c)
+
+
+async def _drain_audience() -> None:
+    while ponte.moves:
+        cids, change, force, done = ponte.moves[0]  # só sai da fila depois de feita: ninguém passa na frente
+        held: list[asyncio.Lock] = []
+        try:
+            # trocar de uma call ligada para outra mexe nas duas. Só aqui se segura mais de uma trava, então não trava em círculo
+            now = cids()
+            for c in sorted(now):
+                k = hub.clip_lock(c)
+                await k.acquire()
+                held.append(k)
+            _apply_audience(now, change, force)
+        except Exception:  # noqa: BLE001 — um evento ruim não para os próximos
+            log.exception("ponte: mudança de quem está na call")
+        finally:
+            for k in held:
+                k.release()
+            ponte.moves.popleft()
+            if not done.done():
+                done.set_result(None)
+
+
+def _linked(*discord_channels: str | None) -> set[int]:
+    return {ponte.vlinks[ch]["channel_id"] for ch in discord_channels if ch and ch in ponte.vlinks}
+
+
+def _linked_guild(gid: str) -> list[dict]:
+    return [link for link in ponte.vlinks.values() if link["discord_guild_id"] == gid]
+
+
+def _voice_state(gid: str, vs: dict) -> None:
+    """Alguém entrou, saiu, trocou de call ou mexeu no microfone no Discord."""
+    uid = str(vs.get("user_id") or ((vs.get("member") or {}).get("user") or {}).get("id") or "")
+    _change_audience(
+        lambda: _linked(ponte.voice.get(gid, {}).get(uid, {}).get("channel_id"), str(vs.get("channel_id") or "")),
+        lambda: _put_voice(gid, vs),
+    )
+
+
+def _put_voice(gid: str, vs: dict, member: dict | None = None) -> None:
+    """Atualiza quem está em qual call do Discord e avisa aqui se mexeu num canal ligado. Chamar por _change_audience."""
     member = member or vs.get("member") or {}
     user = member.get("user") or vs.get("user") or {}
     uid = str(vs.get("user_id") or user.get("id") or "")
@@ -368,15 +439,26 @@ def _dispatch(t: str, d: dict) -> None:
         if t == "GUILD_CREATE":
             gid = str(d["id"])
             members = {str((m.get("user") or {}).get("id")): m for m in d.get("members") or []}
-            ponte.voice[gid] = {}
-            for vs in d.get("voice_states") or []:
-                _voice_state(gid, vs, members.get(str(vs.get("user_id"))))
-            for link in ponte.vlinks.values():
-                if link["discord_guild_id"] == gid:
+
+            def everyone() -> None:
+                ponte.voice[gid] = {}
+                for vs in d.get("voice_states") or []:
+                    _put_voice(gid, vs, members.get(str(vs.get("user_id"))))
+                for link in _linked_guild(gid):
                     _voice_changed(link)
+
+            # voltou depois de um tempo sem ouvir o Discord: não dá para saber quem passou por lá, então a versão sempre muda
+            _change_audience(lambda: {link["channel_id"] for link in _linked_guild(gid)}, everyone, force=True)
     elif t == "GUILD_DELETE":
-        ponte.guilds.pop(str(d.get("id")), None)
-        ponte.voice.pop(str(d.get("id")), None)
+        gone = str(d.get("id"))
+        ponte.guilds.pop(gone, None)
+
+        def nobody() -> None:
+            ponte.voice.pop(gone, None)
+            for link in _linked_guild(gone):
+                _voice_changed(link)
+
+        _change_audience(lambda: {link["channel_id"] for link in _linked_guild(gone)}, nobody)
     elif t == "VOICE_STATE_UPDATE":
         if d.get("guild_id"):
             _voice_state(str(d["guild_id"]), d)
@@ -605,7 +687,8 @@ async def _link_voice(d: dict, code: str, channel_id: int, user_id: int) -> None
            RETURNING *""",
         channel_id, dc_channel, str(d["guild_id"]), dc_name, g.get("name", ""), user_id,
     )
-    ponte.vput(dict(row))
+    if wait := _change_audience(lambda: {channel_id}, lambda: ponte.vput(dict(row))):
+        await wait
     await _tell_channel(channel_id)
     _voice_changed(ponte.vby_channel[channel_id])
     name = await pool().fetchval("SELECT name FROM channels WHERE id = $1", channel_id) or "call"
@@ -928,7 +1011,9 @@ async def _unlink(channel_id: int, *, delete_hook: bool = True) -> dict | None:
 
 
 async def _vunlink(channel_id: int) -> dict | None:
-    link = ponte.vdrop(channel_id)
+    link = ponte.vby_channel.get(channel_id)
+    if wait := _change_audience(lambda: {channel_id}, lambda: ponte.vdrop(channel_id)):
+        await wait
     await pool().execute("DELETE FROM discord_voice_links WHERE channel_id = $1", channel_id)
     if link:
         await hub.to_channel(channel_id, "discord_voice", {"channel_id": sid(channel_id), "members": []})

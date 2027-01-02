@@ -19,6 +19,15 @@ const w = globalThis as unknown as {
 };
 
 const AUDIO_KEEP = 50_000;
+/** de quanto em quanto tempo confere se o vídeo está mesmo passando por aqui, enquanto não deu para clipar */
+const CHECK_MS = 2500;
+/** tantas conferências com a live andando e nada que sirva: esta vai para o gravador (se nem quadro passa, mais cedo) */
+const MAX_MISSES = 4;
+const MAX_BLIND = 2;
+/** navegadores mais antigos não entregam quadro nenhum quando a live já começou: depois de duas assim, nem tenta mais */
+let blind = 0;
+/** som que já estava no caminho quando recomeçou não conta como novo */
+const AUDIO_LAG = 250;
 const now = () => performance.timeOrigin + performance.now();
 
 /** Por onde a tela passa: quem assiste recebe, quem transmite manda. */
@@ -39,9 +48,23 @@ export interface LightClip {
   stop(): void;
 }
 
-/** `onFail`: esta live não dá para guardar assim (outro formato de vídeo); quem chamou volta para o gravador. */
-export function startLight(pipe: Pipe, side: Side, audio: MediaStreamTrack, onFail: () => void): LightClip | null {
-  if (!lightSupported()) return null;
+/** Quantos quadros a conexão já recebeu (ou mandou), pela conta do navegador. null = ele não diz. */
+async function framesOf(pipe: Pipe, side: Side): Promise<number | null> {
+  const kind = side === "receiver" ? "inbound-rtp" : "outbound-rtp";
+  let n: number | null = null;
+  (await pipe.getStats().catch(() => null))?.forEach((r: { type: string; framesReceived?: number; framesEncoded?: number }) => {
+    const v = side === "receiver" ? r.framesReceived : r.framesEncoded;
+    if (r.type === kind && typeof v === "number") n = (n ?? 0) + v;
+  });
+  return n;
+}
+
+/**
+ * `onReady`: já tem vídeo guardado que dá um clipe (ou deixou de ter).
+ * `onFail`: esta live não dá para guardar assim (outro formato, ou os quadros não passam por aqui); quem chamou volta para o gravador.
+ */
+export function startLight(pipe: Pipe, side: Side, audio: MediaStreamTrack, onReady: (ok: boolean) => void, onFail: () => void): LightClip | null {
+  if (!lightSupported() || blind >= 2) return null;
   let alive = true;
   let worker: Worker;
   try {
@@ -51,18 +74,64 @@ export function startLight(pipe: Pipe, side: Side, audio: MediaStreamTrack, onFa
   }
   const waiting = new Map<number, (t: Taken | null) => void>();
   let ids = 0;
+  // geração do que está guardado: cada recomeço abre outra, e resposta de geração passada é jogada fora
+  let gen = 0;
+  let since = 0;
   const fail = () => {
     if (alive) onFail();
   };
   worker.onerror = fail;
   worker.onmessage = (e: MessageEvent) => {
-    const m = e.data as { kind: "codec"; mime: string } | ({ kind: "taken"; id: number } & Taken);
+    const m = e.data as { kind: "codec"; mime: string } | { kind: "no" } | { kind: "ready"; gen: number; ok: boolean } | { kind: "count"; seen: number } | ({ kind: "taken"; id: number; gen: number } & Taken);
+    if (!alive) return;
+    if (m.kind === "ready") {
+      if (m.gen !== gen) return;
+      ready = m.ok;
+      if (!m.ok) watch();
+      onReady(m.ok);
+      return;
+    }
+    if (m.kind === "no") {
+      fail();
+      return;
+    }
+    if (m.kind === "count") {
+      void judge(m.seen);
+      return;
+    }
     if (m.kind === "codec") {
       if (!/h264/i.test(m.mime)) fail();
       return;
     }
-    waiting.get(m.id)?.(m);
+    if (m.gen === gen) waiting.get(m.id)?.(m);
     waiting.delete(m.id);
+  };
+
+  /* ---- está passando vídeo de verdade? ---- */
+  let ready = false;
+  let timer = 0;
+  let misses = 0;
+  let last: number | null = null;
+  const watch = () => {
+    window.clearTimeout(timer);
+    misses = 0;
+    last = null;
+    timer = window.setTimeout(ask, CHECK_MS);
+  };
+  const ask = () => worker.postMessage({ kind: "count" });
+  const judge = async (seen: number) => {
+    const n = await framesOf(pipe, side);
+    if (!alive || ready) return;
+    // live parada (janela escondida, tela pausada) não é defeito: só conta quando a conexão recebeu quadros novos
+    const moving = n === null ? seen > 0 : last !== null && n > last;
+    last = n;
+    if (moving && ++misses >= (seen ? MAX_MISSES : MAX_BLIND)) {
+      if (!seen) blind++;
+      fail();
+      return;
+    }
+    window.clearTimeout(timer);
+    timer = window.setTimeout(ask, CHECK_MS);
   };
   try {
     pipe.transform = new w.RTCRtpScriptTransform!(worker, { side });
@@ -70,6 +139,7 @@ export function startLight(pipe: Pipe, side: Side, audio: MediaStreamTrack, onFa
     worker.terminate();
     return null;
   }
+  watch();
 
   /* ---- áudio ---- */
   let sound: AudioSample[] = [];
@@ -102,6 +172,7 @@ export function startLight(pipe: Pipe, side: Side, audio: MediaStreamTrack, onFa
               const bytes = new Uint8Array(chunk.byteLength);
               chunk.copyTo(bytes);
               const t = chunk.timestamp / 1000 + (offset ?? 0);
+              if (t < since) return; // entrou no codificador antes do recomeço
               sound.push({ data: bytes, t });
               if (sound.length > 200 && sound[100].t < t - AUDIO_KEEP) sound = sound.slice(100);
             },
@@ -122,25 +193,34 @@ export function startLight(pipe: Pipe, side: Side, audio: MediaStreamTrack, onFa
     async take() {
       if (!alive) return null;
       const id = ++ids;
+      const mine = gen;
       const got = await new Promise<Taken | null>((resolve) => {
         waiting.set(id, resolve);
         window.setTimeout(() => resolve(null), 4000);
         worker.postMessage({ kind: "take", id });
       });
       waiting.delete(id);
-      if (!alive || !got?.list.length) return null;
+      if (!alive || mine !== gen || !got?.list.length) return null;
       const times = timesOf(got.list);
       const video = got.list.map((k, i) => ({ data: new Uint8Array(k.data), key: k.key, t: times[i] }));
       const file = buildMp4(video, sound, info, got.at);
       return file ? { blob: new Blob([file], { type: "video/mp4" }), seconds: Math.max(1, Math.round((got.at - times[0]) / 1000)) } : null;
     },
     reset() {
+      gen++;
+      ready = false;
+      since = now() + AUDIO_LAG;
       sound = [];
-      worker.postMessage({ kind: "reset" });
+      // quem já tinha pedido um clipe fica sem ele: era do que acabou de ser jogado fora
+      for (const r of waiting.values()) r(null);
+      waiting.clear();
+      worker.postMessage({ kind: "reset", gen });
+      watch();
     },
     stop() {
       if (!alive) return;
       alive = false;
+      window.clearTimeout(timer);
       sound = [];
       for (const r of waiting.values()) r(null);
       waiting.clear();

@@ -299,23 +299,28 @@ async def test_laugh_clip_needs_two_different_people_and_picks_one_app(call):
 
 
 @pytest.mark.asyncio
-async def test_laugh_clip_needs_everyone_in_the_call_to_agree(call):
-    h, sent = call
-    h.voice[9][4]["laugh"] = False  # uma pessoa não aceitou: ninguém clipa
-    await mg.laugh(mg.LaughIn(channel_id="9", can_clip=True), Auth(2, 1))
-    r = await mg.laugh(mg.LaughIn(channel_id="9", can_clip=True), Auth(3, 1))
-    assert r.get("off") and not [s for s in sent if s[1] in ("risada", "risada_clip")]
-
-
-@pytest.mark.asyncio
-async def test_laugh_clip_is_off_with_someone_from_the_discord_bridge(call, monkeypatch):
+async def test_who_said_no_does_not_block_the_laugh_clip_of_the_others(call, monkeypatch):
     from app.routes import discord as dc
 
     h, sent = call
-    # quem está na call pelo Discord não tem como aceitar o clipe
-    monkeypatch.setattr(dc, "discord_voice_snapshot", lambda ids: {"9": [{"id": "x"}]})
+    h.voice[9][4]["laugh"] = False
+    monkeypatch.setattr(dc, "discord_voice_snapshot", lambda ids: {"9": [{"id": "x"}]})  # e tem gente pelo Discord
+    # a risada de quem não aceitou não conta
     await mg.laugh(mg.LaughIn(channel_id="9", can_clip=True), Auth(2, 1))
+    r = await mg.laugh(mg.LaughIn(channel_id="9", can_clip=True), Auth(4, 1))
+    assert r.get("off") and not [s for s in sent if s[1] in ("risada", "risada_clip")]
     r = await mg.laugh(mg.LaughIn(channel_id="9", can_clip=True), Auth(3, 1))
+    clip = next(s for s in sent if s[1] == "risada_clip")
+    assert r["clip"] is True and clip[0] == 2 and "4:0" in clip[2]["key"], "o app recebe quem fica de fora"
+
+
+@pytest.mark.asyncio
+async def test_laugh_clip_needs_two_people_who_agree(call):
+    h, sent = call
+    await mg.laugh(mg.LaughIn(channel_id="9", can_clip=True), Auth(3, 1))
+    for uid in (1, 3, 4):  # a 3 riu e desistiu logo depois
+        h.voice[9][uid]["laugh"] = False
+    r = await mg.laugh(mg.LaughIn(channel_id="9", can_clip=True), Auth(2, 1))
     assert r.get("off") and not [s for s in sent if s[1] in ("risada", "risada_clip")]
 
 

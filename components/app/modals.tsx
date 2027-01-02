@@ -9,7 +9,7 @@ import {
   Truck,
 } from "lucide-react";
 import { API_URL, api, errorText, getToken, upload } from "@/lib/api";
-import { logout, setMe, useStore } from "@/lib/store";
+import { logout, setLaughOk, setMe, useStore } from "@/lib/store";
 import { ask, closeModal, openModal, toast, useUI } from "@/lib/ui";
 import { useVoice, type VoicePrefs } from "@/lib/voice";
 import { withServerLook, type Me, type Server } from "@/lib/types";
@@ -1866,14 +1866,13 @@ function VoiceTab() {
         </label>
         <label className="flex items-center justify-between gap-4 py-1">
           <span>
-            <span className="block text-[14.5px] font-medium">Aceito o clipe de risada</span>
+            <span className="block text-[14.5px] font-medium">Minha voz e minha tela nos clipes</span>
             <span className="block text-[12.5px] text-oat/50">
-              Quando a call cai na gargalhada, o momento (com as vozes e a tela da call) vira clipe no chat do servidor. Só acontece se todo mundo na call
-              tiver ligado isto: se você desligar, ninguém clipa a risada enquanto você estiver lá. Para perceber a risada, o app ouve só o seu
-              microfone, aqui no seu aparelho.
+              Vale para o clipe de quem aperta a tesoura e para o de risada, que sai sozinho quando duas pessoas que deixaram riem juntas. Desligado, você
+              fica de fora dos dois, e os outros continuam podendo clipar. Para perceber a risada, o app ouve só o seu microfone, aqui no seu aparelho.
             </span>
           </span>
-          <Toggle checked={v.prefs.laughOk} onChange={(x) => set({ laughOk: x })} label="Aceito o clipe de risada" />
+          <Toggle checked={v.prefs.laughOk} onChange={(x) => void setLaughOk(x).catch((e) => toast(errorText(e)))} label="Minha voz e minha tela nos clipes" />
         </label>
       </Section>
       <Section title="Dispositivos" hint={room ? "Fica salvo neste aparelho e muda na hora." : "Fica salvo neste aparelho e vale a partir da próxima call."}>

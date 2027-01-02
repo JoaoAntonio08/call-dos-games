@@ -73,6 +73,10 @@ export interface Me extends User {
   share_games?: boolean;
   /** contar as músicas que ouço nas calls, para a minha retrospectiva */
   count_songs?: boolean;
+  /** a versão da tela de consentimento que eu aceitei (0 = nenhuma) */
+  privacy_version?: number;
+  /** deixo a risada da call virar clipe */
+  laugh_ok?: boolean;
   /** admin da plataforma toda (vê o uso de todos os servidores) */
   platform_admin?: boolean;
 }
@@ -379,7 +383,7 @@ export interface VoiceMember {
   gain?: number;
   /** sem poder transmitir tela/câmera (passou do limite ou foi restringido) */
   noshare?: boolean;
-  /** aceitou o clipe de risada (só liga quando todo mundo na call aceitou) */
+  /** aceitou entrar nos clipes (voz e tela); quem não aceitou fica de fora deles */
   laugh?: boolean;
   /** "já volto": saiu um instante e volta quando falar */
   away?: boolean;

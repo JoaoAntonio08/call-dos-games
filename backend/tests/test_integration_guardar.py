@@ -128,6 +128,16 @@ async def test_save_and_forward(monkeypatch):
             assert (await forward(1, d2, other)).status_code == 200
             assert (await client.get(f"/files/{up['id']}", headers=h[0])).status_code == 200
 
+            # desistir do anexo: só o dono, e só enquanto nenhuma mensagem usa
+            assert (await client.delete(f"/files/{up['id']}", headers=h[1])).status_code == 404, "já está numa mensagem"
+            solto = (await client.post("/files", headers=h[1], files={"file": ("solta.txt", b"oi", "text/plain")})).json()["id"]
+            rel = await db.fetchval("SELECT path FROM files WHERE id = $1", int(solto))
+            assert (core.settings.upload_dir / rel).exists()
+            assert (await client.delete(f"/files/{solto}", headers=h[0])).status_code == 404
+            assert (await client.delete(f"/files/{solto}", headers=h[1])).status_code == 200
+            assert not (core.settings.upload_dir / rel).exists()
+            assert (await client.get(f"/files/{solto}", headers=h[1])).status_code == 404
+
             # entradas e votação não se encaminham; busca acha o texto encaminhado
             poll = (await client.post(f"/channels/{text}/messages", headers=h[0], json={"content": "/votar a? | b | c"})).json()["id"]
             assert (await forward(0, poll, other)).status_code == 400

@@ -7,6 +7,7 @@ import { api, upload } from "./api";
 import { gateway, loadQueue, nameInChannel, setQueue, useNameInChannel, useStore } from "./store";
 import { OWN_AUDIO_OFF, RESOLUTIONS, useCall, type Call, type PeerMeta, type ResolutionId } from "./use-call";
 import { useYouTubeSync } from "./use-youtube-sync";
+import { CLIP_DROPPED, clipAccepted, clipConsentKey, type ClipPass } from "./clipe-acordo";
 import { useClipper } from "./clipper";
 import { useLaughDetector } from "./laugh";
 import { ask, toast } from "./ui";
@@ -33,11 +34,7 @@ export interface VoicePrefs {
   startMuted: boolean;
   /** guarda os últimos ~40 s da call (tela ou só áudio) para clipar */
   clipBuffer: boolean;
-  /**
-   * aceito o clipe de risada (desligado até a pessoa ligar). O clipe só acontece quando TODO MUNDO na
-   * call aceitou; o detector ouve só o seu microfone, no seu aparelho. (Nome novo de propósito: quem
-   * tinha ligado na 2.5.0 por padrão começa desligado.)
-   */
+  /** aceito entrar nos clipes (voz e tela), inclusive o de risada. É da conta: me.laugh_ok, mude com setLaughOk */
   laughOk: boolean;
   /** avisa "você está mutado" quando você fala com o microfone desligado */
   mutedHint: boolean;
@@ -262,7 +259,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [joining, setJoining] = useState<string | null>(null);
   const [deaf, setDeafState] = useState(false);
   // o VoiceProvider só monta no navegador, já logado: dá para ler o que ficou salvo direto no estado inicial
-  const [prefs, setPrefsState] = useState<VoicePrefs>(() => (typeof window === "undefined" ? DEFAULT_PREFS : loadPrefs()));
+  const [saved, setPrefsState] = useState<VoicePrefs>(() => (typeof window === "undefined" ? DEFAULT_PREFS : loadPrefs()));
+  // o aceite dos clipes é da conta: o que este aparelho tinha guardado de antes não vale
+  const laughOk = me?.laugh_ok === true;
+  const prefs = useMemo(() => ({ ...saved, laughOk }), [saved, laughOk]);
   const [pttDown, setPttDown] = useState(false);
   const [voiceVol, setVV] = useState<Record<string, number>>(() => readStored("cdg:vol"));
   const [screenVol, setSV] = useState<Record<string, number>>({});
@@ -929,7 +929,13 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   }, [channelId, me?.id]);
 
   /* ---------------- clipar momento ---------------- */
-  const sharer = call.peers.find((p) => !p.isLocal && p.screen) ?? call.peers.find((p) => p.screen);
+  // quem está na call e quem aceitou entrar nos clipes: se qualquer coisa muda, o buffer recomeça do zero
+  // (nada gravado antes de alguém entrar, sair ou mudar de ideia vai parar num clipe)
+  const consentKey = useStore((s) => clipConsentKey(s, channelId));
+  // no clipe só vai a voz e a tela de quem aceitou: as vozes chegam separadas, e as dos outros nem entram na mistura
+  const inClip = useMemo(() => new Set(clipAccepted(consentKey)), [consentKey]);
+  const clipPeers = call.peers.filter((p) => inClip.has(p.identity));
+  const sharer = clipPeers.find((p) => !p.isLocal && p.screen) ?? clipPeers.find((p) => p.screen);
   // sem live: dá para gravar a própria tela só para clipes (fica no seu PC, ninguém recebe)
   const [ownRaw, setOwnScreen] = useState<MediaStream | null>(null);
   // só vale dentro da call: saiu, para de gravar
@@ -962,22 +968,20 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   }, [ownScreen]);
   const ownVideo = ownScreen?.getVideoTracks()[0];
   const useOwn = !sharer?.screen && !!ownVideo;
-  const clipAudio: Track[] = channelId ? [sharer?.screenAudio, ...call.peers.map((p) => p.mic)].filter((t): t is Track => !!t) : [];
-  // quem está na call e quem aceitou o clipe de risada: se qualquer coisa muda, o buffer recomeça do zero
-  // (nada gravado antes de alguém entrar, sair ou mudar de ideia vai parar num clipe)
-  const consentKey = useStore((s) => {
-    if (!channelId) return "";
-    const here = (s.voice[channelId] ?? []).map((m) => `${m.user_id}:${m.laugh ? 1 : 0}`).sort().join(",");
-    const bridge = (s.discordVoice[channelId] ?? []).map((m) => m.id).sort().join(",");
-    return `${here}|${bridge}`;
-  });
-  const consentKeyRef = useRef(consentKey);
+  const clipAudio: Track[] = channelId ? [sharer?.screenAudio, ...clipPeers.map((p) => p.mic)].filter((t): t is Track => !!t) : [];
+  const clipChannel = useRef(channelId);
   useEffect(() => {
-    consentKeyRef.current = consentKey;
+    clipChannel.current = channelId;
+  }, [channelId]);
+  // conta as mudanças: quem desligou e ligou de novo no meio do envio também cancela o clipe
+  const consentTurn = useRef(0);
+  useEffect(() => {
+    consentTurn.current++;
   }, [consentKey]);
   const clipper = useClipper({
     resetKey: consentKey,
-    enabled: !!channelId && prefs.clipBuffer,
+    // ninguém aceitou e nem a minha tela está gravando: não há o que guardar
+    enabled: !!channelId && prefs.clipBuffer && (inClip.size > 0 || useOwn),
     video: channelId ? (sharer?.screen?.mediaStreamTrack ?? (useOwn ? ownVideo : undefined)) : undefined,
     source: channelId ? sharer?.screen : undefined,
     audio: clipAudio,
@@ -986,11 +990,25 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const clipperClip = clipper.clip;
   const clipperBuffer = clipper.buffer;
   const sharerName = sharer ? (sharer.isLocal ? myName : nameInChannel(channelId, sharer.identity, sharer.name)) : useOwn ? myName : undefined;
-  const saveClip = useCallback(async (label?: string) => {
+  const saveClip = useCallback(async (label?: string, allowed?: () => boolean, given?: ClipPass) => {
     if (!channelId) return;
-    const res = await clipperClip();
-    if (!res) {
+    // o clipe só vale se, do pedido até sair, a call, a turma e o acordo forem os mesmos. Lê direto da fonte, sem
+    // esperar a tela redesenhar. (Se o buffer recomeçar com o clipe ainda sendo montado, clipperClip já devolve null;
+    // com ele pronto, a live acabar não estraga nada)
+    const { key } = clipperBuffer();
+    const turn = consentTurn.current;
+    const valid = () =>
+      clipChannel.current === channelId && key !== null && turn === consentTurn.current && key === clipConsentKey(useStore.getState(), channelId) && (allowed?.() ?? true);
+    // o servidor confere a mesma coisa na hora de gravar. O passe tem que ser do mesmo acordo deste buffer: se alguém
+    // mudou de ideia e o aviso ainda não chegou aqui, a chave vem diferente
+    const pass = valid() ? (given ?? (await api<ClipPass>("/voice/clipe", { json: { channel_id: channelId } }).catch(() => null))) : null;
+    const res = pass && pass.key === key && valid() ? await clipperClip() : null;
+    if (!pass || !res) {
       toast("Não deu para clipar agora. Tenta de novo em alguns segundos.");
+      return;
+    }
+    if (!valid()) {
+      toast(CLIP_DROPPED);
       return;
     }
     const st = useStore.getState();
@@ -1006,7 +1024,14 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const file = new File([res.blob], `clipe-${stamp}.${res.ext}`, { type: res.blob.type });
     toast(`Salvando clipe de ${res.seconds}s…`);
     try {
-      const up = await upload<Attachment>("/files?clip=1", file);
+      const up = await upload<Attachment>(`/files?clip=1&ticket=${encodeURIComponent(pass.ticket)}`, file);
+      const discard = () => void api(`/files/${up.id}`, { method: "DELETE" }).catch(() => {});
+      if (!valid()) {
+        // o envio demorou e alguém entrou, saiu ou mudou de ideia: não publica, e o arquivo sai do servidor
+        discard();
+        toast(CLIP_DROPPED);
+        return;
+      }
       await api(`/channels/${target.id}/messages`, {
         json: {
           content:
@@ -1016,6 +1041,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
               : `🎬 Clipe${sharerName ? ` da tela de ${sharerName}` : ""}${voiceName ? ` na ${voiceName}` : ""}`),
           attachment_ids: [up.id],
         },
+      }).catch((e) => {
+        // recusado (a call mudou no último instante, por exemplo): o arquivo não fica para trás
+        discard();
+        throw e;
       });
       toast(server ? `Clipe salvo no #${target.name}.` : "Clipe salvo na conversa.");
       // no app de Windows o atalho funciona com o jogo na frente: o sininho avisa que salvou
@@ -1025,7 +1054,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     } catch (e) {
       toast(e instanceof Error ? e.message : "Não deu para salvar o clipe.");
     }
-  }, [channelId, clipperClip, sharerName, publish, pushReaction, myName, prefs.sfxVolume]);
+  }, [channelId, clipperClip, clipperBuffer, sharerName, publish, pushReaction, myName, prefs.sfxVolume]);
   const clip = useMemo(
     () => ({
       available: clipper.ready,
@@ -1042,13 +1071,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   /* ---------------- clipe de risada ---------------- */
   // o detector só ouve o SEU microfone, no seu PC; o servidor junta quem riu e escolhe UM app para clipar
   const myMic = call.peers.find((p) => p.isLocal)?.mic?.mediaStreamTrack;
-  // só liga quando todo mundo da call aceitou (o servidor confere de novo antes de clipar)
-  const laughAll = useStore((s) => {
-    const members = channelId ? s.voice[channelId] : undefined;
-    const fromDiscord = channelId ? (s.discordVoice[channelId]?.length ?? 0) : 0;
-    return !!members && members.length >= 2 && members.every((m) => m.laugh) && fromDiscord === 0;
-  });
-  const laughOn = !!channelId && prefs.laughOk && laughAll && call.peers.length >= 2;
+  // só ouve quem aceitou, e só com pelo menos duas pessoas que aceitaram (o servidor confere de novo antes de clipar)
+  const laughOn = !!channelId && prefs.laughOk && !!me && inClip.has(me.id) && inClip.size >= 2 && call.peers.length >= 2;
   const laughTimer = useRef<number | null>(null);
   const canClipRef = useRef(false);
   useEffect(() => {
@@ -1067,24 +1091,21 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       // todo mundo fica sabendo que o momento vai virar clipe
       if (d.clip) toast("😂 A call caiu na risada: o momento vai virar clipe no chat.");
     };
-    const everyoneOk = (cid: string) => {
-      const st = useStore.getState();
-      const members = st.voice[cid] ?? [];
-      return prefsRef.current.laughOk && members.length >= 2 && members.every((m) => m.laugh) && !(st.discordVoice[cid]?.length ?? 0);
-    };
+    const enoughOk = (cid: string) => prefsRef.current.laughOk && clipAccepted(clipConsentKey(useStore.getState(), cid)).length >= 2;
     const onClipIt = (e: Event) => {
-      const cid = (e as CustomEvent<{ channel_id: string }>).detail?.channel_id;
+      const d = (e as CustomEvent<{ channel_id: string } & ClipPass>).detail;
+      const cid = d?.channel_id;
       if (!cid || cid !== channelId) return;
       if (laughTimer.current) window.clearTimeout(laughTimer.current);
       laughTimer.current = null;
-      // o buffer tem que ter começado com esta mesma turma, todo mundo de acordo: nada de antes do OK
+      // o buffer tem que ter começado com esta mesma turma e este mesmo acordo: nada de antes do OK
       const buf = clipperBuffer();
-      if (!everyoneOk(cid) || buf.key === null || buf.key !== consentKeyRef.current) return;
+      if (!enoughOk(cid) || buf.key === null || buf.key !== clipConsentKey(useStore.getState(), cid)) return;
       // espera a risada terminar para ela caber no clipe; antes de salvar, confere tudo de novo
       laughTimer.current = window.setTimeout(() => {
         laughTimer.current = null;
         const now = clipperBuffer();
-        if (everyoneOk(cid) && now.epoch === buf.epoch && now.key === consentKeyRef.current) void saveClip("😂 Momento de risada");
+        if (enoughOk(cid) && now.epoch === buf.epoch) void saveClip("😂 Momento de risada", () => enoughOk(cid), d);
       }, 3500);
     };
     window.addEventListener("cdg:risada", onRisada);

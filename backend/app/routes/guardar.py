@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..core import Auth, CurrentUser, err, parse_id, pool, sid
-from ..moderacao import check_filter, check_send, slow_gate
+from ..moderacao import check_filter, check_send, slow_free, slow_gate
 from ..realtime import can_access_channel, hub
 from .messages import MAX_LEN, fetch_messages, post_message, require_channel
 
@@ -112,8 +112,12 @@ async def forward_message(message_id: str, body: ForwardIn, me: Auth = CurrentUs
     whole = "\n".join(x for x in (comment, text, *_embed_texts(embeds)) if x)
     await check_send(ch, me.id, whole)
     await check_filter(ch, whole)
-    await slow_gate(ch, me.id)
-    msg = await post_message(dest, me.id, comment, attachments=attachments, embeds=embeds, forward_text=text, forward_from=row["channel_id"])
+    turn = await slow_gate(ch, me.id)
+    try:
+        msg = await post_message(dest, me.id, comment, attachments=attachments, embeds=embeds, forward_text=text, forward_from=row["channel_id"])
+    except HTTPException:
+        slow_free(ch, me.id, turn)  # o arquivo sumiu na hora de gravar: não gasta a vez
+        raise
     if ch["type"] == "text" and ch.get("server_id") is not None:
         from .discord import on_app_message  # ponte: lá não existe "encaminhada", então vai como citação
 

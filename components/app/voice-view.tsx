@@ -10,7 +10,7 @@ import {
   Eraser,
   Gamepad2,
   Captions,
-  Headphones,
+  Headphones, Laugh,
   HeadphoneOff,
   Maximize2,
   MessageSquare,
@@ -36,7 +36,9 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { isUnread, nameInChannel, useNameInServer, useStore, useUser } from "@/lib/store";
+import { errorText } from "@/lib/api";
+import { clipStatus } from "@/lib/consentimento";
+import { isUnread, nameInChannel, setLaughOk, useNameInServer, useStore, useUser } from "@/lib/store";
 import { ask, openModal, openUserMenu, toast, toggleUI, useUI } from "@/lib/ui";
 import { useVoice, type Spin, type Stroke } from "@/lib/voice";
 import { CallCaptions, captionsSupported, setCaptionsOn, useCaptionsOn } from "./legenda";
@@ -69,7 +71,6 @@ export function VoiceView({ channel, server }: { channel: Channel; server: Serve
   const v = useVoice();
   const here = v.channelId === channel.id;
   const inside = useStore((s) => s.voice[channel.id]) ?? [];
-  const discordHere = useStore((s) => (s.discordVoice[channel.id]?.length ?? 0) > 0);
   const livekit = useStore((s) => s.livekit);
   const chatOpen = useUI((s) => s.callChat);
   const focus = useUI((s) => s.focus);
@@ -93,10 +94,10 @@ export function VoiceView({ channel, server }: { channel: Channel; server: Serve
         <Volume2 className="hidden size-5 text-oat/40 md:block" />
         <h1 className="font-semibold">{channel.name}</h1>
         {here && <span className="live-dot ml-1 !bg-moss" />}
-        {here && inside.length >= 2 && inside.every((m) => m.laugh) && !discordHere && (
+        {here && inside.filter((m) => m.laugh).length >= 2 && (
           <span
             className="ml-1 hidden items-center gap-1 rounded-full bg-honey/15 px-2 py-0.5 text-[12px] font-semibold text-honey sm:inline-flex"
-            title="Todo mundo aqui aceitou o clipe de risada: quando a call cair na gargalhada, o momento vira clipe no chat. Desligue em Configurações › Voz e vídeo."
+            title="Quando duas pessoas que aceitaram riem juntas, o momento vira clipe no chat, só com a voz e a tela de quem aceitou. Mude em Mais › Minha voz nos clipes."
           >
             😂 Clipe de risada ligado
           </span>
@@ -274,6 +275,10 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
     }, 0);
     return () => window.clearTimeout(t);
   }, [call.status, call.sharing, v.noShare, v.channelId, asked]);
+
+  const laughHint = useStore((s) =>
+    v.channelId ? clipStatus(s.voice[v.channelId] ?? [], s.discordVoice[v.channelId]?.length ?? 0, s.me?.id, (id) => nameInChannel(v.channelId, id, "alguém")) : "",
+  );
 
   // atalho de clipar (Alt+C, ou o que a pessoa escolheu)
   const clipSave = v.clip.available && !v.clip.busy ? v.clip.save : null;
@@ -543,6 +548,19 @@ export function CallStage({ server, compact, strip }: { server?: Server; compact
                         },
                       ]
                     : []),
+                  {
+                    id: "laugh",
+                    icon: <Laugh />,
+                    label: "Minha voz nos clipes",
+                    hint: laughHint,
+                    on: v.prefs.laughOk,
+                    onClick: () => {
+                      const on = !v.prefs.laughOk;
+                      void setLaughOk(on)
+                        .then(() => toast(on ? "Sua voz e sua tela entram nos clipes." : "Sua voz e sua tela ficam fora dos clipes."))
+                        .catch((e) => toast(errorText(e)));
+                    },
+                  },
                   {
                     id: "listen",
                     icon: <Headphones />,
@@ -851,7 +869,7 @@ function MorePanel({ items }: { items: MoreItem[] }) {
           <span className={i.on ? "text-ember-2" : "text-oat/60"}>{i.icon}</span>
           <span className="min-w-0 flex-1">
             <span className="block text-[14px] font-semibold">{i.label}</span>
-            {i.hint && <span className="block truncate text-[12px] text-oat/45">{i.hint}</span>}
+            {i.hint && <span className="block text-[12px] leading-snug text-oat/45">{i.hint}</span>}
           </span>
           {i.on && <span className="size-2 shrink-0 rounded-full bg-ember" aria-label="ligado" />}
         </button>

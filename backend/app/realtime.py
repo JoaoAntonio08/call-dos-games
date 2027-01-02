@@ -6,6 +6,7 @@ Tudo em memória, num processo só. Para um grupo de amigos isso sobra; rode o u
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
 import logging
 import time
@@ -39,6 +40,10 @@ class Hub:
         self.session_of: dict[WebSocket, int] = {}
         # canal de voz -> {usuário -> estado}
         self.voice: dict[int, dict[int, dict[str, Any]]] = {}
+        # versão do acordo de clipe de cada call: muda a cada entrada, saída ou mudança de ideia (app/clipes.py)
+        self.clip_turn: dict[int, int] = {}
+        self._turns = itertools.count(1)
+        self._clip_locks: dict[int, asyncio.Lock] = {}
         # o que o "DJ" está tocando em cada call (aparece como um participante a mais)
         self.music: dict[int, dict[str, Any]] = {}
         # controlador efetivo e autoria esperada de um item retirado da fila.
@@ -285,6 +290,21 @@ class Hub:
         )
 
     # ---------------- voz
+    def clip_lock(self, channel_id: int) -> asyncio.Lock:
+        """Publicar um clipe e mexer em quem está na call (ou no que aceitou) nunca acontecem ao mesmo tempo."""
+        if len(self._clip_locks) > 500:
+            for cid in [c for c, k in self._clip_locks.items() if not k.locked() and c not in self.voice and c != channel_id]:
+                del self._clip_locks[cid]
+        return self._clip_locks.setdefault(channel_id, asyncio.Lock())
+
+    def clip_busy(self, channel_id: int) -> bool:
+        """Tem um clipe desta call sendo gravado agora?"""
+        k = self._clip_locks.get(channel_id)
+        return bool(k and k.locked())
+
+    def clip_changed(self, channel_id: int) -> None:
+        self.clip_turn[channel_id] = next(self._turns)
+
     def voice_snapshot(self, channel_ids: Iterable[int] | None = None) -> dict[str, list[dict[str, Any]]]:
         ids = self.voice.keys() if channel_ids is None else channel_ids
         return {
@@ -327,9 +347,12 @@ class Hub:
     async def set_voice(self, user_id: int, channel_id: int | None, state: dict[str, Any]) -> None:
         old = self.user_voice.get(user_id)
         if old is not None and old != channel_id:
-            self.voice.get(old, {}).pop(user_id, None)
+            async with self.clip_lock(old):
+                if self.voice.get(old, {}).pop(user_id, None) is not None:
+                    self.clip_changed(old)
             if not self.voice.get(old):
                 self.voice.pop(old, None)
+                self.clip_turn.pop(old, None)
                 await self.set_music(old, None)  # call vazia: o DJ sai junto
                 from .routes import radio  # aqui para não dar ciclo
 
@@ -341,7 +364,7 @@ class Hub:
             opened = old != channel_id and not self.voice.get(channel_id)
             mods = await self._mods(channel_id, user_id)
             prev = self.voice.setdefault(channel_id, {}).get(user_id, {})
-            self.voice[channel_id][user_id] = {
+            new = {
                 # mutado/ensurdecido por um admin e volume para todos
                 "smute": mods["mute"],
                 "sdeaf": mods["deaf"],
@@ -352,7 +375,7 @@ class Hub:
                 "deaf": bool(state.get("deaf", False)) or mods["deaf"],
                 "video": bool(state.get("video", False)),
                 "stream": bool(state.get("stream", False)),
-                # aceita o clipe de risada (só vale quando todo mundo da call aceitou)
+                # aceita entrar nos clipes, inclusive o de risada (quem não aceita fica de fora deles)
                 "laugh": bool(state.get("laugh", False)),
                 # "já volto": saiu um instante (volta sozinho quando a pessoa fala)
                 "away": bool(state.get("away", False)),
@@ -360,12 +383,25 @@ class Hub:
                 "listen": bool(state.get("listen", False)),
                 "since": prev.get("since", int(time.time() * 1000)),
             }
+            if prev.get("laugh") == new["laugh"]:
+                self.voice[channel_id][user_id] = new
+            else:  # entrou agora ou mudou de ideia sobre o clipe
+                async with self.clip_lock(channel_id):
+                    self.voice.setdefault(channel_id, {})[user_id] = new
+                    self.clip_changed(channel_id)
             self.user_voice[user_id] = channel_id
             await self._announce_voice(channel_id)
             if opened:
                 from .routes import avisos_call  # noqa: PLC0415 — aqui para não dar ciclo
 
                 avisos_call.schedule("call", channel_id, user_id)
+
+    async def laugh_off(self, user_id: int) -> None:
+        """Não quer mais entrar nos clipes: a call em que a pessoa está fica sabendo na hora."""
+        cid = self.user_voice.get(user_id)
+        st = self.voice.get(cid, {}).get(user_id) if cid is not None else None
+        if st and st.get("laugh"):
+            await self.set_voice(user_id, cid, {**st, "laugh": False})
 
     async def _mods(self, channel_id: int, user_id: int) -> dict[str, Any]:
         from .routes.voz import mods_of  # noqa: PLC0415
@@ -550,7 +586,9 @@ async def handle(user_id: int, ws: WebSocket, msg: dict) -> None:
             cid = parse_id(raw)
             ch = await can_access_channel(user_id, cid)
             if ch and ch["type"] in ("voice", "dm"):
-                await hub.set_voice(user_id, cid, msg)
+                # o aceite que vale é o da conta, não o que o aparelho diz
+                laugh = bool(msg.get("laugh")) and bool(await pool().fetchval("SELECT laugh_ok FROM users WHERE id = $1", user_id))
+                await hub.set_voice(user_id, cid, {**msg, "laugh": laugh})
 
 
 async def activity_loop() -> None:

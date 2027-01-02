@@ -218,6 +218,11 @@ export async function bootstrap() {
   }
 }
 
+/** Deixa (ou não) a minha voz e a minha tela entrarem nos clipes. Vale para a conta, em todos os aparelhos. */
+export async function setLaughOk(on: boolean) {
+  set({ me: await api<Me>("/me", { method: "PATCH", json: { laugh_ok: on } }) });
+}
+
 export async function logout() {
   // os avisos com o app fechado são da conta: quem entrar depois neste navegador liga os seus
   await dropPush();
