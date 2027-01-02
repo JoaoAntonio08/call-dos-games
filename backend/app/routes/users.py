@@ -37,9 +37,10 @@ async def public_user(user_id: int) -> dict[str, Any]:
 async def me_out(user_id: int) -> dict[str, Any]:
     row = await fetch_user(user_id)
     assert row
-    extra = await pool().fetchrow("SELECT email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, share_playing, share_games, count_songs FROM users WHERE id = $1", user_id)
+    extra = await pool().fetchrow("SELECT email, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google, share_playing, share_games, count_songs, privacy_version, laugh_ok FROM users WHERE id = $1", user_id)
     out = user_out(row)
-    out.update({"email": extra["email"], "has_password": extra["has_password"], "has_google": extra["has_google"], "share_playing": extra["share_playing"], "share_games": extra["share_games"], "count_songs": extra["count_songs"]})
+    out.update({"email": extra["email"], "has_password": extra["has_password"], "has_google": extra["has_google"], "share_playing": extra["share_playing"], "share_games": extra["share_games"], "count_songs": extra["count_songs"],
+                "privacy_version": extra["privacy_version"], "laugh_ok": extra["laugh_ok"]})
     from .uso import is_platform_admin
 
     out["platform_admin"] = is_platform_admin(user_id)
@@ -95,6 +96,8 @@ class MeIn(BaseModel):
     share_games: bool | None = None
     # contar as músicas que ouço nas calls (só eu vejo); desligar apaga a conta
     count_songs: bool | None = None
+    # deixa a própria voz e a própria tela entrarem nos clipes da call, inclusive o de risada
+    laugh_ok: bool | None = None
 
 
 # insígnias que dá para escolher (o site tem a mesma lista em lib/badges.ts)
@@ -197,6 +200,8 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
         sets["share_games"] = body.share_games
     if body.count_songs is not None:
         sets["count_songs"] = body.count_songs
+    if body.laugh_ok is not None:
+        sets["laugh_ok"] = body.laugh_ok
     if body.secret_badge is not None:
         from ..conquistas import badge_of
 
@@ -222,6 +227,8 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
                     await forget(con, me.id)
         except asyncpg.UniqueViolationError:
             raise err(409, "Esse nome de usuário já está em uso.")
+        if body.laugh_ok is False:
+            await hub.laugh_off(me.id)  # vale já, mesmo que a call esteja em outro aparelho
         await announce_user(me.id)
         if "status" in sets or "custom_status" in sets:
             await hub.broadcast_presence(me.id)
@@ -229,6 +236,26 @@ async def update_me(body: MeIn, me: Auth = CurrentUser) -> dict:
             # entrar ou sair do invisível esconde ou mostra de novo o jogo e a música
             await hub.update_game(me.id)
             await hub.update_listening(me.id)
+    return await me_out(me.id)
+
+
+# a mesma de lib/consentimento.ts: subiu, todo mundo vê a tela de consentimento de novo
+PRIVACY_VERSION = 1
+
+
+class PrivacyIn(BaseModel):
+    version: int
+    laugh_ok: bool
+
+
+@router.post("/me/privacidade")
+async def accept_privacy(body: PrivacyIn, me: Auth = CurrentUser) -> dict:
+    """A pessoa leu a tela de consentimento e aceitou. Fica guardado o que ela viu (a versão) e quando."""
+    if body.version != PRIVACY_VERSION:
+        raise err(409, "Esta tela mudou. Recarregue a página para ver a versão nova.")
+    await pool().execute("UPDATE users SET privacy_version = $2, privacy_at = now(), laugh_ok = $3 WHERE id = $1", me.id, body.version, body.laugh_ok)
+    if not body.laugh_ok:
+        await hub.laugh_off(me.id)
     return await me_out(me.id)
 
 

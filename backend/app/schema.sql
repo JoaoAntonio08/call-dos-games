@@ -1133,3 +1133,8 @@ CREATE TABLE IF NOT EXISTS server_founders (
     at        TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (server_id, user_id)
 );
+
+-- tela de consentimento: a versão que a pessoa aceitou e quando; e se ela deixa a voz e a tela entrarem nos clipes (vale em todo aparelho)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_version INT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS laugh_ok BOOLEAN NOT NULL DEFAULT false;

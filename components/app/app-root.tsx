@@ -7,6 +7,8 @@ import { dropPush } from "@/lib/push";
 import { bootstrap, useStore } from "@/lib/store";
 import { ApiPending } from "@/components/api-pending";
 import { VoiceProvider } from "@/lib/voice";
+import { needsConsent } from "@/lib/consentimento";
+import { Consentimento } from "./consentimento";
 import { Shell } from "./shell";
 import { ScreenGuard } from "./screen-guard";
 import { Intro } from "./intro";
@@ -15,6 +17,7 @@ const LAMP_LINES = ["Acendendo o abajur…", "Ajeitando as almofadas…", "Esque
 
 export function AppRoot() {
   const phase = useStore((s) => s.phase);
+  const ask = useStore((s) => needsConsent(s.me));
   const router = useRouter();
   const path = usePathname();
 
@@ -54,6 +57,8 @@ export function AppRoot() {
       </main>,
     );
   }
+
+  if (ask) return withIntro(<Consentimento />);
 
   return withIntro(
     <VoiceProvider>

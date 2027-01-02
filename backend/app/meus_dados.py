@@ -90,7 +90,7 @@ def _row(r: Any) -> dict:
 async def extras(db: Any, user_id: int, limit: int) -> dict[str, Any]:
     u = await db.fetchrow(
         """SELECT steam_id, birthday, name_color, theme, theme_style, theme_song, theme_song_title, badges, secret_badge, flair, showcase, banner_fx, server_tag,
-                  share_playing, share_games, count_songs,
+                  share_playing, share_games, count_songs, privacy_version, privacy_at, laugh_ok,
                   (SELECT linked_at FROM spotify_links WHERE user_id = users.id) AS spotify
            FROM users WHERE id = $1""",
         user_id,
@@ -104,6 +104,7 @@ async def extras(db: Any, user_id: int, limit: int) -> dict[str, Any]:
             "insignias": list(u["badges"]), "selo_secreto": u["secret_badge"], "enfeites": _json(u["flair"]),
             "conquistas_no_perfil": _json(u["showcase"] or None), "efeito_do_banner": _json(u["banner_fx"] or None), "tag_de_servidor": _json(u["server_tag"]),
             "avisar_amigos_quando_jogar": u["share_playing"], "guardar_jogos_em_comum": u["share_games"], "contar_musicas_ouvidas": u["count_songs"],
+            "aceitou_a_privacidade_em": _value("", u["privacy_at"]), "versao_da_privacidade_aceita": u["privacy_version"], "deixa_clipe_de_risada": u["laugh_ok"],
         },
         "uso_total": {
             "segundos_em_call": use["call_seconds"] if use else 0,
